@@ -225,7 +225,10 @@ class EdgeGestures(private val ctx: Context) {
             return
         }
         val top = runCatching { ActivityTaskManager.getService().focusedRootTaskInfo }.getOrNull()
-        onHome = top == null || top.activityType == WindowConfiguration.ACTIVITY_TYPE_HOME
+        // Home by type, or the launcher itself in an ordinary task (started by name, e.g. from a shortcut or a test):
+        // either way it is the home screen, not an application to leave (2026-11-25).
+        onHome = top == null || top.activityType == WindowConfiguration.ACTIVITY_TYPE_HOME ||
+            top.topActivity?.packageName == ctx.packageName
         // On the home screen, an edge with a view of its own ("Only from …") brings that view in; the touch is seen here
         // because the bottom bar's window covers the bottom edge, so the home screen never gets it (2026-11-22).
         // While such a view is in, every other edge leads back too (HomeActivity.dragBegin).

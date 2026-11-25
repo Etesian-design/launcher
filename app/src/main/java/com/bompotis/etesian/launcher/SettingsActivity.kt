@@ -498,10 +498,9 @@ class SettingsActivity : AppCompatActivity() {
                 (if (owner[title] == section) screen else hidden).addPreference(this)
             }
             fun switch(cat: PreferenceCategory, key: String, title: String, summary: String, default: Boolean) =
-                SwitchPreferenceCompat(ctx).apply {
+                InfoSwitch(ctx).apply {
                     this.key = key; this.title = title; this.summary = summary
                     setDefaultValue(default)
-                    isIconSpaceReserved = false
                     cat.addPreference(this)
                 }
             fun link(cat: PreferenceCategory, title: String, summary: String, intent: Intent) =
@@ -539,7 +538,7 @@ class SettingsActivity : AppCompatActivity() {
                 look.addPreference(this)
             }
 
-            SwitchPreferenceCompat(ctx).apply {
+            InfoSwitch(ctx).apply {
                 key = Prefs.ICON_LIGHTING
                 title = "N9 lighting"
                 summary = "Light every icon from above, as on the N9: a bright top rim, raised glyphs and their shadow"
@@ -771,7 +770,7 @@ class SettingsActivity : AppCompatActivity() {
                     android.provider.Settings.Secure.getInt(cr, Prefs.SECURE_LOCK_MAX, 3).toString())
 
                 val toolbar = category("Bottom toolbar")
-                SwitchPreferenceCompat(ctx).apply {
+                InfoSwitch(ctx).apply {
                     title = "N9 toolbar"
                     summary = "The N9 bar under every app: Back, your shortcuts, or the app's own buttons"
                     isPersistent = false
@@ -819,10 +818,10 @@ class SettingsActivity : AppCompatActivity() {
 
             // Additions the N9 did not have: ordinary settings on the page of what they change, each off
             // by default (Settings.Secure etesian_extra_*, see Extras), so a fresh phone is the pure N9.
-            fun extra(cat: PreferenceCategory, name: String, title: String, summary: String) = SwitchPreferenceCompat(ctx).apply {
+            fun extra(cat: PreferenceCategory, name: String, title: String, summary: String) = InfoSwitch(ctx).apply {
                 key = "secure_" + Extras.key(name)
-                this.title = title; this.summary = summary; isSingleLineTitle = false
-                isPersistent = false; isIconSpaceReserved = false
+                this.title = title; this.summary = summary
+                isPersistent = false
                 layoutResource = R.layout.pref_n9_switch_row
                 widgetLayoutResource = R.layout.pref_n9_switch_widget
                 isChecked = Extras.on(ctx, name)

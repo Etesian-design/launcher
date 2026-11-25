@@ -180,9 +180,11 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
 
     private fun status(c: Canvas) {
         statusBar(c, on(Extras.PRIVACY))
-        // How the menu comes down: a swipe from the top, or a tap on the status bar.
-        text(c, if (on(Extras.STATUS_SWIPE)) "↓ swipe down" else "tap ↑", x0 + w / 2, y0 + 14 * d, 9f,
-            if (on(Extras.STATUS_SWIPE)) N9.ACCENT else 0xFF8C8C8C.toInt(), align = Paint.Align.CENTER)
+        // How the menu comes down: Status menu on the deck's top hook (Gestures), or a tap on the status bar. Redrawn
+        // when "gesture_deck" changes, as every preference change redraws.
+        val swipe = Prefs.gestureDeck(context).statusOnTop
+        text(c, if (swipe) "↓ swipe down" else "tap ↑", x0 + w / 2, y0 + 14 * d, 9f,
+            if (swipe) N9.ACCENT else 0xFF8C8C8C.toInt(), align = Paint.Align.CENTER)
         var y = y0 + 22 * d
         val custom = on(Extras.STATUS_MENU)
         if (on(Extras.MUSIC)) {

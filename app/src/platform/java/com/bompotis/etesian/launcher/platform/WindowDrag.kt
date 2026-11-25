@@ -83,7 +83,7 @@ class WindowDrag(
         // Home is started (re-delivered) with this: it must ask for the edge's own view, or home switches back to Open
         // applications under the finger.
         val intent = HomeActivity.switcherIntent(ctx).apply {
-            if (viewIn) putExtra(HomeActivity.EXTRA_PAGE, HomeActivity.pageAfterLeaving(ctx, edge.name.lowercase()))
+            putExtra(HomeActivity.EXTRA_PAGE, HomeActivity.pageAfterLeaving(ctx, edge.name.lowercase()))
         }
         val pending = PendingIntent.getActivity(ctx, 0, Intent().setPackage(ctx.packageName),
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT or
@@ -235,9 +235,8 @@ class WindowDrag(
         }
     }
 
-    private fun showAfter() =
-        if (closing || edge == Edge.TOP) HomeActivity.showSwitcherStill(ctx)
-        else HomeActivity.showStill(ctx, HomeActivity.pageAfterLeaving(ctx, edge.name.lowercase()))
+    /** Where the swipe lands, closing or not: its hook's view, or the N9's task list (Etesian settings → Gestures). */
+    private fun showAfter() = HomeActivity.showStill(ctx, HomeActivity.pageAfterLeaving(ctx, edge.name.lowercase()))
 
     private fun closeTask() {
         N9Sounds.play(ctx, N9Sounds.CLOSE)

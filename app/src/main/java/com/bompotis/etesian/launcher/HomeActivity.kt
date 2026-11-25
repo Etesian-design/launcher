@@ -40,14 +40,26 @@ class HomeActivity : ComponentActivity() {
          */
         fun showSwitcherStill(ctx: android.content.Context) = showStill(ctx, PAGE_SWITCHER)
 
-        /** The home view an application swiped away from [edge] goes to (Settings → Gestures, Open applications by default). */
-        fun pageAfterLeaving(ctx: android.content.Context, edge: String): Int = when (Prefs.leaveTo(ctx, edge)) {
-            Prefs.LEAVE_EVENTS -> PAGE_EVENTS
-            Prefs.LEAVE_APPS -> PAGE_APPS
-            Prefs.LEAVE_WIDGETS -> PAGE_WIDGETS
-            Prefs.LEAVE_NEWS -> PAGE_NEWS
-            Prefs.LEAVE_LAST -> lastPage
-            else -> PAGE_SWITCHER
+        /** A deck card's page id: one per card, a Widgets card by its variant (variant 0 keeps [PAGE_WIDGETS]). */
+        fun pageOf(c: GestureDeck.Card): Int = when (c.type) {
+            GestureDeck.Type.EVENTS -> PAGE_EVENTS; GestureDeck.Type.APPS -> PAGE_APPS; GestureDeck.Type.TASKS -> PAGE_SWITCHER
+            GestureDeck.Type.GLANCE -> PAGE_NEWS
+            GestureDeck.Type.WIDGETS -> if (c.variant == 0) PAGE_WIDGETS else PAGE_WIDGETS_BASE + c.variant
+        }
+        private const val PAGE_WIDGETS_BASE = 100
+
+        /**
+         * The home view an application swiped away from [edge] lands on (Etesian settings → Gestures, [GestureDeck]):
+         * the hook's deck card, its swipe-only view, or the N9's task list.
+         */
+        fun pageAfterLeaving(ctx: android.content.Context, edge: String): Int {
+            val d = Prefs.gestureDeck(ctx)
+            val e = GestureDeck.Edge.entries.first { it.id == edge }
+            return when (val r = d.swipe(e, onHome = false)) {
+                is GestureDeck.Result.DeckView -> pageOf(r.card)
+                is GestureDeck.Result.SwipeView -> pageOf(r.card)
+                else -> PAGE_SWITCHER
+            }
         }
 
         /** How home looks behind a window on top of it: platform WindowDrag.HOME_SCALE and HOME_LIGHT, the same. */
@@ -73,7 +85,7 @@ class HomeActivity : ComponentActivity() {
          */
         fun prepareEdgeView(edge: String) {
             live?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }?.let { h ->
-                h.edgeViews.entries.firstOrNull { it.value.second == edge }?.key?.let { h.openSheet(it, animate = false) }
+                h.edgeIds[edge]?.let { h.openSheet(it, animate = false, edge = edge) }
             }
         }
 
@@ -93,14 +105,17 @@ class HomeActivity : ComponentActivity() {
     private lateinit var switcher: SwitcherPage
     private var events: EventsPage? = null
     private var news: NewsPage? = null
-    /** The widget views, nearest Events first: one list, or the fixed screens. */
-    private var widgets: List<WidgetsPage> = emptyList()
+    /** One view per Widgets card, by its variant (2026-11-25: several Widgets cards, each with its own widgets). */
+    private var widgets: Map<Int, WidgetsPage> = emptyMap()
     private var widgetsKey = ""
 
     /** Visible views in swipe order, as (page id, view). */
     private var pages: List<Pair<Int, HomePage>> = emptyList()
-    /** Views taken out of the row ("Only by this swipe"): page id → (view, the edge it comes in from). */
-    private var edgeViews: Map<Int, Pair<HomePage, String>> = emptyMap()
+    /** Views only a swipe opens (cards on a hook, not on the deck): page id → view; and edge → its page id. */
+    private var edgeViews: Map<Int, HomePage> = emptyMap()
+    private var edgeIds: Map<String, Int> = emptyMap()
+    /** The edge the shown swipe-only view came in from. */
+    private var sheetEdge = "bottom"
     /** Holds an edge view while it is shown, over the row. */
     private lateinit var sheet: android.widget.FrameLayout
     private var sheetPage = -1
@@ -147,7 +162,7 @@ class HomeActivity : ComponentActivity() {
             // A launcher never finishes on back; it only leaves edit/close/search modes.
             override fun handleOnBackPressed() {
                 // An edge view leaves its own modes first, then goes back the way it came.
-                val shown = edgeViews[sheetPage]?.first
+                val shown = edgeViews[sheetPage]
                 if (shown != null) { if (!shown.exitModes()) closeSheet(); return }
                 pages.forEach { it.second.exitModes() }
             }
@@ -161,66 +176,54 @@ class HomeActivity : ComponentActivity() {
     private fun applyInsets() {
         val top = bars.top + dp(28f)
         pages.forEach { it.second.applyInsets(bars.left, top, bars.right, bars.bottom) }
-        edgeViews.values.forEach { it.first.applyInsets(bars.left, top, bars.right, bars.bottom) }
+        edgeViews.values.forEach { it.applyInsets(bars.left, top, bars.right, bars.bottom) }
     }
 
-    /** (Re)creates the view list from settings: [Widgets] [Events] Applications, Open applications. */
+    /** (Re)creates the views from the gesture deck: the deck's cards in order, and the hooks' swipe-only views. */
     private fun buildPages() {
-        val wantWidgets = Prefs.widgetsPage(this)
-        val wantEvents = Prefs.eventsPage(this)
+        val deck = Prefs.gestureDeck(this)
         val fixed = Prefs.widgetsFixed(this)
-        val screens = if (fixed) Prefs.widgetScreens(this) else 1
-        val wKey = if (wantWidgets) "$fixed/$screens" else ""
-        val wantNews = Prefs.newsPage(this)
-        val only = Prefs.edgeOnlyViews(this)
-        val key = "$wKey/$wantEvents/$wantNews/$only"
+        val key = "${deck.serialise()}/$fixed"
         if (key == layoutKey) return
         layoutKey = key
         val current = pages.getOrNull(pager.currentPage)?.first ?: PAGE_APPS
+        val all = deck.cards + deck.swipeOnly.values
 
+        // Widgets: one view per card, its widgets stored by its variant.
+        val variants = all.filter { it.type == GestureDeck.Type.WIDGETS }.map { it.variant }.distinct().sorted()
+        val wKey = "$fixed/$variants"
         if (wKey != widgetsKey) {
             widgetsKey = wKey
-            widgets.forEach { it.stopListening() }
-            widgets = if (!wantWidgets) emptyList() else {
-                WidgetsPage.arrange(this, fixed, screens)
-                (0 until screens).map { WidgetsPage(this, it, fixed) }.also { list ->
-                    list.zipWithNext { a, b -> a.next = b }
-                    if (resumed) list.forEach { it.startListening() }
-                }
-            }
+            widgets.values.forEach { it.stopListening() }
+            widgets = variants.associateWith { WidgetsPage(this, it, fixed) }
+            if (resumed) widgets.values.forEach { it.startListening() }
         }
+        val wantEvents = all.any { it.type == GestureDeck.Type.EVENTS }
+        val wantNews = all.any { it.type == GestureDeck.Type.GLANCE }
         if (wantEvents && events == null) events = EventsPage(this)
         if (!wantEvents) events = null
         if (wantNews && news == null) news = NewsPage(this)
         if (!wantNews) news = null
 
-        val all = buildList {
-            news?.let { add(PAGE_NEWS to it) }
-            // Screen 1 sits next to Events; further screens are further left.
-            widgets.asReversed().forEach { add(PAGE_WIDGETS to it) }
-            events?.let { add(PAGE_EVENTS to it) }
-            add(PAGE_APPS to apps)
-            add(PAGE_SWITCHER to switcher)
+        fun view(c: GestureDeck.Card): HomePage? = when (c.type) {
+            GestureDeck.Type.EVENTS -> events; GestureDeck.Type.APPS -> apps; GestureDeck.Type.TASKS -> switcher
+            GestureDeck.Type.GLANCE -> news; GestureDeck.Type.WIDGETS -> widgets[c.variant]
         }
-        // "Only by this swipe": a view the user gave to an edge leaves the row (widget screens: the first one).
-        val leave = mapOf(Prefs.LEAVE_APPS to PAGE_APPS, Prefs.LEAVE_EVENTS to PAGE_EVENTS,
-            Prefs.LEAVE_WIDGETS to PAGE_WIDGETS, Prefs.LEAVE_NEWS to PAGE_NEWS)
         if (sheetPage >= 0) closeSheet(animate = false)
-        edgeViews = only.mapNotNull { (view, edge) ->
-            val id = leave[view] ?: return@mapNotNull null
-            all.lastOrNull { it.first == id }?.let { id to (it.second to edge) }
-        }.toMap()
-        pages = all.filter { p -> edgeViews[p.first]?.first !== p.second }
+        edgeViews = deck.swipeOnly.values.distinct().mapNotNull { c -> view(c)?.let { pageOf(c) to it } }.toMap()
+        edgeIds = deck.swipeOnly.map { (e, c) -> e.id to pageOf(c) }.toMap()
+        pages = deck.cards.mapNotNull { c -> view(c)?.let { pageOf(c) to it } }
+        pager.loops = deck.loops
         pager.removeAllViews()
         pages.forEach { pager.addView(it.second as View) }
         applyInsets()
         showPage(if (pages.any { it.first == current }) current else pages.firstOrNull { it.first == PAGE_APPS }?.first
-            ?: PAGE_SWITCHER, animate = false)
+            ?: pages.firstOrNull()?.first ?: PAGE_SWITCHER, animate = false)
     }
 
     /** Brings an edge view in from its edge, over the row (it stays until Back, Home or leaving home). */
-    private fun openSheet(id: Int, animate: Boolean) {
-        val (page, edge) = edgeViews[id] ?: return
+    private fun openSheet(id: Int, animate: Boolean, edge: String = edgeIds.entries.firstOrNull { it.value == id }?.key ?: "bottom") {
+        val page = edgeViews[id] ?: return
         if (sheetPage == id) return
         if (sheetPage >= 0) closeSheet(animate = false)
         pages.forEach { it.second.exitModes() }
@@ -233,6 +236,7 @@ class HomeActivity : ComponentActivity() {
         v.translationX = 0f; v.translationY = 0f
         sheet.addView(v, android.widget.FrameLayout.LayoutParams(-1, -1))
         sheetPage = id
+        sheetEdge = edge
         sheet.visibility = View.VISIBLE
         sheet.animate().cancel()
         val (dx, dy) = offscreen(edge)
@@ -250,7 +254,8 @@ class HomeActivity : ComponentActivity() {
         sheetPage = -1
         val done = { sheet.removeAllViews(); sheet.visibility = View.GONE }
         // Never left open with no view in it (a view no longer on an edge): that would toggle the next swipe shut.
-        val (page, edge) = edgeViews[id] ?: run { sheet.animate().cancel(); done(); return }
+        val page = edgeViews[id] ?: run { sheet.animate().cancel(); done(); return }
+        val edge = sheetEdge
         page.exitModes()
         if (!animate) { sheet.animate().cancel(); done(); return }
         val (dx, dy) = offscreen(edge)
@@ -266,8 +271,7 @@ class HomeActivity : ComponentActivity() {
     private fun showPage(id: Int, animate: Boolean = true) {
         if (id in edgeViews) { openSheet(id, animate); return }
         if (sheetPage >= 0) closeSheet(animate)
-        // indexOfLast: of the widget screens, the first one (next to Events).
-        val index = pages.indexOfLast { it.first == id }
+        val index = pages.indexOfFirst { it.first == id }
         if (index >= 0) pager.showPage(index, animate)
         if (index >= 0 && !animate) describePane(index)
     }
@@ -281,6 +285,7 @@ class HomeActivity : ComponentActivity() {
     private fun paneName(id: Int) = when (id) {
         PAGE_EVENTS -> "events"; PAGE_APPS -> "apps"; PAGE_SWITCHER -> "switcher"; PAGE_WIDGETS -> "widgets"
         PAGE_NEWS -> "news"
+        in PAGE_WIDGETS_BASE + 1..PAGE_WIDGETS_BASE + 99 -> "widgets#${id - PAGE_WIDGETS_BASE}"
         else -> null
     }
 
@@ -342,19 +347,19 @@ class HomeActivity : ComponentActivity() {
 
     private fun dragBegin(edge: String): SheetDrag? {
         sheetDrag?.animator?.end()
-        val own = edgeViews.entries.firstOrNull { it.value.second == edge }?.key
+        val own = edgeIds[edge]
         val before = pager.currentPage
         val drag = when {
             sheetPage >= 0 -> {
                 // Leaving: the same edge back to the row as it was; any other edge to its view (Settings → Gestures).
                 if (own != sheetPage) {
                     val page = pageAfterLeaving(this, edge).let { if (it in edgeViews) PAGE_SWITCHER else it }
-                    pages.indexOfLast { it.first == page }.takeIf { it >= 0 }?.let { pager.showPage(it, animate = false) }
+                    pages.indexOfFirst { it.first == page }.takeIf { it >= 0 }?.let { pager.showPage(it, animate = false) }
                 }
                 SheetDrag(edge, opening = false, backTo = before)
             }
             own != null -> {
-                openSheet(own, animate = false)
+                openSheet(own, animate = false, edge = edge)
                 SheetDrag(edge, opening = true, backTo = before)
             }
             else -> return null
@@ -438,7 +443,7 @@ class HomeActivity : ComponentActivity() {
                 val edge = when {
                     ev.rawX < zone -> "left"; ev.rawX > w - zone -> "right"; ev.rawY > h - zone -> "bottom"; else -> null
                 }
-                edgeSwipe = edge?.takeIf { e -> sheetPage >= 0 || edgeViews.values.any { it.second == e } }?.let { Triple(it, ev.rawX, ev.rawY) }
+                edgeSwipe = edge?.takeIf { e -> sheetPage >= 0 || e in edgeIds }?.let { Triple(it, ev.rawX, ev.rawY) }
                 swipeVelocity?.recycle(); swipeVelocity = android.view.VelocityTracker.obtain().also { it.addMovement(ev) }
             }
             android.view.MotionEvent.ACTION_MOVE -> {
@@ -488,14 +493,14 @@ class HomeActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        widgets.forEach { it.startListening() }
+        widgets.values.forEach { it.startListening() }
     }
 
     override fun onStop() {
         // An edge view is a moment's visit: home comes back to the row (an application left from that edge brings it
         // back in, through pageAfterLeaving).
         closeSheet(animate = false)
-        widgets.forEach { it.stopListening() }
+        widgets.values.forEach { it.stopListening() }
         super.onStop()
     }
 
@@ -518,7 +523,7 @@ class HomeActivity : ComponentActivity() {
         pager.panorama = if (mode == Backgrounds.HOME_SCROLL) load(Backgrounds.HOME_SCROLL_KIND) else null
         pager.perPage = if (mode == Backgrounds.HOME_PER_PAGE) pages.map { (id, _) ->
             when (id) {
-                PAGE_WIDGETS -> "page_widgets"; PAGE_EVENTS, PAGE_NEWS -> "page_events"
+                PAGE_WIDGETS, in PAGE_WIDGETS_BASE + 1..PAGE_WIDGETS_BASE + 99 -> "page_widgets"; PAGE_EVENTS, PAGE_NEWS -> "page_events"
                 PAGE_APPS -> "page_apps"; else -> "page_switcher"
             }.let(::load)
         } else emptyList()
@@ -575,6 +580,6 @@ class HomeActivity : ComponentActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
-        widgets.forEach { it.onActivityResult(requestCode, resultCode) }
+        widgets.values.forEach { it.onActivityResult(requestCode, resultCode) }
     }
 }

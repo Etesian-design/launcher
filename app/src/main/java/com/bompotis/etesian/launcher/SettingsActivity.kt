@@ -37,13 +37,13 @@ class SettingsActivity : AppCompatActivity() {
             androidx.preference.PreferenceManager.getDefaultSharedPreferences(ctx).edit()
                 .putString(PINS, list.distinct().joinToString("\n") { "${it.first}\u0001${it.second}" }).apply()
         val SECTIONS = listOf(
-            Section("home", "Home screen", "Views, indicator dots", R.drawable.ic_set_home),
+            Section("home", "Home screen", "Widgets layout, indicator dots", R.drawable.ic_set_home),
             Section("apps", "Applications", "Grid, icons, search, private space", R.drawable.ic_set_apps),
             Section("events", "Events and notifications", "Feeds, weather, notifications", R.drawable.ic_set_events),
             Section("status", "Status menu", "Toggles, sliders, music, modes", R.drawable.ic_set_status),
             Section("open", "Open applications", "Arranging, carousel, split screen", R.drawable.ic_set_open),
             Section("wallpapers", "Wallpapers & backgrounds", "Home wallpapers, app and menu backgrounds", R.drawable.ic_set_wallpaper),
-            Section("gestures", "Gestures", "Swipes, back", R.drawable.ic_set_gestures),
+            Section("gestures", "Gestures", "Home screen, edge swipes", R.drawable.ic_set_gestures),
             Section("sidesense", "Breeze", "The edge bar or floating button: taps, flicks, its menu", R.drawable.ic_set_gestures),
             Section("lock", "Lock screen", "Notifications, glance line, weather", R.drawable.ic_set_lock),
             Section("emergency", "Emergency information", "Medical details for first responders", R.drawable.ic_set_emergency),
@@ -480,7 +480,7 @@ class SettingsActivity : AppCompatActivity() {
             val owner = mapOf(
                 "Home screen views" to "home", "Appearance" to "apps", "App grid" to "apps", "Search" to "apps",
                 "Backgrounds" to "wallpapers", "Home wallpaper" to "wallpapers", "Events view" to "events",
-                "Gestures" to "gestures", "Single hand mode" to "gestures", "Leaving an app" to "gestures", "Breeze" to "sidesense", "Breeze gestures" to "sidesense",
+                "Gestures" to "gestures", "Single hand mode" to "gestures", "Breeze" to "sidesense", "Breeze gestures" to "sidesense",
                 "Breeze shortcuts" to "sidesense", "Breeze widgets" to "sidesense", "Notifications on the lock screen" to "lock",
                 "Standby screen" to "lock",
                 "Bottom toolbar" to "toolbar", "System" to "system",
@@ -512,12 +512,8 @@ class SettingsActivity : AppCompatActivity() {
                     cat.addPreference(this)
                 }
 
+            // The views themselves are cards on Gestures' deck (2026-11-25, owner); here only how they look.
             val home = category("Home screen views")
-            switch(home, Prefs.PAGE_EVENTS, "Events", "Notifications feed, left of Applications", true)
-            switch(home, Prefs.PAGE_WIDGETS, "Widgets", "Widgets, left of Events", false)
-            // Glance (its own app): its news as a view, furthest left.
-            if (Glance.installed(ctx)) switch(home, Prefs.NEWS_PAGE, "News",
-                "Glance's news, furthest left: top stories, then picked for you", false)
             // N9: Open applications can keep your order (drag cards in edit mode) or arrange themselves.
 
             val look = category("Appearance")
@@ -574,13 +570,10 @@ class SettingsActivity : AppCompatActivity() {
                     cat.addPreference(this)
                 }
             // A fixed screen never scrolls, so lists inside widgets (mail, feeds) get the vertical drags.
-            val widgetsLayout = list(home, Prefs.WIDGETS_LAYOUT, "Widgets layout",
+            // Each Widgets card on the deck is one screen, so there is no count of screens any more.
+            list(home, Prefs.WIDGETS_LAYOUT, "Widgets layout",
                 arrayOf("One scrolling list", "Fixed screens (no scrolling)"),
                 arrayOf(Prefs.WIDGETS_LIST, Prefs.WIDGETS_FIXED), Prefs.WIDGETS_LIST)
-            val widgetScreens = list(home, Prefs.WIDGETS_SCREENS, "Widget screens", arrayOf("1", "2", "3", "4", "5"),
-                arrayOf("1", "2", "3", "4", "5"), "1")
-            widgetScreens.isEnabled = Prefs.widgetsFixed(ctx)
-            widgetsLayout.setOnPreferenceChangeListener { _, v -> widgetScreens.isEnabled = v == Prefs.WIDGETS_FIXED; true }
             list(home, Prefs.PAGE_DOTS, "View indicator dots", arrayOf("Hidden", "Top", "Bottom"),
                 arrayOf(Prefs.DOTS_HIDDEN, Prefs.DOTS_TOP, Prefs.DOTS_BOTTOM), Prefs.DOTS_HIDDEN)
             val gridCat = category("App grid")
@@ -682,6 +675,9 @@ class SettingsActivity : AppCompatActivity() {
             // Built into the ROM, Etesian owns the system gestures.
             if (SystemTasks.available(ctx)) {
                 val gestures = category("Gestures")
+                // The home screen's views and the edge swipes as one deck (2026-11-25, owner); replaces Back by
+                // swiping in, After swiping an app away and its Only from … switches.
+                gestures.addPreference(GestureDeckView.Row(ctx))
                 list(gestures, Prefs.GESTURES, "Gesture system", arrayOf("N9 swipe", "Android"),
                     arrayOf(Prefs.GESTURES_N9, Prefs.GESTURES_ANDROID), Prefs.GESTURES_N9).apply {
                     setOnPreferenceChangeListener { _, value ->
@@ -693,10 +689,6 @@ class SettingsActivity : AppCompatActivity() {
                 list(gestures, Prefs.CLOSE_DISTANCE, "Swipe distance to leave an app",
                     arrayOf("50% of the screen (N9)", "40%", "30%", "20%"),
                     arrayOf("50", "40", "30", "20"), "50")
-                list(gestures, Prefs.BACK_GESTURE, "Back by swiping in",
-                    arrayOf("Disabled", "Swipe from the left side", "Swipe from the right side"),
-                    arrayOf(Prefs.BACK_DISABLED, Prefs.BACK_LEFT, Prefs.BACK_RIGHT),
-                    Prefs.backGesture(ctx))   // also migrates a removed choice
                 // Single hand mode's size, live: the small screen grows or shrinks as the slider moves (also while on).
                 val single = category("Single hand mode")
                 single.addPreference(SettingsPreview.Row(ctx, "singlehand"))
@@ -710,37 +702,6 @@ class SettingsActivity : AppCompatActivity() {
                     }
                     single.addPreference(this)
                 }
-                // Where an application swiped away goes, per edge (Back by swiping in takes over its side).
-                val leave = category("Leaving an app")
-                leave.title = "After swiping an app away"
-                val leaveNames = mutableListOf("Open applications (N9)", "Where you were", "Applications")
-                val leaveValues = mutableListOf(Prefs.LEAVE_SWITCHER, Prefs.LEAVE_LAST, Prefs.LEAVE_APPS)
-                if (Prefs.eventsPage(ctx)) { leaveNames += "Events"; leaveValues += Prefs.LEAVE_EVENTS }
-                if (Prefs.widgetsPage(ctx)) { leaveNames += "Widgets"; leaveValues += Prefs.LEAVE_WIDGETS }
-                if (Prefs.newsPage(ctx)) { leaveNames += "News"; leaveValues += Prefs.LEAVE_NEWS }
-                // "Only by this swipe" (2026-11-22): the edge's view leaves the row of views and comes in from that edge
-                // only, from an application or the home screen (e.g. the bottom always brings Applications, as on
-                // Sailfish). The bottom and one side only, so the row always keeps views to swipe between.
-                val only = mutableMapOf<String, SwitchPreferenceCompat>()
-                fun refreshOnly() = android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    only.forEach { (edge, sw) ->
-                        sw.isEnabled = Prefs.edgeOnlyAllowed(ctx, edge)
-                        sw.summary = when {
-                            sw.isEnabled -> "Takes this view out of the home screen's views; it comes in from this edge"
-                            Prefs.leaveTo(ctx, edge) !in setOf(Prefs.LEAVE_APPS, Prefs.LEAVE_EVENTS, Prefs.LEAVE_WIDGETS,
-                                Prefs.LEAVE_NEWS) -> "For a view: Applications, Events, Widgets or News"
-                            else -> "One side only: the left side already has its own view"
-                        }
-                    }
-                }
-                for ((edge, t) in listOf("left" to "From the left side", "right" to "From the right side", "bottom" to "From the bottom")) {
-                    list(leave, Prefs.LEAVE_TO + edge, t, leaveNames.toTypedArray(), leaveValues.toTypedArray(), Prefs.LEAVE_SWITCHER)
-                        .setOnPreferenceChangeListener { _, _ -> refreshOnly(); true }
-                    only[edge] = switch(leave, Prefs.EDGE_ONLY + edge, "Only " + t.replaceFirst("From", "from"), "", false).apply {
-                        setOnPreferenceChangeListener { _, _ -> refreshOnly(); true }
-                    }
-                }
-                refreshOnly()
                 val barActions = arrayOf("Back", "Minimise", "Close", "Open applications", "Breeze menu",
                     "Single hand mode", "Nothing")
                 val barValues = arrayOf(Prefs.ACTION_BACK, Prefs.ACTION_MINIMISE, Prefs.ACTION_CLOSE,
@@ -1061,7 +1022,6 @@ class SettingsActivity : AppCompatActivity() {
             }
             extra(status, Extras.MUSIC, "Music", "The small music player at the top")
             extra(status, Extras.STATUS_NOTIFICATIONS, "Notifications", "A Notifications block to add in edit mode; tap it there to pick its apps, apart from Events")
-            extra(status, Extras.STATUS_SWIPE, "Swipe down for the status menu", "The status menu comes down with a swipe from the top instead of a tap on the status bar; the swipe no longer closes apps")
             extra(status, Extras.MODES, "Do Not Disturb and Modes", "A Mode strip under Profile")
             extra(status, Extras.PRIVACY, "Privacy indicators", "Camera and microphone in use, in the status bar")
 

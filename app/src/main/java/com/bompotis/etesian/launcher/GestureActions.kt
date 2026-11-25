@@ -1,0 +1,48 @@
+package com.bompotis.etesian.launcher
+
+import android.content.Context
+import android.media.AudioManager
+import android.os.PowerManager
+import android.os.SystemClock
+import android.view.KeyEvent
+import org.json.JSONObject
+
+/**
+ * The actions an edge swipe runs when it ends (Etesian settings → Gestures, [GestureDeck.Action]). They never change
+ * where the swipe lands. Close app, Back and Status menu are the swipe itself (platform EdgeGestures); the rest run
+ * here, most through the toolbar's own steps ([ToolbarActions]).
+ */
+object GestureActions {
+
+    fun run(ctx: Context, actions: List<GestureDeck.Action>, inApp: Boolean) {
+        for (a in actions) when (a) {
+            GestureDeck.Action.SCREENSHOT -> ToolbarActions.run(ctx, step("key").put("k", KeyEvent.KEYCODE_SYSRQ))
+            GestureDeck.Action.TORCH -> ToolbarActions.run(ctx, step("torch"))
+            GestureDeck.Action.ROTATION -> ToolbarActions.run(ctx, step("rotation"))
+            GestureDeck.Action.ONE_HAND -> ToolbarActions.run(ctx, step("singlehand"))
+            GestureDeck.Action.MEDIA -> ToolbarActions.run(ctx, step("key").put("k", KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+            GestureDeck.Action.SILENT -> silent(ctx)
+            GestureDeck.Action.LOCK -> runCatching {
+                ctx.getSystemService(PowerManager::class.java).goToSleep(SystemClock.uptimeMillis())
+            }
+            GestureDeck.Action.PREVIOUS -> previous(ctx, inApp)
+            GestureDeck.Action.CLOSE, GestureDeck.Action.BACK, GestureDeck.Action.STATUS -> Unit
+        }
+    }
+
+    private fun step(t: String) = JSONObject().put("t", t)
+
+    /** Silent and back: the N9's profile switch between Silent and the ringing profile. */
+    private fun silent(ctx: Context) {
+        val audio = ctx.getSystemService(AudioManager::class.java)
+        audio.ringerMode = if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) AudioManager.RINGER_MODE_SILENT
+            else AudioManager.RINGER_MODE_NORMAL
+    }
+
+    /** The application used before: from an app, the one before it; from home, the last one. */
+    private fun previous(ctx: Context, inApp: Boolean) {
+        val tasks = SystemTasks.recent(ctx, 3)
+        val t = tasks.getOrNull(if (inApp) 1 else 0) ?: return
+        SystemTasks.start(t.id, null)
+    }
+}

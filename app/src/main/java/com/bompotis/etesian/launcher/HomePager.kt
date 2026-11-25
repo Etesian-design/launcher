@@ -57,6 +57,8 @@ class HomePager(context: Context) : FrameLayout(context) {
         const val PAN_WIDTH = 1.35f
     }
     val currentPage get() = Math.floorMod(offset.roundToInt(), count)
+    /** Two views or more go round (as on the N9, and Sailfish with two); a single view has nothing to swipe to. */
+    var loops = true
 
     init {
         setBackgroundColor(N9.BACKGROUND)
@@ -151,6 +153,7 @@ class HomePager(context: Context) : FrameLayout(context) {
             else -> offset.roundToInt().toFloat()
         }
         target = min(base + 1f, max(base - 1f, target))
+        if (!loops) target = base.toFloat()   // one view: it springs back
         animateTo(target)
     }
 

@@ -6,20 +6,16 @@ import androidx.preference.PreferenceManager
 
 /** User settings, edited in [SettingsActivity]. */
 object Prefs {
-    const val PAGE_EVENTS = "page_events"
-    const val PAGE_WIDGETS = "page_widgets"
     /** Widgets as one scrolling list, or as fixed screens that never scroll. */
     const val WIDGETS_LAYOUT = "widgets_layout"
     const val WIDGETS_LIST = "list"
     const val WIDGETS_FIXED = "screens"
-    const val WIDGETS_SCREENS = "widgets_screens"
     const val SEARCH_ENABLED = "search_enabled"
     const val SEARCH_POSITION = "search_position"
     const val SEARCH_KEYBOARD = "search_keyboard"
     /** The applications search also shows Glance's results (contacts, messages...), when Glance is installed. */
     const val SEARCH_EVERYTHING = "search_everything"
     /** Glance's news as a screen, left of the others. */
-    const val NEWS_PAGE = "news_page"
     const val ICON_SHAPE = "icon_shape"
     /** Package name of the chosen ADW/Nova-format icon pack; "" for none. */
     const val ICON_PACK = "icon_pack"
@@ -34,20 +30,11 @@ object Prefs {
     const val ICON_SIZE = "icon_size"
     const val ICON_SIZE_MAX = 70
     const val GESTURES = "gestures"
-    const val BACK_GESTURE = "back_gesture"
     const val CLOSE_DISTANCE = "close_distance"
 
     // Gesture choices (ROM only).
     const val GESTURES_N9 = "n9"
     const val GESTURES_ANDROID = "android"
-    /** Back by gesture is off by default: the N9 gestures and the toolbar's Back cover it. */
-    const val BACK_DISABLED = "disabled"
-    const val BACK_LEFT = "left"
-    const val BACK_RIGHT = "right"
-    /** Removed options: "short" and "curved" (swipe in, then down) now Disabled; "sidebar" now Breeze. */
-    const val BACK_CURVED = "curved"
-    private const val BACK_SIDEBAR_REMOVED = "sidebar"
-    private const val BACK_SHORT_REMOVED = "short"
     const val ACTION_MINIMISE = "minimise"
     const val ACTION_BACK = "back"
     const val ACTION_CLOSE = "close"
@@ -117,51 +104,26 @@ object Prefs {
 
     fun of(ctx: Context): SharedPreferences = PreferenceManager.getDefaultSharedPreferences(ctx)
 
-    /** Where an application swiped away from an edge ("left", "right", "bottom") goes: one of the LEAVE_ values. */
-    const val LEAVE_TO = "leave_to_"
-    const val LEAVE_SWITCHER = "switcher"
-    const val LEAVE_LAST = "last"
-    const val LEAVE_EVENTS = "events"
-    const val LEAVE_APPS = "apps"
-    const val LEAVE_WIDGETS = "widgets"
-    const val LEAVE_NEWS = "news"
-    /** Open applications unless the user picked another view for that edge (one that is turned on). */
-    fun leaveTo(ctx: Context, edge: String): String {
-        val v = of(ctx).getString(LEAVE_TO + edge, LEAVE_SWITCHER) ?: LEAVE_SWITCHER
-        return when {
-            v == LEAVE_EVENTS && !eventsPage(ctx) -> LEAVE_SWITCHER
-            v == LEAVE_WIDGETS && !widgetsPage(ctx) -> LEAVE_SWITCHER
-            v == LEAVE_NEWS && !newsPage(ctx) -> LEAVE_SWITCHER
-            else -> v
+    /** The home views and the edge swipes (Etesian settings → Gestures): [GestureDeck]. A fresh phone is the N9. */
+    const val GESTURE_DECK = "gesture_deck"
+    fun gestureDeck(ctx: Context): GestureDeck = GestureDeck.parse(of(ctx).getString(GESTURE_DECK, null)).let { d ->
+        // Glance news only while Glance is there: its card leaves the deck and the hooks.
+        if (Glance.available(ctx)) d else d.withCards(d.cards.filter { it.type != GestureDeck.Type.GLANCE }).let { x ->
+            GestureDeck.Edge.entries.fold(x) { acc, e -> if (acc.hook(e).card?.type == GestureDeck.Type.GLANCE) acc.setHookCard(e, null) else acc }
         }
     }
+    /** Saves [d] if it keeps the rules (Applications and the task list placed); returns whether it did. */
+    fun setGestureDeck(ctx: Context, d: GestureDeck): Boolean {
+        if (!d.valid) return false
+        of(ctx).edit().putString(GESTURE_DECK, d.serialise()).apply(); return true
+    }
 
-    /**
-     * "Only by this swipe" ("edge_only_" + edge): the edge's view leaves the home screen's row of views and comes in
-     * only from that edge, over the others (2026-11-22, user: e.g. Sailfish, where the bottom always brings the
-     * applications). Off by default (the N9). Only for a view (not Open applications or "Where you were"), and only the
-     * bottom and one side, so the row can never lose all its views: with both sides on, the right one gives way.
-     */
-    const val EDGE_ONLY = "edge_only_"
-    private val EDGE_PAGES = setOf(LEAVE_APPS, LEAVE_EVENTS, LEAVE_WIDGETS, LEAVE_NEWS)
-    fun edgeOnlyAllowed(ctx: Context, edge: String): Boolean = leaveTo(ctx, edge) in EDGE_PAGES &&
-        when (edge) { "right" -> !of(ctx).getBoolean(EDGE_ONLY + "left", false); else -> true }
-    fun edgeOnly(ctx: Context, edge: String): Boolean = of(ctx).getBoolean(EDGE_ONLY + edge, false) && edgeOnlyAllowed(ctx, edge)
-    /** The views taken out of the row, each with the edge it comes in from. */
-    fun edgeOnlyViews(ctx: Context): Map<String, String> =
-        // The same view on two edges: the first (the bottom) keeps it.
-        listOf("bottom", "left", "right").filter { edgeOnly(ctx, it) }.reversed().associateBy { leaveTo(ctx, it) }
-
-    fun eventsPage(ctx: Context) = of(ctx).getBoolean(PAGE_EVENTS, true)
     fun pageDots(ctx: Context) = of(ctx).getString(PAGE_DOTS, DOTS_HIDDEN) ?: DOTS_HIDDEN
-    fun widgetsPage(ctx: Context) = of(ctx).getBoolean(PAGE_WIDGETS, false)
     fun widgetsFixed(ctx: Context) = of(ctx).getString(WIDGETS_LAYOUT, WIDGETS_LIST) == WIDGETS_FIXED
-    fun widgetScreens(ctx: Context) = of(ctx).getString(WIDGETS_SCREENS, "1")!!.toIntOrNull()?.coerceIn(1, 5) ?: 1
     fun searchEnabled(ctx: Context) = of(ctx).getBoolean(SEARCH_ENABLED, false)
     fun searchAtTop(ctx: Context) = of(ctx).getString(SEARCH_POSITION, "top") == "top"
     fun searchKeyboard(ctx: Context) = of(ctx).getBoolean(SEARCH_KEYBOARD, true)
     fun searchEverything(ctx: Context) = of(ctx).getBoolean(SEARCH_EVERYTHING, true) && Glance.available(ctx)
-    fun newsPage(ctx: Context) = of(ctx).getBoolean(NEWS_PAGE, false) && Glance.available(ctx)
     fun gridColumns(ctx: Context) = of(ctx).getString(GRID_COLUMNS, "4")!!.toInt()
     /** 0 = automatic spacing. */
     fun gridRows(ctx: Context) = of(ctx).getString(GRID_ROWS, "0")!!.toInt()
@@ -170,18 +132,8 @@ object Prefs {
     /** How far an application must be swiped to send it to the background (N9: half the screen). */
     fun closeDistance(ctx: Context) =
         (of(ctx).getString(CLOSE_DISTANCE, "50") ?: "50").toFloatOrNull()?.div(100f) ?: 0.5f
-    fun backGesture(ctx: Context): String {
-        val v = of(ctx).getString(BACK_GESTURE, BACK_DISABLED)!!
-        if (v == BACK_LEFT || v == BACK_RIGHT || v == BACK_DISABLED) return v
-        // A removed option: Back by the edge bar becomes Breeze, the others Disabled.
-        of(ctx).edit().putString(BACK_GESTURE, BACK_DISABLED).apply {
-            if (v == BACK_SIDEBAR_REMOVED) putBoolean(SIDE_SENSE, true)
-        }.apply()
-        return BACK_DISABLED
-    }
     /** Breeze: the one edge bar, its own setting (on with "sidebar" as Back before). */
     fun breeze(ctx: Context): Boolean {
-        backGesture(ctx)   // migrates an old "sidebar" Back first
         // The toolbar's side strip is gone (Breeze is the one edge bar): an old choice of it turns Breeze on.
         runCatching {
             if (android.provider.Settings.Secure.getInt(ctx.contentResolver, "etesian_toolbar_mode", 0) == 1) {

@@ -38,7 +38,6 @@ object Extras {
     const val PRIVATE = "private_space"
     const val SPLIT_MERGE = "split_merge"
     const val CARD_ACTIONS = "card_actions"
-    const val STATUS_SWIPE = "status_swipe"
     const val STATUS_NOTIFICATIONS = "status_notifications"
 
     val ALL = listOf(
@@ -63,7 +62,6 @@ object Extras {
         Extra(COPIED, "“Copied” bubble", "A short bubble when something is copied, instead of the clipboard overlay"),
         Extra(EMERGENCY, "Emergency information on the lock screen", "Owner and essentials beside the clock; tap for the full card"),
         Extra(GHOST_ROWS, "Keep dismissed notifications", "Faded rows at the end of Notifications; tap for Earlier"),
-        Extra(STATUS_SWIPE, "Swipe down for the status menu", "The status menu comes down with a swipe from the top instead of a tap on the status bar; the swipe no longer closes apps"),
         Extra(STATUS_NOTIFICATIONS, "Notifications in the status menu", "A Notifications block to add to the status menu, from all apps or the ones you pick"),
     )
 

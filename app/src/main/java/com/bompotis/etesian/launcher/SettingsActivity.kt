@@ -766,6 +766,7 @@ class SettingsActivity : AppCompatActivity() {
                         bar.addPreference(this)
                     }
                 size(Prefs.BREEZE_THICKNESS, "Handle thickness", 6, 28, 12)
+                size(Prefs.BREEZE_OFFSET, "Distance from the edge", 0, 32, 4)
                 size(Prefs.BREEZE_HEIGHT, "Handle height", Prefs.BREEZE_MIN_DP, Prefs.breezeMaxDp(ctx, true), 140)
                 size(Prefs.BREEZE_BUTTON, "Floating button size", Prefs.BREEZE_MIN_DP, Prefs.breezeMaxDp(ctx, false), 56)
                 val barGestures = category("Breeze gestures")

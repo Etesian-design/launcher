@@ -72,17 +72,15 @@ class SideBar(private val ctx: Context, private val perform: (String) -> Unit) {
     private fun dp(v: Float) = (v * density).toInt()
     // Sizes from Etesian settings → Breeze (dp).
     private val handleW get() = dp(Prefs.breezeThicknessDp(ctx).toFloat())
-    /** Handle's distance from the screen edge: outside the controller's 60 px grip strip. */
-    private val handleInset get() = dp(20f)
-    /** The handle's inner edge stays where the thinnest handle's is: a thicker one grows out towards the screen edge,
-     *  over the curve, not in over the app. Only the drawing moves; the touch area ([reach]) is unchanged. */
-    private val handleInner get() = handleInset + dp(6f)
-    private val handleOuter get() = handleInner - handleW   // the thickest runs off the edge, over the curve
-    private val barWindow get() = handleInner + dp(6f)
+    /** Handle's gap from the screen edge (Etesian settings → Breeze, 2026-11-25 owner): small by default so it sits
+     *  in the empty edge, not over the app; the owner sets it per phone (a curved edge, a flat one). It grows inwards
+     *  from there. Only the drawing moves; the touch area ([reach]) does not depend on it. */
+    private val handleOuter get() = dp(Prefs.breezeOffsetDp(ctx).toFloat())
+    private val barWindow get() = maxOf(dp(32f), handleOuter + handleW + dp(6f))   // the window takes touches: never narrower
     private val barH get() = dp(Prefs.breezeHeightDp(ctx).toFloat())
     private val button get() = dp(Prefs.breezeButtonDp(ctx).toFloat())
     /** Touch area of the handle, from the screen edge in. */
-    private val reach get() = maxOf(dp(64f), handleInset + handleW + dp(24f))
+    private val reach get() = maxOf(dp(64f), dp(20f) + handleW + dp(24f))
     /** This close to the left or right edge it is the handle there; further in, the button. */
     private val edgeSnap get() = dp(48f).toFloat()
 

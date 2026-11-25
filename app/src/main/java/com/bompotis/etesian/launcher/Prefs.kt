@@ -75,6 +75,7 @@ object Prefs {
     /** Breeze's sizes, in dp: the handle's thickness and height, the floating button's side. */
     const val BREEZE_THICKNESS = "breeze_thickness"
     const val BREEZE_HEIGHT = "breeze_height"
+    const val BREEZE_OFFSET = "breeze_offset"
     const val BREEZE_BUTTON = "breeze_button_size"
     const val SIDEBAR_FLICK_IN = "sidebar_flick_in"
     const val SIDEBAR_FLICK_UP = "sidebar_flick_up"
@@ -206,6 +207,7 @@ object Prefs {
         return minOf(iconSizeDp(ctx) * 3, quarter).coerceAtLeast(BREEZE_MIN_DP)
     }
     fun breezeThicknessDp(ctx: Context) = of(ctx).getInt(BREEZE_THICKNESS, 12).coerceIn(6, 28)
+    fun breezeOffsetDp(ctx: Context) = of(ctx).getInt(BREEZE_OFFSET, 4).coerceIn(0, 32)
     fun breezeHeightDp(ctx: Context) = of(ctx).getInt(BREEZE_HEIGHT, 140).coerceIn(BREEZE_MIN_DP, breezeMaxDp(ctx, true))
     fun breezeButtonDp(ctx: Context) = of(ctx).getInt(BREEZE_BUTTON, 56).coerceIn(BREEZE_MIN_DP, breezeMaxDp(ctx, false))
 

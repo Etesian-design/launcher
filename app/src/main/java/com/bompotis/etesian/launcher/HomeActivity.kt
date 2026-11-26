@@ -227,6 +227,7 @@ class HomeActivity : ComponentActivity() {
         if (sheetPage == id) return
         if (sheetPage >= 0) closeSheet(animate = false)
         pages.forEach { it.second.exitModes() }
+        (page as? SwitcherPage)?.toDefault()
         val v = page as View
         (v.parent as? android.view.ViewGroup)?.removeView(v)
         // The pager hides the pages it is not showing; out of it, the view must be shown again or the sheet is black.
@@ -291,6 +292,8 @@ class HomeActivity : ComponentActivity() {
 
     private fun showMinimised(page: Int = PAGE_SWITCHER) {
         pages.forEach { it.second.exitModes() }
+        // coming back from an application: the task list at its chosen view (Settings → Gestures)
+        if (page == PAGE_SWITCHER) switcher.toDefault()
         RunningApps.sync(this)
         showPage(page, animate = false)
     }

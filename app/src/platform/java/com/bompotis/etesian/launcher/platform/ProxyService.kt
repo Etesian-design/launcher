@@ -53,6 +53,12 @@ class ProxyService : Service() {
     private fun startForUser() {
         if (gestures != null) return
         runCatching { unregisterReceiver(unlocked) }
+        // The N9's gestures are the only ones (2026-11-26, owner): a phone that had chosen Android's gets them back, and
+        // with them the N9 look the system keys on the same setting.
+        runCatching {
+            if (android.provider.Settings.Secure.getInt(contentResolver, "etesian_gestures", 0) != 1)
+                android.provider.Settings.Secure.putInt(contentResolver, "etesian_gestures", 1)
+        }
         // The bottom-hold peek needs the app list even before home is first shown.
         if (com.bompotis.etesian.launcher.AppRepository.apps.isEmpty()) {
             com.bompotis.etesian.launcher.AppRepository.loadAsync(this) {}

@@ -29,12 +29,17 @@ object Prefs {
     const val GRID_ROWS = "grid_rows"
     const val ICON_SIZE = "icon_size"
     const val ICON_SIZE_MAX = 70
-    const val GESTURES = "gestures"
     const val CLOSE_DISTANCE = "close_distance"
 
-    // Gesture choices (ROM only).
-    const val GESTURES_N9 = "n9"
-    const val GESTURES_ANDROID = "android"
+    /** How the task list opens: 3 or 2 thumbnails a row, or (only when a swipe opens it on its own) a carousel. */
+    const val TASKS_VIEW = "tasks_view"
+    const val TASKS_VIEW_3 = "3"
+    const val TASKS_VIEW_2 = "2"
+    const val TASKS_VIEW_CAROUSEL = "carousel"
+    val TASKS_VIEWS = arrayOf(TASKS_VIEW_3, TASKS_VIEW_2, TASKS_VIEW_CAROUSEL)
+    val TASKS_VIEW_NAMES = arrayOf("Three a row", "Two a row (N9)", "Carousel, one at a time")
+
+    // Edge bar actions (ROM only).
     const val ACTION_MINIMISE = "minimise"
     const val ACTION_BACK = "back"
     const val ACTION_CLOSE = "close"
@@ -128,7 +133,14 @@ object Prefs {
     /** 0 = automatic spacing. */
     fun gridRows(ctx: Context) = of(ctx).getString(GRID_ROWS, "0")!!.toInt()
     fun iconSizeDp(ctx: Context) = of(ctx).getString(ICON_SIZE, "58")!!.toInt()
-    fun gestures(ctx: Context) = of(ctx).getString(GESTURES, GESTURES_N9)!!
+    /** Whether the task list is a view only a swipe opens (on a hook, not among the home screen's views). */
+    fun tasksSwipeOnly(ctx: Context) = gestureDeck(ctx).swipeOnly.values.any { it.type == GestureDeck.Type.TASKS }
+    /** The task list's opening columns: 3, 2, or 1 for the carousel (only for a swipe-only task list; otherwise 2). */
+    fun tasksSpan(ctx: Context) = when (of(ctx).getString(TASKS_VIEW, TASKS_VIEW_2)) {
+        TASKS_VIEW_3 -> 3
+        TASKS_VIEW_CAROUSEL -> if (tasksSwipeOnly(ctx)) 1 else 2
+        else -> 2
+    }
     /** How far an application must be swiped to send it to the background (N9: half the screen). */
     fun closeDistance(ctx: Context) =
         (of(ctx).getString(CLOSE_DISTANCE, "50") ?: "50").toFloatOrNull()?.div(100f) ?: 0.5f

@@ -32,11 +32,15 @@ import androidx.recyclerview.widget.RecyclerView
 class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
 
     private val prefs = context.getSharedPreferences("switcher", Context.MODE_PRIVATE)
-    private val grid = GridLayoutManager(context, prefs.getInt("span", 2).coerceIn(2, 3))
+    private val grid = GridLayoutManager(context, Prefs.tasksSpan(context).coerceIn(2, 3))
     private val carouselLayout = androidx.recyclerview.widget.LinearLayoutManager(context, androidx.recyclerview.widget.LinearLayoutManager.HORIZONTAL, false)
     private val snap = androidx.recyclerview.widget.PagerSnapHelper()
     /** The most zoomed-in level: one card at a time, swiped sideways. */
-    private var carousel = prefs.getInt("span", 2) == 1
+    private var carousel = Prefs.tasksSpan(context) == 1
+    init { prefs.edit().putInt("span", Prefs.tasksSpan(context)).apply() }   // the columns in use start as chosen
+
+    /** Back to the chosen view (Settings → Gestures → Task list opens as); a pinch changes it only until then. */
+    fun toDefault() { if (!closeMode) setSpan(Prefs.tasksSpan(context), animate = false) }
     private fun barButton(label: String, onClick: () -> Unit) = N9.editButton(context, label, onClick)
     private val clearAll = barButton("Close all") {
         N9Sounds.play(context, N9Sounds.CLOSE_MULTIPLE)

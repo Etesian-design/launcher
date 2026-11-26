@@ -13,6 +13,9 @@ package com.bompotis.etesian.launcher
  *   swipe again goes home.
  * - The same card may sit on several hooks; each Widgets card has its own widgets ([Card.variant]).
  * - Status menu is a view and an action in one, top only; it replaces the status-bar tap.
+ * - Back is alone on its hook (no card, no other action), on any edge: the swipe is a back gesture, the app stays
+ *   (2026-11-26, owner: the only gesture system is the N9's, so Android's back swipe is this). Dropped on a hook it
+ *   clears it; anything dropped on a Back hook replaces it, as for Status menu.
  * - Applications and the task list are always on the deck or a hook.
  * - One card does not loop; two or more do.
  *
@@ -46,6 +49,9 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
     data class Hook(val card: Card? = null, val actions: List<Action> = emptyList()) {
         val empty get() = card == null && actions.isEmpty()
         val status get() = Action.STATUS in actions
+        val back get() = Action.BACK in actions
+        /** Status menu or Back: an action that is the hook's only content. */
+        val alone get() = status || back
     }
 
     fun hook(e: Edge) = hooks[e] ?: Hook()
@@ -98,11 +104,12 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
     fun addAction(e: Edge, a: Action): GestureDeck {
         val h = hook(e)
         if (a == Action.STATUS) return if (e == Edge.TOP) withHook(e, Hook(null, listOf(Action.STATUS))) else this
+        if (a == Action.BACK) return withHook(e, Hook(null, listOf(Action.BACK)))
         if (a in h.actions) return this
-        return withHook(e, if (h.status) Hook(null, listOf(a)) else h.copy(actions = h.actions + a))
+        return withHook(e, if (h.alone) Hook(null, listOf(a)) else h.copy(actions = h.actions + a))
     }
     fun removeAction(e: Edge, a: Action) = withHook(e, hook(e).copy(actions = hook(e).actions - a))
-    fun setHookCard(e: Edge, c: Card?) = withHook(e, if (hook(e).status) Hook(c) else hook(e).copy(card = c))
+    fun setHookCard(e: Edge, c: Card?) = withHook(e, if (hook(e).alone) Hook(c) else hook(e).copy(card = c))
     fun nextWidgets(): Int {
         val used = (cards + hooks.values.mapNotNull { it.card }).filter { it.type == Type.WIDGETS }.map { it.variant }.toSet()
         return generateSequence(0) { it + 1 }.first { it !in used }
@@ -121,7 +128,9 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
             val hooks = Edge.entries.mapIndexedNotNull { i, e ->
                 val p = parts.getOrNull(i + 1) ?: return@mapIndexedNotNull null
                 val (c, a) = p.split('|', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
-                e to Hook(card(c), a.split('+').mapNotNull { Action.of(it) }.filter { it != Action.STATUS || e == Edge.TOP })
+                val acts = a.split('+').mapNotNull { Action.of(it) }.filter { it != Action.STATUS || e == Edge.TOP }
+                // an alone action from an older deck keeps the hook to itself
+                e to acts.firstOrNull { it == Action.STATUS || it == Action.BACK }?.let { Hook(null, listOf(it)) }.let { it ?: Hook(card(c), acts) }
             }.toMap().filterValues { !it.empty }
             val d = GestureDeck(cards.distinctBy { if (it.type.multi) it.toString() else it.type.id }, hooks)
             return if (d.valid) d else N9

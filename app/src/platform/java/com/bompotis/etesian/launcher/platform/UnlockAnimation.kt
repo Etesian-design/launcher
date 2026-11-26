@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.view.animation.DecelerateInterpolator
 import com.android.systemui.shared.system.smartspace.ILauncherUnlockAnimationController
 import com.bompotis.etesian.launcher.Platform
@@ -23,8 +22,6 @@ class UnlockAnimation(private val ctx: android.content.Context) : ILauncherUnloc
     /** SystemUI is moving home with the lock screen slide (vs a fingerprint unlock). */
     private var driven = false
 
-    private fun n9Mode() = Settings.Secure.getInt(ctx.contentResolver, "etesian_gestures", 1) == 1
-
     private fun apply(a: Float) {
         amount = a
         val view = Platform.homeContent ?: return
@@ -36,7 +33,6 @@ class UnlockAnimation(private val ctx: android.content.Context) : ILauncherUnloc
 
     override fun prepareForUnlock(animateSmartspace: Boolean, lockscreenSmartspaceBounds: Rect?, selectedPage: Int) {
         main.post {
-            if (!n9Mode()) return@post
             animator?.cancel()
             // Unlocking returns to whichever home pane was showing when the phone locked.
             driven = false
@@ -56,7 +52,7 @@ class UnlockAnimation(private val ctx: android.content.Context) : ILauncherUnloc
     override fun playUnlockAnimation(unlocked: Boolean, duration: Long, startDelay: Long) {
         main.post {
             animator?.cancel()
-            if (!unlocked || !n9Mode()) { apply(1f); return@post }
+            if (!unlocked) { apply(1f); return@post }
             // Followed the slide: finish from where it is (nothing left to do at 1). Otherwise
             // (fingerprint; prepareForUnlock isn't always called first) zoom from the far end.
             if (!driven && amount >= 1f) apply(0f)

@@ -140,6 +140,24 @@ class SettingsActivity : AppCompatActivity() {
             activity?.recreate()
         }
 
+        /** Gestures → Task list opens as; its carousel is offered only while the task list is a swipe of its own. */
+        private var tasksView: ListPreference? = null
+        private fun syncTasksView() {
+            val p = tasksView ?: return
+            val ctx = context ?: return
+            val only = Prefs.tasksSwipeOnly(ctx)
+            p.entries = if (only) Prefs.TASKS_VIEW_NAMES else Prefs.TASKS_VIEW_NAMES.copyOf(2).requireNoNulls()
+            p.entryValues = if (only) Prefs.TASKS_VIEWS else Prefs.TASKS_VIEWS.copyOf(2).requireNoNulls()
+            // a carousel chosen while it was allowed: shown (and used) as two a row while the task list is a home view
+            p.summaryProvider = null
+            p.summary = when (Prefs.tasksSpan(ctx)) { 3 -> Prefs.TASKS_VIEW_NAMES[0]; 1 -> Prefs.TASKS_VIEW_NAMES[2]; else -> Prefs.TASKS_VIEW_NAMES[1] }
+        }
+        private val deckListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
+            if (k == Prefs.GESTURE_DECK || k == Prefs.TASKS_VIEW) syncTasksView()
+        }
+        override fun onStart() { super.onStart(); Prefs.of(requireContext()).registerOnSharedPreferenceChangeListener(deckListener) }
+        override fun onStop() { Prefs.of(requireContext()).unregisterOnSharedPreferenceChangeListener(deckListener); super.onStop() }
+
         override fun onViewCreated(view: android.view.View, savedInstanceState: Bundle?) {
             super.onViewCreated(view, savedInstanceState)
             val section = arguments?.getString(EXTRA_SECTION) ?: return
@@ -677,14 +695,12 @@ class SettingsActivity : AppCompatActivity() {
                 // The home screen's views and the edge swipes as one deck (2026-11-25, owner); replaces Back by
                 // swiping in, After swiping an app away and its Only from … switches.
                 gestures.addPreference(GestureDeckView.Row(ctx))
-                list(gestures, Prefs.GESTURES, "Gesture system", arrayOf("N9 swipe", "Android"),
-                    arrayOf(Prefs.GESTURES_N9, Prefs.GESTURES_ANDROID), Prefs.GESTURES_N9).apply {
-                    setOnPreferenceChangeListener { _, value ->
-                        Settings.Secure.putInt(ctx.contentResolver, "etesian_gestures",
-                            if (value == Prefs.GESTURES_N9) 1 else 0)
-                        true
-                    }
-                }
+                // The only gesture system is the N9's (2026-11-26, owner): Android's is made from the deck instead
+                // (Back alone on a side, the task list's view). How the task list opens; the carousel only for a task
+                // list a swipe opens on its own (not one of the home screen's views).
+                tasksView = list(gestures, Prefs.TASKS_VIEW, "Task list opens as", Prefs.TASKS_VIEW_NAMES, Prefs.TASKS_VIEWS,
+                    Prefs.TASKS_VIEW_2)
+                syncTasksView()
                 list(gestures, Prefs.CLOSE_DISTANCE, "Swipe distance to leave an app",
                     arrayOf("50% of the screen (N9)", "40%", "30%", "20%"),
                     arrayOf("50", "40", "30", "20"), "50")

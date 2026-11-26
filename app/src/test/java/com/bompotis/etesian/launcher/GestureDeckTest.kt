@@ -72,9 +72,27 @@ class GestureDeckTest {
         assertFalse(d.loops); assertTrue(n9.loops)
     }
 
-    @Test fun backAndOtherActionsGoAnywhere() {
-        val d = n9.addAction(Edge.LEFT, Action.BACK).addAction(Edge.LEFT, Action.CLOSE)
-        assertEquals(listOf(Action.BACK, Action.CLOSE), d.actions(Edge.LEFT, inApp = true))
+    @Test fun otherActionsGoAnywhereTogether() {
+        val d = n9.addAction(Edge.LEFT, Action.TORCH).addAction(Edge.LEFT, Action.CLOSE)
+        assertEquals(listOf(Action.TORCH, Action.CLOSE), d.actions(Edge.LEFT, inApp = true))
         assertEquals(d, GestureDeck.parse(d.serialise()))
+    }
+
+    /** Back is alone on its hook, on any edge (2026-11-26, owner: Android's back swipe, made from the deck). */
+    @Test fun backIsAloneOnItsHook() {
+        for (e in Edge.entries) {
+            val withCard = n9.setHookCard(e, Card(Type.GLANCE)).addAction(e, Action.TORCH)
+            val h = withCard.addAction(e, Action.BACK).hook(e)
+            assertEquals(listOf(Action.BACK), h.actions); assertEquals(null, h.card)              // takes the hook over
+        }
+        val back = n9.addAction(Edge.RIGHT, Action.BACK)
+        assertEquals(listOf(Action.TORCH), back.addAction(Edge.RIGHT, Action.TORCH).hook(Edge.RIGHT).actions)   // replaced
+        val c = back.setHookCard(Edge.RIGHT, Card(Type.GLANCE)).hook(Edge.RIGHT)
+        assertEquals(Card(Type.GLANCE), c.card); assertTrue(c.actions.isEmpty())                // a card clears it
+        assertEquals(GestureDeck.Result.Nothing, back.swipe(Edge.RIGHT, onHome = true))         // on home: nothing
+        assertEquals(back, GestureDeck.parse(back.serialise()))
+        // an older deck with Back among other things: Back keeps the hook to itself
+        val old = GestureDeck.parse("events,apps,tasks;|close;glance|back+torch;;")
+        assertEquals(GestureDeck.Hook(null, listOf(Action.BACK)), old.hook(Edge.LEFT))
     }
 }

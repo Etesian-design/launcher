@@ -8,7 +8,6 @@ import android.hardware.input.InputManager
 import android.hardware.input.InputManagerGlobal
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
 import android.view.Display
 import android.view.InputDevice
 import android.view.InputEvent
@@ -85,12 +84,8 @@ class EdgeGestures(private val ctx: Context) {
     private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         updateSideBar()
     }
-    private val modeObserver = object : android.database.ContentObserver(android.os.Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) = updateSideBar()
-    }
-
     private fun updateSideBar() {
-        if (n9Mode() && Prefs.breeze(ctx)) sideBar.show() else sideBar.hide()
+        if (Prefs.breeze(ctx)) sideBar.show() else sideBar.hide()
     }
 
     /** An action picked in settings, run from the edge bar. */
@@ -109,7 +104,6 @@ class EdgeGestures(private val ctx: Context) {
 
     fun start() {
         Prefs.of(ctx).registerOnSharedPreferenceChangeListener(prefsListener)
-        ctx.contentResolver.registerContentObserver(Settings.Secure.getUriFor("etesian_gestures"), false, modeObserver)
         updateSideBar()
         val im = ctx.getSystemService(InputManager::class.java)
         monitor = im.monitorGestureInput("etesian-edges", Display.DEFAULT_DISPLAY).also { m ->
@@ -124,13 +118,10 @@ class EdgeGestures(private val ctx: Context) {
 
     fun stop() {
         Prefs.of(ctx).unregisterOnSharedPreferenceChangeListener(prefsListener)
-        ctx.contentResolver.unregisterContentObserver(modeObserver)
         sideBar.hide()
         receiver?.dispose(); receiver = null
         monitor?.dispose(); monitor = null
     }
-
-    private fun n9Mode() = Settings.Secure.getInt(ctx.contentResolver, "etesian_gestures", 1) == 1
 
     private var onBar = false
     /** The stream started while Breeze's menu was open: it is the menu's (or closes it), nothing else. */
@@ -192,6 +183,9 @@ class EdgeGestures(private val ctx: Context) {
     private var downTime = 0L
     /** Home is in front: a status bar swipe is swallowed (no shade) but closes nothing. */
     private var onHome = false
+    /** The launcher's screens that are home, not applications: home itself, and the status menu over it. */
+    private val HOME_LIKE = setOf(com.bompotis.etesian.launcher.HomeActivity::class.java.name,
+        com.bompotis.etesian.launcher.StatusMenuActivity::class.java.name)
 
     private fun onDown(e: MotionEvent) {
         reset()
@@ -200,35 +194,35 @@ class EdgeGestures(private val ctx: Context) {
         val h = screenH
         val x = e.rawX
         val y = e.rawY
-        val n9 = n9Mode()
         // The edge swipes are the gesture deck's hooks (Etesian settings → Gestures, 2026-11-25). Status menu on the top
         // hook: it comes with a swipe down instead of a tap, and the top swipe closes nothing. Never Android's shade.
         deck = Prefs.gestureDeck(ctx)
-        statusSwipe = n9 && deck.statusOnTop
+        statusSwipe = deck.statusOnTop
         val candidate = when {
             // N9: the whole status bar belongs to Etesian; no notification shade.
-            n9 && y < statusBarHeight -> Edge.TOP
+            y < statusBarHeight -> Edge.TOP
             // A thumb coming in from the top bezel is often first seen just under the status
             // bar: a clearly downward swipe from there still closes the application.
-            n9 && y < statusBarHeight + topBand && x >= edgeWidth && x <= w - edgeWidth -> Edge.TOP
+            y < statusBarHeight + topBand && x >= edgeWidth && x <= w - edgeWidth -> Edge.TOP
             x < edgeWidth -> Edge.LEFT
             x > w - edgeWidth -> Edge.RIGHT
             y > h - edgeWidth -> Edge.BOTTOM
             else -> return
         }
         // Android mode keeps its own back gesture and shade; Etesian still answers the bottom edge.
-        if (!n9 && candidate != Edge.BOTTOM) return
         if (ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
             // N9: no shade on the lock screen either.
-            if (n9 && candidate == Edge.TOP) monitor?.pilferPointers()
+            if (candidate == Edge.TOP) monitor?.pilferPointers()
             // Unlocking is SystemUI's sideways swipe (EtesianKeyguardSwipe); edges stay its.
             return
         }
         val top = runCatching { ActivityTaskManager.getService().focusedRootTaskInfo }.getOrNull()
         // Home by type, or the launcher itself in an ordinary task (started by name, e.g. from a shortcut or a test):
-        // either way it is the home screen, not an application to leave (2026-11-25).
+        // either way it is the home screen, not an application to leave (2026-11-25). Only the home screen itself: the
+        // launcher's other screens (its Settings) are applications like any other, so Back and leaving work there
+        // (2026-11-26).
         onHome = top == null || top.activityType == WindowConfiguration.ACTIVITY_TYPE_HOME ||
-            top.topActivity?.packageName == ctx.packageName
+            top.topActivity?.className in HOME_LIKE
         // On the home screen, an edge with a view of its own ("Only from …") brings that view in; the touch is seen here
         // because the bottom bar's window covers the bottom edge, so the home screen never gets it (2026-11-22).
         // While such a view is in, every other edge leads back too (HomeActivity.dragBegin).
@@ -285,7 +279,6 @@ class EdgeGestures(private val ctx: Context) {
      * Close app closes it; otherwise it leaves (minimises) to where the hook lands (bottom: with the N9's peek).
      */
     private fun edgeAction(): Action {
-        if (!n9Mode()) return if (edge == Edge.BOTTOM) Action.MINIMISE else Action.NONE
         val acts = deck.hook(deckEdge(edge!!)).actions
         return when {
             GestureDeck.Action.BACK in acts -> Action.BACK

@@ -306,6 +306,15 @@
                 <action android:name="android.intent.action.QUICKSTEP_SERVICE" />
             </intent-filter>
         </service>
+        <!-- Android's shade and quick settings, asked for by anything: ours instead (sent only by SystemUI). -->
+        <receiver
+            android:name=".ShadeReceiver"
+            android:exported="true"
+            android:permission="android.permission.STATUS_BAR_SERVICE">
+            <intent-filter>
+                <action android:name="com.bompotis.etesian.launcher.SHADE" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name=".StatusMenuActivity"
             android:exported="false"

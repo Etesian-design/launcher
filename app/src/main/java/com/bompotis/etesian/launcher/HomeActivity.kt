@@ -429,7 +429,25 @@ class HomeActivity : ComponentActivity() {
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         if (Platform.edgeGestureActive) return true
         if (edgeViews.isNotEmpty() && edgeSwipeOnHome(ev)) return true
+        if (homeSwipes.onTouch(ev)) return true
         return super.dispatchTouchEvent(ev)
+    }
+
+    /** Two and three finger swipes in the Applications view and the task list (2026-11-27, owner): [HomeSwipes]. */
+    private val homeSwipes by lazy {
+        HomeSwipeDetector(resources.displayMetrics.density,
+            view = {
+                val shown = edgeViews[sheetPage] ?: pages.getOrNull(pager.currentPage)?.second
+                when (shown) { is AppsPage -> HomeSwipes.View.APPS; is SwitcherPage -> HomeSwipes.View.TASKS; else -> null }
+            },
+            assigned = { v, n, d -> HomeSwipes.get(this, v, n, d) },
+            forward = { super.dispatchTouchEvent(it) },
+            run = { a ->
+                window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.GESTURE_END)
+                if (a == GestureDeck.Action.STATUS) startActivity(Intent(this, StatusMenuActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
+                else GestureActions.run(this, listOf(a), false)
+            })
     }
 
     /**

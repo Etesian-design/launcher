@@ -25,6 +25,20 @@ class TestNotifyReceiver : BroadcastReceiver() {
         when (intent.getStringExtra("kind") ?: "message") {
             // Every standby item's value now, and each configured line as the standby screen would show it
             // ("EtesianStandbyTest" in the log).
+            // A swipe with [fingers] fingers side by side, from (x, y) by (dx, dy), all as fractions of the screen; "spread"
+            // moves them apart instead (a pinch). `input` has one pointer only, so the tests' multi-finger swipes come here.
+            "swipe" -> { swipe(ctx, intent); return }
+            // Tests: the ringer as apps set it (AudioManager.setRingerMode, the "external" mode Silent toggles); the
+            // shell's cmd audio set-ringer-mode only sets the internal one, so the two could disagree.
+            "ringer" -> {
+                val am = ctx.getSystemService(android.media.AudioManager::class.java)
+                am.ringerMode = when (intent.getStringExtra("mode")) {
+                    "SILENT" -> android.media.AudioManager.RINGER_MODE_SILENT
+                    "VIBRATE" -> android.media.AudioManager.RINGER_MODE_VIBRATE
+                    else -> android.media.AudioManager.RINGER_MODE_NORMAL
+                }
+                return
+            }
             "standby" -> {
                 val v = com.bompotis.etesian.launcher.standby.StandbyItems.values(ctx)
                 com.bompotis.etesian.launcher.standby.StandbyItems.ALL.forEach {
@@ -136,5 +150,43 @@ class TestNotifyReceiver : BroadcastReceiver() {
         const val ID_PERSON = 7300
         const val ID_MAIL = 7400
         private var projection: android.media.projection.MediaProjection? = null
+    }
+
+    private fun swipe(ctx: Context, intent: Intent) {
+        val n = intent.getIntExtra("fingers", 2).coerceIn(1, 5)
+        val m = ctx.resources.displayMetrics
+        val w = m.widthPixels.toFloat(); val h = m.heightPixels.toFloat()
+        fun f(k: String, d: Float) = intent.getStringExtra(k)?.toFloatOrNull() ?: d
+        val x0 = f("x", 0.5f) * w; val y0 = f("y", 0.5f) * h
+        val dx = f("dx", 0f) * w; val dy = f("dy", 0f) * h
+        val spread = intent.getBooleanExtra("spread", false)
+        // A pinch starts wide: ScaleGestureDetector only begins past its minimum span (~170dp, 600 px here); from 0.45 of the
+        // width to twice that it scales by 2, past the task list's zoom stop.
+        val gap = (if (spread) 0.45f else 0.12f) * w
+        val im = ctx.getSystemService(android.hardware.input.InputManager::class.java)
+        val inject = im.javaClass.getMethod("injectInputEvent", android.view.InputEvent::class.java, Int::class.javaPrimitiveType)
+        Thread {
+            val down = android.os.SystemClock.uptimeMillis()
+            val props = Array(n) { i -> android.view.MotionEvent.PointerProperties().apply { id = i; toolType = android.view.MotionEvent.TOOL_TYPE_FINGER } }
+            fun at(p: Float) = Array(n) { i ->
+                val off = (i - (n - 1) / 2f) * gap * (if (spread) 1 + p else 1f)
+                android.view.MotionEvent.PointerCoords().apply {
+                    x = x0 + off + (if (spread) 0f else dx * p); y = y0 + (if (spread) 0f else dy * p); pressure = 1f; size = 1f
+                }
+            }
+            fun send(action: Int, k: Int, p: Float) {
+                val e = android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, k, props.copyOf(k).requireNoNulls(),
+                    at(p).copyOf(k).requireNoNulls(), 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+                inject.invoke(im, e, 0)   // 0: async, never waits for the window
+                e.recycle()
+            }
+            val ptr = android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT
+            send(android.view.MotionEvent.ACTION_DOWN, 1, 0f)
+            for (k in 2..n) { Thread.sleep(10); send(android.view.MotionEvent.ACTION_POINTER_DOWN or ((k - 1) shl ptr), k, 0f) }
+            val steps = 20
+            for (s in 1..steps) { Thread.sleep(16); send(android.view.MotionEvent.ACTION_MOVE, n, s / steps.toFloat()) }
+            for (k in n downTo 2) { Thread.sleep(10); send(android.view.MotionEvent.ACTION_POINTER_UP or ((k - 1) shl ptr), k, 1f) }
+            send(android.view.MotionEvent.ACTION_UP, 1, 1f)
+        }.start()
     }
 }

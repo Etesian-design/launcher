@@ -453,7 +453,10 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
 
     private val SH_TILES = intArrayOf(0xFF2F7FD8.toInt(), 0xFFE8483F.toInt(), 0xFF3DA35A.toInt(), 0xFFF2A20C.toInt(), 0xFF7A4FD1.toInt(), 0xFF09A7CC.toInt())
 
-    /** Single hand mode: the phone, and the small screen at the user's size in the bottom-right corner. */
+    /**
+     * Single hand mode: the phone, and the small screen at the user's size in the bottom-right corner. Height (2026-11-27)
+     * makes it shorter without shrinking it: the same width, less of the screen's height, the top empty.
+     */
     private fun singleHand(c: Canvas) {
         val dm = resources.displayMetrics
         val ratio = maxOf(dm.heightPixels, dm.widthPixels).toFloat() / minOf(dm.heightPixels, dm.widthPixels)
@@ -463,7 +466,8 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
         p.style = Paint.Style.FILL; p.shader = null; p.color = 0xFF1E1E1E.toInt()
         c.drawRoundRect(phone, 8 * d, 8 * d, p)
         val pct = Settings.Secure.getInt(cr, "etesian_single_hand_size", 70).coerceIn(50, 90)
-        val sw = pw * pct / 100f; val sh = ph * pct / 100f
+        val hp = Settings.Secure.getInt(cr, "etesian_single_hand_height", 100).coerceIn(50, 100)
+        val sw = pw * pct / 100f; val sh = ph * pct / 100f * hp / 100f
         val nav = 6 * d
         val small = RectF(phone.right - sw, phone.bottom - nav - sh, phone.right, phone.bottom - nav)
         p.color = 0xFF000000.toInt(); c.drawRoundRect(small, 4 * d, 4 * d, p)
@@ -479,6 +483,7 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
         c.drawRoundRect(small, 4 * d, 4 * d, p); c.drawRoundRect(phone, 8 * d, 8 * d, p)
         p.style = Paint.Style.FILL
         text(c, "$pct% of the screen", phone.left - 12 * d, screen.centerY(), 12f, 0xFFBDBDBD.toInt(), align = Paint.Align.RIGHT)
+        if (hp < 100) text(c, "$hp% of its height", phone.left - 12 * d, screen.centerY() + 18 * d, 12f, 0xFFBDBDBD.toInt(), align = Paint.Align.RIGHT)
     }
 
     /** The miniature as a preference row at the top of a page. */

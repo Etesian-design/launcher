@@ -37,13 +37,14 @@ class SettingsActivity : AppCompatActivity() {
             androidx.preference.PreferenceManager.getDefaultSharedPreferences(ctx).edit()
                 .putString(PINS, list.distinct().joinToString("\n") { "${it.first}\u0001${it.second}" }).apply()
         val SECTIONS = listOf(
-            Section("home", "Home screen", "Widgets layout, indicator dots", R.drawable.ic_set_home),
+            // Home screen and gestures are one page (2026-11-27, owner): the home views' options sit with the deck.
+            Section("gestures", "Home screen and gestures", "Views, edge swipes, swipes with two and three fingers", R.drawable.ic_set_home),
             Section("apps", "Applications", "Grid, icons, search, private space", R.drawable.ic_set_apps),
             Section("events", "Events and notifications", "Feeds, weather, notifications", R.drawable.ic_set_events),
             Section("status", "Status menu", "Toggles, sliders, music, modes", R.drawable.ic_set_status),
             Section("open", "Open applications", "Arranging, carousel, split screen", R.drawable.ic_set_open),
             Section("wallpapers", "Wallpapers & backgrounds", "Home wallpapers, app and menu backgrounds", R.drawable.ic_set_wallpaper),
-            Section("gestures", "Gestures", "Home screen, edge swipes", R.drawable.ic_set_gestures),
+            Section("singlehand", "Single hand mode", "Size and height of the small screen", R.drawable.ic_set_gestures),
             Section("sidesense", "Breeze", "The edge bar or floating button: taps, flicks, its menu", R.drawable.ic_set_gestures),
             Section("lock", "Lock screen", "Notifications, glance line, weather", R.drawable.ic_set_lock),
             Section("emergency", "Emergency information", "Medical details for first responders", R.drawable.ic_set_emergency),
@@ -61,6 +62,8 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The Home screen page is now Home screen and gestures: old pins and links to it land there.
+        if (intent.getStringExtra(EXTRA_SECTION) == "home") intent.putExtra(EXTRA_SECTION, "gestures")
         // Opened from the launcher's own grid, Android treats this as an in-app screen and uses
         // its default slide from the right; like any other N9 application, it comes from the left.
         // A section is a sub page: as on the N9, it pushes in from the right and goes back to the right.
@@ -483,7 +486,7 @@ class SettingsActivity : AppCompatActivity() {
                     }
                 }.apply { key = "quick_brightness"; layoutResource = R.layout.pref_quick_brightness; isSelectable = false })
                 // Then one row per sub page, N9 style (icon, title, what's inside).
-                SECTIONS.filter { it.main && (it.key !in setOf("gestures", "lock", "toolbar") || SystemTasks.available(ctx)) }.forEach { sec ->
+                SECTIONS.filter { it.main && (it.key !in setOf("singlehand", "lock", "toolbar") || SystemTasks.available(ctx)) }.forEach { sec ->
                     screen.addPreference(Preference(ctx).apply {
                         key = "section_${sec.key}"
                         title = sec.title; summary = sec.summary
@@ -496,9 +499,9 @@ class SettingsActivity : AppCompatActivity() {
 
             /** Which sub page each category belongs to; the others are built but not shown. */
             val owner = mapOf(
-                "Home screen views" to "home", "Appearance" to "apps", "App grid" to "apps", "Search" to "apps",
+                "Home screen views" to "gestures", "Swipes on the home screen" to "gestures", "Appearance" to "apps", "App grid" to "apps", "Search" to "apps",
                 "Backgrounds" to "wallpapers", "Home wallpaper" to "wallpapers", "Events view" to "events",
-                "Gestures" to "gestures", "Single hand mode" to "gestures", "Breeze" to "sidesense", "Breeze gestures" to "sidesense",
+                "Gestures" to "gestures", "Single hand mode" to "singlehand", "Breeze" to "sidesense", "Breeze gestures" to "sidesense",
                 "Breeze shortcuts" to "sidesense", "Breeze widgets" to "sidesense", "Notifications on the lock screen" to "lock",
                 "Standby screen" to "lock",
                 "Bottom toolbar" to "toolbar", "System" to "system",
@@ -693,7 +696,8 @@ class SettingsActivity : AppCompatActivity() {
             if (SystemTasks.available(ctx)) {
                 val gestures = category("Gestures")
                 // The home screen's views and the edge swipes as one deck (2026-11-25, owner); replaces Back by
-                // swiping in, After swiping an app away and its Only from … switches.
+                // swiping in, After swiping an app away and its Only from … switches. The deck has its own title.
+                gestures.title = null
                 gestures.addPreference(GestureDeckView.Row(ctx))
                 // The only gesture system is the N9's (2026-11-26, owner): Android's is made from the deck instead
                 // (Back alone on a side, the task list's view). How the task list opens; the carousel only for a task
@@ -704,8 +708,19 @@ class SettingsActivity : AppCompatActivity() {
                 list(gestures, Prefs.CLOSE_DISTANCE, "Swipe distance to leave an app",
                     arrayOf("50% of the screen (N9)", "40%", "30%", "20%"),
                     arrayOf("50", "40", "30", "20"), "50")
-                // Single hand mode's size, live: the small screen grows or shrinks as the slider moves (also while on).
+                // How the home views look, under the deck that holds them (2026-11-27, owner: one page).
+                if (owner[home.title.toString()] == section) {
+                    // re-added with no order of its own, so it takes the next place (an order once given is kept)
+                    screen.removePreference(home); home.order = Preference.DEFAULT_ORDER; screen.addPreference(home)
+                }
+                // Two and three finger swipes inside the application list or the task list, not from an edge
+                // (2026-11-27, owner, as other launchers have them): one of the deck's actions or shortcuts, or nothing.
+                val swipes = category("Swipes on the home screen")
+                swipes.addPreference(HomeSwipesRow(ctx))
+                // Single hand mode, its own page (2026-11-27, owner). Size and height, live: the small screen changes
+                // as a slider moves (also while on), and the two combine.
                 val single = category("Single hand mode")
+                if (section == "singlehand") single.title = null
                 single.addPreference(SettingsPreview.Row(ctx, "singlehand"))
                 androidx.preference.SeekBarPreference(ctx).apply {
                     key = "single_hand_size"; title = "Size"; isIconSpaceReserved = false; isPersistent = false
@@ -714,6 +729,17 @@ class SettingsActivity : AppCompatActivity() {
                     summary = "The small screen's width; it always sits in a corner, and a tap moves it to the nearest one"
                     setOnPreferenceChangeListener { _, v ->
                         Settings.Secure.putInt(ctx.contentResolver, "etesian_single_hand_size", v as Int); true
+                    }
+                    single.addPreference(this)
+                }
+                androidx.preference.SeekBarPreference(ctx).apply {
+                    key = "single_hand_height"; title = "Height"; isIconSpaceReserved = false; isPersistent = false
+                    min = 50; max = 100; seekBarIncrement = 5; showSeekBarValue = false; updatesContinuously = true
+                    value = Settings.Secure.getInt(ctx.contentResolver, "etesian_single_hand_height", 100).coerceIn(50, 100)
+                    summary = "Makes the screen shorter without shrinking it: the top comes within reach of your thumb. " +
+                        "With Size, both together"
+                    setOnPreferenceChangeListener { _, v ->
+                        Settings.Secure.putInt(ctx.contentResolver, "etesian_single_hand_height", v as Int); true
                     }
                     single.addPreference(this)
                 }

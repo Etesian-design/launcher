@@ -40,6 +40,7 @@ class ProxyService : Service() {
     override fun onCreate() {
         super.onCreate()
         Platform.restoreOptions = { RestoreTransition.options() }
+        Platform.zoomOptions = { r -> RestoreTransition.zoomOptions(r) }
         Platform.launchOptions = { onReady -> RestoreTransition.launchOptions(onReady) }
         Platform.splitTasks = { first, second -> MultiWindow.split(first, second) }
         Platform.popupTask = { taskId -> MultiWindow.popup(this, taskId) }

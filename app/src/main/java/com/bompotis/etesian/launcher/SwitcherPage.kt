@@ -32,26 +32,25 @@ import androidx.recyclerview.widget.RecyclerView
 class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
 
     private val prefs = context.getSharedPreferences("switcher", Context.MODE_PRIVATE)
-    private val grid = GridLayoutManager(context, Prefs.tasksSpan(context).coerceIn(2, 3))
+    private val grid = GridLayoutManager(context, prefs.getInt("span", 2).coerceIn(2, 3))
     private val carouselLayout = androidx.recyclerview.widget.LinearLayoutManager(context, androidx.recyclerview.widget.LinearLayoutManager.HORIZONTAL, false)
     private val snap = androidx.recyclerview.widget.PagerSnapHelper()
     /** The most zoomed-in level: one card at a time, swiped sideways. */
-    private var carousel = Prefs.tasksSpan(context) == 1
-    init { prefs.edit().putInt("span", Prefs.tasksSpan(context)).apply() }   // the columns in use start as chosen
+    // The task list keeps the last view pinched to, across reboots (2026-11-27, owner: no setting for it). The carousel
+    // only for a task list a swipe opens on its own; otherwise two a row.
+    private var carousel = prefs.getBoolean("carousel", false) && Prefs.tasksSwipeOnly(context)
+    init { if (!carousel && prefs.getBoolean("carousel", false)) prefs.edit().putBoolean("carousel", false).apply() }
 
-    /** Back to the chosen view (Settings → Gestures → Task list opens as); a pinch changes it only until then. */
-    fun toDefault() { if (!closeMode) setSpan(Prefs.tasksSpan(context), animate = false) }
+    /** A carousel kept from before the task list became a home view: two a row instead (the carousel needs its own swipe). */
+    fun fitView() { if (carousel && !closeMode && !Prefs.tasksSwipeOnly(context)) setSpan(2, animate = false) }
     private fun barButton(label: String, onClick: () -> Unit) = N9.editButton(context, label, onClick)
     private val clearAll = barButton("Close all") {
         N9Sounds.play(context, N9Sounds.CLOSE_MULTIPLE)
         RunningApps.entries.toList().forEach { RunningApps.close(context, it.pkg) }
     }
-    /** Leaves edit mode, and the carousel back to two cards a row. */
-    private val done = barButton("Done") {
-        exitModes()
-        if (carousel) setSpan(2)
-    }
-    /** The N9's edit-mode toolbar: Done and Close all, also shown in the carousel. */
+    /** Leaves edit mode. */
+    private val done = barButton("Done") { exitModes() }
+    /** The N9's edit-mode toolbar: Done and Close all, only in edit mode. */
     private val bottomBar = N9.editBar(context, done, clearAll)
     private fun actionButton(label: String, onClick: (RunningApps.Entry) -> Unit) = TextView(context).apply {
         text = label
@@ -236,8 +235,8 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
 
     private fun updateClearAll() {
         val any = RunningApps.entries.isNotEmpty()
-        bottomBar.visibility = if (any && (carousel || closeMode)) VISIBLE else GONE
-        // Pure N9: the carousel has only Done / Close all. Android extras add the action row.
+        bottomBar.visibility = if (any && closeMode) VISIBLE else GONE
+        // Android extras add the carousel's action row.
         val cardActions = Extras.on(context, Extras.CARD_ACTIONS)
         val pin = Extras.on(context, Extras.PINNING)
         for (b in listOf(splitAction, popupAction, shotAction, infoAction)) b.visibility = if (cardActions) VISIBLE else GONE
@@ -351,14 +350,15 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
             updateClearAll()
         }
         if (!carousel) grid.spanCount = cols(span)
-        prefs.edit().putInt("span", span).apply()
+        prefs.edit().putBoolean("carousel", carousel).apply { if (!carousel) putInt("span", span) }.apply()
         @SuppressLint("NotifyDataSetChanged")
         adapter.notifyDataSetChanged()
     }
 
     /**
      * N9 restore: the card is sucked away from behind (a very fast zoom out), then the
-     * application slides in from the left.
+     * application slides in from the left. In the carousel the card itself grows into the
+     * application instead, as Android's recents do (2026-11-27, owner: the carousel only).
      */
     private fun open(e: RunningApps.Entry, from: View) {
         if (closeMode) return
@@ -367,6 +367,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
             if (first !== e) Platform.splitTasks?.invoke(first.taskId, e.taskId)
             return
         }
+        if (carousel) { growInto(e, from); return }
         from.animate().scaleX(0f).scaleY(0f).setDuration(110)
             .setInterpolator(android.view.animation.AccelerateInterpolator(1.5f))
             .withEndAction {
@@ -380,6 +381,17 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
         splitFirst = e
         if (e != null) android.widget.Toast.makeText(context, "Choose the second application", android.widget.Toast.LENGTH_SHORT).show()
         adapter.notifyItemRangeChanged(0, adapter.itemCount, "mode")
+    }
+
+    /**
+     * The carousel's open: the application's own window grows out of its card to the whole screen, as Android's recents
+     * do (2026-11-27, owner: the carousel only). Restoring from recents ignores a scale-up option, so the platform runs it.
+     */
+    private fun growInto(e: RunningApps.Entry, from: View) {
+        val at = IntArray(2).also { from.getLocationOnScreen(it) }
+        val r = android.graphics.Rect(at[0], at[1], at[0] + from.width, at[1] + from.height)
+        val zoom = Platform.zoomOptions
+        if (zoom == null || e.taskId < 0 || !SystemTasks.start(e.taskId, zoom(r))) launch(e)
     }
 
     private fun launch(e: RunningApps.Entry) {

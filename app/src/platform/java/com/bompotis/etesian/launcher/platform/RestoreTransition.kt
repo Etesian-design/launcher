@@ -36,6 +36,13 @@ object RestoreTransition {
         ActivityOptions.makeRemoteTransition(RemoteTransition(Runner(null), "EtesianRestore")).toBundle()
 
     /**
+     * The carousel's restore (2026-11-27, owner): as in Android's recents, the application's own window grows from its
+     * card ([from], screen pixels) to the whole screen, instead of the N9 slide.
+     */
+    fun zoomOptions(from: android.graphics.Rect): Bundle =
+        ActivityOptions.makeRemoteTransition(RemoteTransition(Runner(null, from), "EtesianZoom")).toBundle()
+
+    /**
      * N9 application start: no Android starting window (splash), so the transition only begins
      * once the application has drawn itself; [onReady] runs then (the launcher's loading
      * indicator stops) and the application slides in.
@@ -45,7 +52,8 @@ object RestoreTransition {
             setDisableStartingWindow(true)
         }.toBundle()
 
-    private class Runner(private var onReady: (() -> Unit)?) : IRemoteTransition.Stub() {
+    private class Runner(private var onReady: (() -> Unit)?, private val zoomFrom: android.graphics.Rect? = null) :
+        IRemoteTransition.Stub() {
         private fun ready() {
             val r = onReady ?: return
             onReady = null
@@ -55,7 +63,7 @@ object RestoreTransition {
         override fun startAnimation(token: IBinder, info: TransitionInfo, t: SurfaceControl.Transaction,
                                     finishCallback: IRemoteTransitionFinishedCallback) {
             ready()
-            Log.i(TAG, "enter from " + if (fromRight) "right" else "left")
+            Log.i(TAG, if (zoomFrom != null) "zoom from $zoomFrom" else "enter from " + if (fromRight) "right" else "left")
             val apps = mutableListOf<TransitionInfo.Change>()
             val homes = mutableListOf<TransitionInfo.Change>()
             info.changes.forEach { c ->
@@ -69,14 +77,14 @@ object RestoreTransition {
                 t.show(c.leash)
                 t.setAlpha(c.leash, 1f)
             }
-            place(t, apps, homes, 0f)
+            place(t, apps, homes, 0f, zoomFrom)
             t.apply()
             main.post {
                 ValueAnimator.ofFloat(0f, 1f).apply {
                     duration = DURATION
                     interpolator = DecelerateInterpolator(1.6f)
                     addUpdateListener { a ->
-                        SurfaceControl.Transaction().also { place(it, apps, homes, a.animatedFraction) }.apply()
+                        SurfaceControl.Transaction().also { place(it, apps, homes, a.animatedFraction, zoomFrom) }.apply()
                     }
                     addListener(object : android.animation.AnimatorListenerAdapter() {
                         override fun onAnimationEnd(animation: android.animation.Animator) {
@@ -99,10 +107,23 @@ object RestoreTransition {
         override fun onTransitionConsumed(transition: IBinder, aborted: Boolean) = ready()
     }
 
-    /** f = 0: application just off the left (or right, [fromRight]) edge, home fully lit; f = 1: the reverse. */
+    /**
+     * f = 0: application just off the left (or right, [fromRight]) edge, home fully lit; f = 1: the reverse.
+     * With [zoom]: at f = 0 the application covers that rectangle exactly, growing to its own bounds at f = 1.
+     */
     private fun place(t: SurfaceControl.Transaction, apps: List<TransitionInfo.Change>,
-                      homes: List<TransitionInfo.Change>, f: Float) {
-        apps.forEach { c ->
+                      homes: List<TransitionInfo.Change>, f: Float, zoom: android.graphics.Rect? = null) {
+        if (zoom != null) apps.forEach { c ->
+            val b = c.endAbsBounds
+            if (b.width() == 0 || b.height() == 0) return@forEach
+            val sx = zoom.width().toFloat() / b.width() + (1 - zoom.width().toFloat() / b.width()) * f
+            val sy = zoom.height().toFloat() / b.height() + (1 - zoom.height().toFloat() / b.height()) * f
+            t.setScale(c.leash, sx, sy)
+            t.setPosition(c.leash, c.endRelOffset.x + (zoom.left - b.left) * (1 - f),
+                c.endRelOffset.y + (zoom.top - b.top) * (1 - f))
+            t.setCornerRadius(c.leash, 24f * (1 - f))
+        }
+        else apps.forEach { c ->
             val end = c.endRelOffset
             val w = c.endAbsBounds.width()
             val off = w * (1 - f)

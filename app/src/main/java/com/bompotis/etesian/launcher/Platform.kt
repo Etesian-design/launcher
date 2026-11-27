@@ -15,6 +15,8 @@ object Platform {
 
     /** Launch options that restore a task with the N9 slide-in. */
     @Volatile var restoreOptions: (() -> Bundle)? = null
+    /** The carousel's restore: the application's window grows from that rectangle (screen pixels) to full screen. */
+    @Volatile var zoomOptions: ((android.graphics.Rect) -> Bundle)? = null
 
     /**
      * True while an edge swipe is in progress. Android hands the rest of that touch to home

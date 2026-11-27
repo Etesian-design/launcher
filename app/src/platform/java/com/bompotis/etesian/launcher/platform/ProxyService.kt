@@ -53,13 +53,14 @@ class ProxyService : Service() {
     private fun startForUser() {
         if (gestures != null) return
         runCatching { unregisterReceiver(unlocked) }
-        // The N9's gestures are the only ones (2026-11-26, owner): the old "Etesian mode" switch (etesian_gestures, N9 or
-        // stock Android) is read by nothing any more, so it goes (2026-11-27). The toolbar library knows the system
-        // toolbar by etesian_bottom_bar alone (unset is off, as on any other ROM): a phone that never set it has it on.
+        // The N9's gestures are the only ones (2026-11-26, owner): the system reads the old "Etesian mode" switch
+        // (etesian_gestures) no more, but apps built with an older toolbar library know the system toolbar by it, so it
+        // stays 1 for them (deleting it lost the Store's tabs from the bottom bar, 2026-11-27). The library now reads
+        // etesian_bottom_bar alone (unset is off, as on any other ROM): a phone that never set it has it on.
         runCatching {
             val cr = contentResolver
-            if (android.provider.Settings.Secure.getString(cr, "etesian_gestures") != null)
-                cr.call(android.provider.Settings.Secure.CONTENT_URI, "DELETE_secure", "etesian_gestures", null)
+            if (android.provider.Settings.Secure.getInt(cr, "etesian_gestures", 0) != 1)
+                android.provider.Settings.Secure.putInt(cr, "etesian_gestures", 1)
             if (android.provider.Settings.Secure.getString(cr, "etesian_bottom_bar") == null)
                 android.provider.Settings.Secure.putInt(cr, "etesian_bottom_bar", 1)
         }

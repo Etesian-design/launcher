@@ -29,7 +29,10 @@ import kotlin.math.abs
  * bottom edge minimises the application into Open applications with the window following the
  * finger; swiping down from the top edge closes it. Letting go early cancels.
  *
- * Android has no N9-style back, so Back is an action a hook can have (Etesian settings → Gestures, [GestureDeck]).
+ * Android has no N9-style back, so Back is a shortcut a hook can have (Etesian settings → Gestures, [GestureDeck]).
+ * A shortcut is the swipe itself (2026-11-27, owner): its squircle ([ShortcutHint]) or the lock screen's dark
+ * ([LockCurtain]) comes in with the finger at once, and backing out before letting go cancels it. Two and three
+ * fingers each have their own hooks ([Prefs.gestureDeck]): fingers joining just after the first make it their swipe.
  */
 class EdgeGestures(private val ctx: Context) {
 
@@ -42,7 +45,6 @@ class EdgeGestures(private val ctx: Context) {
     private val density = ctx.resources.displayMetrics.density
     private val edgeWidth = 18 * density
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
-    private val backMin = 40 * density
 
     private var monitor: InputMonitor? = null
     private var receiver: InputEventReceiver? = null
@@ -53,7 +55,6 @@ class EdgeGestures(private val ctx: Context) {
     private var downY = 0f
     private var velocity: VelocityTracker? = null
     private var drag: WindowDrag? = null
-    private var backHint: BackHint? = null
     private var taskId = -1
     private var started = false
 
@@ -151,7 +152,10 @@ class EdgeGestures(private val ctx: Context) {
             MotionEvent.ACTION_MOVE -> if (edge != null) onMove(e)
             MotionEvent.ACTION_UP -> if (edge != null) onUp(e, cancelled = false)
             MotionEvent.ACTION_CANCEL -> if (edge != null) onUp(e, cancelled = true)
-            MotionEvent.ACTION_POINTER_DOWN -> if (edge != null && !started) reset()
+            MotionEvent.ACTION_POINTER_DOWN -> if (edge != null && !started) {
+                // Two or three fingers landing together (the first one at the edge): that count's own hooks.
+                if (e.pointerCount in 2..3 && e.eventTime - downTime < MULTI_MS) refinger(e.pointerCount) else reset()
+            }
         }
     }
 
@@ -196,7 +200,8 @@ class EdgeGestures(private val ctx: Context) {
         val y = e.rawY
         // The edge swipes are the gesture deck's hooks (Etesian settings → Gestures, 2026-11-25). Status menu on the top
         // hook: it comes with a swipe down instead of a tap, and the top swipe closes nothing. Never Android's shade.
-        deck = Prefs.gestureDeck(ctx)
+        fingers = 1
+        deck = Prefs.gestureDeck(ctx, 1)
         statusSwipe = deck.statusOnTop
         val candidate = when {
             // N9: the whole status bar belongs to Etesian; no notification shade.
@@ -226,12 +231,10 @@ class EdgeGestures(private val ctx: Context) {
         // On the home screen, an edge with a view of its own ("Only from …") brings that view in; the touch is seen here
         // because the bottom bar's window covers the bottom edge, so the home screen never gets it (2026-11-22).
         // While such a view is in, every other edge leads back too (HomeActivity.dragBegin).
-        val hook = deckEdge(candidate)
-        homeEdgeView = onHome && !(candidate == Edge.TOP && statusSwipe) &&
-            (hook in deck.swipeOnly || com.bompotis.etesian.launcher.HomeActivity.sheetShowing())
-        // On the home screen itself an edge does something only with a view of its own or actions to run.
-        homeActions = onHome && !homeEdgeView && deck.actions(hook, inApp = false).any { it != GestureDeck.Action.BACK }
-        if (onHome && !homeEdgeView && !homeActions && (candidate != Edge.TOP || y >= statusBarHeight)) return
+        // Nothing for one finger here (on the home screen): kept only if two or three fingers have something, and then
+        // it does nothing unless they come.
+        idle = !evaluate(candidate, y)
+        if (idle && (2..3).none { !Prefs.gestureDeck(ctx, it).hook(deckEdge(candidate)).empty }) return
         taskId = top?.childTaskIds?.lastOrNull() ?: top?.taskId ?: -1
         edge = candidate
         // Under the status bar the touch stays the app's (a tap, a sideways scroll) until it
@@ -244,6 +247,34 @@ class EdgeGestures(private val ctx: Context) {
         downX = x
         downY = y
         velocity = VelocityTracker.obtain().also { it.addMovement(e) }
+    }
+
+    /**
+     * What a swipe from [candidate] does with the deck in use; false when, on the home screen, it does nothing at all.
+     */
+    private fun evaluate(candidate: Edge, y: Float): Boolean {
+        val hook = deckEdge(candidate)
+        homeEdgeView = onHome && !(candidate == Edge.TOP && statusSwipe) &&
+            (hook in deck.swipeOnly || com.bompotis.etesian.launcher.HomeActivity.sheetShowing())
+        // The hook's shortcut (Status menu is the status-menu swipe itself); Back has nothing to go back from on home.
+        shortcut = deck.hook(hook).shortcut?.takeIf {
+            it != GestureDeck.Action.STATUS && !(onHome && (homeEdgeView || it == GestureDeck.Action.BACK))
+        }
+        // On the home screen itself an edge does something only with a view of its own, a shortcut or actions to run.
+        homeActions = onHome && !homeEdgeView && shortcut == null && deck.actions(hook, inApp = false).any { !it.shortcut }
+        return !(onHome && !homeEdgeView && !homeActions && shortcut == null && (candidate != Edge.TOP || y >= statusBarHeight))
+    }
+
+    /** More fingers joined before the swipe began: [n] fingers' hooks from here on. */
+    private fun refinger(n: Int) {
+        fingers = n
+        deck = Prefs.gestureDeck(ctx, n)
+        statusSwipe = deck.statusOnTop
+        // A tap on the status bar is one finger's.
+        statusTap = false
+        idle = !evaluate(edge!!, downY)
+        if (idle) { reset(); return }
+        if (edge == Edge.TOP && !belowBar) monitor?.pilferPointers()
     }
 
     /** N9 status menu: a tap on the status bar opens Etesian's status menu, never notifications. */
@@ -275,13 +306,12 @@ class EdgeGestures(private val ctx: Context) {
     }
 
     /**
-     * What finishing this edge's swipe does in an application: its hook's Back makes it a back gesture (the app stays);
-     * Close app closes it; otherwise it leaves (minimises) to where the hook lands (bottom: with the N9's peek).
+     * What finishing this edge's swipe does in an application (a hook without a shortcut): Close app closes it;
+     * otherwise it leaves (minimises) to where the hook lands (bottom: with the N9's peek).
      */
     private fun edgeAction(): Action {
         val acts = deck.hook(deckEdge(edge!!)).actions
         return when {
-            GestureDeck.Action.BACK in acts -> Action.BACK
             GestureDeck.Action.CLOSE in acts -> Action.CLOSE
             edge == Edge.BOTTOM -> Action.PEEK
             else -> Action.MINIMISE
@@ -310,6 +340,18 @@ class EdgeGestures(private val ctx: Context) {
         if (statusTap && (abs(d) > slop || abs(across(e)) > slop)) statusTap = false
         if (!started) {
             if (d > slop && d > abs(across(e))) {
+                // One finger with nothing here; it was only kept for two or three.
+                if (idle) { reset(); return }
+                val sc = shortcut
+                if (sc != null) {
+                    // A shortcut is the swipe: it answers the finger at once, over the app or the home screen.
+                    monitor?.pilferPointers()
+                    started = true
+                    if (!onHome) Platform.edgeGestureActive = true
+                    if (sc == GestureDeck.Action.LOCK) curtain = LockCurtain(ctx, edge!!, screenW, screenH).also { it.show() }
+                    else hint = ShortcutHint(ctx, edge!!, sc).also { it.show(downX, downY); it.update(d) }
+                    return
+                }
                 if (edge == Edge.TOP && statusSwipe) {
                     monitor?.pilferPointers()
                     started = true
@@ -341,8 +383,7 @@ class EdgeGestures(private val ctx: Context) {
                 // An edge with a view of its own brings that view in over the application, with the finger, instead
                 // of minimising it first and switching views afterwards (2026-11-24, user).
                 viewIn = action != Action.BACK && deckEdge(edge!!) in deck.swipeOnly
-                if (action == Action.BACK) backHint = BackHint(ctx, edge!!).also { it.show(downX, downY) }
-                else drag = WindowDrag(ctx, edge!!, taskId, closing = action == Action.CLOSE, viewIn = viewIn).also { it.begin() }
+                drag = WindowDrag(ctx, edge!!, taskId, closing = action == Action.CLOSE, viewIn = viewIn).also { it.begin() }
                 if (action == Action.PEEK && !viewIn) { stillX = e.rawX; stillY = e.rawY; main.postDelayed(peekHold, PEEK_HOLD_MS) }
             } else if (abs(across(e)) > slop * 2 && (edge != Edge.TOP || belowBar)) {
                 reset()
@@ -351,10 +392,11 @@ class EdgeGestures(private val ctx: Context) {
         }
         val travel = if (edge == Edge.LEFT || edge == Edge.RIGHT) screenW else screenH
         val progress = (d / travel).coerceIn(0f, 1f)
+        hint?.let { it.update(d); return }
+        curtain?.let { it.update(progress); return }
         if (onHome && homeEdgeView) { main.post { com.bompotis.etesian.launcher.HomeActivity.edgeDragMove(progress) }; return }
         drag?.update(progress, across(e))
         if (viewIn) return
-        backHint?.update(d)
         if (edge == Edge.BOTTOM) {
             peek?.hover(e.rawX, e.rawY)
             // Still moving: the half-second hold starts again from here.
@@ -384,6 +426,28 @@ class EdgeGestures(private val ctx: Context) {
             if (!cancelled && statusTap && e.eventTime - downTime < ViewConfiguration.getLongPressTimeout()) openStatusMenu()
             reset(); return
         }
+        val sh = hint; val cu = curtain
+        if (sh != null || cu != null) {
+            val sc = shortcut!!
+            val inApp = !onHome
+            hint = null; curtain = null
+            if (cu != null) {
+                val travel = if (edge == Edge.LEFT || edge == Edge.RIGHT) screenW else screenH
+                val go = !cancelled && cu.shouldCommit((inward(e) / travel).coerceIn(0f, 1f), inwardVelocity() / density)
+                cu.release(go) { com.bompotis.etesian.launcher.GestureActions.run(ctx, listOf(sc), inApp) }
+            } else {
+                // Letting go where it is blue runs it; backed out (grey again) nothing happens.
+                val go = !cancelled && sh!!.armed
+                sh!!.hide(ran = go)
+                if (go) {
+                    if (sc == GestureDeck.Action.BACK) sendBack()
+                    // A screenshot waits for the squircle to be gone, so it is not in it.
+                    else main.postDelayed({ com.bompotis.etesian.launcher.GestureActions.run(ctx, listOf(sc), inApp) },
+                        if (sc == GestureDeck.Action.SCREENSHOT) 300L else 0L)
+                }
+            }
+            reset(); return
+        }
         if (edge == Edge.TOP && statusSwipe) {
             val v = if (cancelled) -Float.MAX_VALUE else inwardVelocity()
             main.post { com.bompotis.etesian.launcher.StatusMenuActivity.release(v) }
@@ -400,12 +464,10 @@ class EdgeGestures(private val ctx: Context) {
             reset(); return
         }
         val v = inwardVelocity()
-        val d = inward(e)
-        val hint = backHint
         val window = drag
         val peeked = peek
         when {
-            cancelled -> { window?.cancel(); hint?.hide() }
+            cancelled -> window?.cancel()
             peeked != null && window != null -> when {
                 // Let go over an icon: open it.
                 peeked.launchAt(e.rawX, e.rawY) -> window.commitQuiet()
@@ -417,7 +479,6 @@ class EdgeGestures(private val ctx: Context) {
                     parked = { x, y -> if (peeked.tap(x, y)) window.commitQuiet() else window.cancel() }
                 }
             }
-            hint != null -> { hint.hide(); if (d > backMin) { sendBack(); runHookActions(edge!!, inApp = true) } }
             window != null -> when {
                 window.shouldCommit(v / density, Prefs.closeDistance(ctx)) -> {
                     window.commit(); runHookActions(edge!!, inApp = true)
@@ -425,9 +486,8 @@ class EdgeGestures(private val ctx: Context) {
                 else -> window.cancel()
             }
         }
-        // The drag and hint finish their own animations.
+        // The drag finishes its own animation.
         drag = null
-        backHint = null
         reset()
     }
 
@@ -439,10 +499,23 @@ class EdgeGestures(private val ctx: Context) {
     private var statusSwipe = false
     /** On the home screen, an edge whose hook has actions to run (no view of its own). */
     private var homeActions = false
-    /** The gesture deck, read at each touch down. */
+    /** The gesture deck, read at each touch down (and again for two or three fingers). */
     private var deck = GestureDeck.N9
+    /** Fingers on this swipe: 1, or 2 or 3 when they joined just after the first. */
+    private var fingers = 1
+    /** One finger has nothing to do here; the touch is kept in case two or three fingers follow. */
+    private var idle = false
+    /** The hook's shortcut, when it has one: the swipe is that shortcut. */
+    private var shortcut: GestureDeck.Action? = null
+    private var hint: ShortcutHint? = null
+    private var curtain: LockCurtain? = null
 
     private fun reset() {
+        fingers = 1
+        idle = false
+        shortcut = null
+        hint?.hide(); hint = null
+        curtain?.hideNow(); curtain = null
         homeEdgeView = false
         homeActions = false
         viewIn = false
@@ -460,13 +533,13 @@ class EdgeGestures(private val ctx: Context) {
         velocity = null
         drag?.cancel()
         drag = null
-        backHint?.hide()
-        backHint = null
     }
 
     companion object {
         /** Held this long on a swipe up from the bottom, the row of applications comes up. */
         const val PEEK_HOLD_MS = 500L
+        /** Fingers joining within this of the first make a two or three finger swipe. */
+        const val MULTI_MS = 200L
     }
 
     private fun sendBack() {

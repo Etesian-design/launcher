@@ -73,20 +73,21 @@ class GestureDeckTest {
     }
 
     @Test fun otherActionsGoAnywhereTogether() {
-        val d = n9.addAction(Edge.LEFT, Action.TORCH).addAction(Edge.LEFT, Action.CLOSE)
-        assertEquals(listOf(Action.TORCH, Action.CLOSE), d.actions(Edge.LEFT, inApp = true))
+        val d = n9.addAction(Edge.LEFT, Action.MEDIA).addAction(Edge.LEFT, Action.CLOSE).setHookCard(Edge.LEFT, Card(Type.GLANCE))
+        assertEquals(listOf(Action.MEDIA, Action.CLOSE), d.actions(Edge.LEFT, inApp = true))
+        assertEquals(Card(Type.GLANCE), d.hook(Edge.LEFT).card)                                    // actions go with a card
         assertEquals(d, GestureDeck.parse(d.serialise()))
     }
 
     /** Back is alone on its hook, on any edge (2026-11-26, owner: Android's back swipe, made from the deck). */
     @Test fun backIsAloneOnItsHook() {
         for (e in Edge.entries) {
-            val withCard = n9.setHookCard(e, Card(Type.GLANCE)).addAction(e, Action.TORCH)
+            val withCard = n9.setHookCard(e, Card(Type.GLANCE)).addAction(e, Action.MEDIA)
             val h = withCard.addAction(e, Action.BACK).hook(e)
             assertEquals(listOf(Action.BACK), h.actions); assertEquals(null, h.card)              // takes the hook over
         }
         val back = n9.addAction(Edge.RIGHT, Action.BACK)
-        assertEquals(listOf(Action.TORCH), back.addAction(Edge.RIGHT, Action.TORCH).hook(Edge.RIGHT).actions)   // replaced
+        assertEquals(listOf(Action.MEDIA), back.addAction(Edge.RIGHT, Action.MEDIA).hook(Edge.RIGHT).actions)   // replaced
         val c = back.setHookCard(Edge.RIGHT, Card(Type.GLANCE)).hook(Edge.RIGHT)
         assertEquals(Card(Type.GLANCE), c.card); assertTrue(c.actions.isEmpty())                // a card clears it
         assertEquals(GestureDeck.Result.Nothing, back.swipe(Edge.RIGHT, onHome = true))         // on home: nothing
@@ -94,5 +95,39 @@ class GestureDeckTest {
         // an older deck with Back among other things: Back keeps the hook to itself
         val old = GestureDeck.parse("events,apps,tasks;|close;glance|back+torch;;")
         assertEquals(GestureDeck.Hook(null, listOf(Action.BACK)), old.hook(Edge.LEFT))
+    }
+
+    /** Shortcuts replace the swipe and are alone on their hook; actions go with cards and each other (2026-11-27). */
+    @Test fun shortcutsAreAloneActionsCombine() {
+        val shortcuts = Action.entries.filter { it.shortcut }.toSet()
+        assertEquals(setOf(Action.STATUS, Action.BACK, Action.PREVIOUS, Action.LOCK, Action.SCREENSHOT, Action.TORCH, Action.SILENT), shortcuts)
+        for (a in shortcuts - Action.STATUS) {
+            val h = n9.setHookCard(Edge.LEFT, Card(Type.GLANCE)).addAction(Edge.LEFT, Action.MEDIA).addAction(Edge.LEFT, a).hook(Edge.LEFT)
+            assertEquals(GestureDeck.Hook(null, listOf(a)), h)
+            assertEquals(a, h.shortcut)
+        }
+        val torch = n9.addAction(Edge.LEFT, Action.TORCH)
+        assertEquals(GestureDeck.Hook(null, listOf(Action.SILENT)), torch.addAction(Edge.LEFT, Action.SILENT).hook(Edge.LEFT))
+        assertEquals(torch, GestureDeck.parse(torch.serialise()))
+        val old = GestureDeck.parse("events,apps,tasks;|close;glance|torch+media;;")
+        assertEquals(GestureDeck.Hook(null, listOf(Action.TORCH)), old.hook(Edge.LEFT))
+    }
+
+    /** Two and three fingers: their own hooks over one finger's cards; one finger's until set (2026-11-27). */
+    @Test fun fingerHooksKeepTheCards() {
+        val base = n9.addAction(Edge.RIGHT, Action.BACK)
+        assertEquals(base, GestureDeck.withHooks(base, null))
+        val two = base.addAction(Edge.LEFT, Action.TORCH).setHookCard(Edge.BOTTOM, Card(Type.GLANCE))
+        val back = GestureDeck.withHooks(base, two.serialiseHooks())
+        assertEquals(two, back)
+        assertEquals(base.cards, back.cards)
+        assertEquals(base.serialise(), base.cards.joinToString(",") + ";" + base.serialiseHooks())
+        assertEquals(base.copy(hooks = emptyMap()), GestureDeck.withHooks(base, "garbage"))   // unreadable: no hooks
+    }
+
+    @Test fun homeSwipesParse() {
+        val m = HomeSwipes.parse("apps.2.up=torch,tasks.3.left=status,apps.2.down=close,bad,apps.3.up=nope")
+        assertEquals(mapOf("apps.2.up" to Action.TORCH, "tasks.3.left" to Action.STATUS), m)
+        assertEquals("apps.2.up", HomeSwipes.key(HomeSwipes.View.APPS, 2, HomeSwipes.Dir.UP))
     }
 }

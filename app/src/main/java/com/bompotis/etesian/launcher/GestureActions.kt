@@ -8,9 +8,10 @@ import android.view.KeyEvent
 import org.json.JSONObject
 
 /**
- * The actions an edge swipe runs when it ends (Etesian settings → Gestures, [GestureDeck.Action]). They never change
- * where the swipe lands. Close app, Back and Status menu are the swipe itself (platform EdgeGestures); the rest run
- * here, most through the toolbar's own steps ([ToolbarActions]).
+ * What the gesture deck's actions and shortcuts do ([GestureDeck.Action]). Actions run when a swipe ends and never
+ * change where it lands; a shortcut runs here when its swipe is let go past its line (platform EdgeGestures shows it
+ * with the finger). Close app, Back and Status menu are the swipe itself (EdgeGestures); the rest run here, most
+ * through the toolbar's own steps ([ToolbarActions]).
  */
 object GestureActions {
 

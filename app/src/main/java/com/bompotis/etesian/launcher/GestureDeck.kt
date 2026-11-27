@@ -13,9 +13,13 @@ package com.bompotis.etesian.launcher
  *   swipe again goes home.
  * - The same card may sit on several hooks; each Widgets card has its own widgets ([Card.variant]).
  * - Status menu is a view and an action in one, top only; it replaces the status-bar tap.
- * - Back is alone on its hook (no card, no other action), on any edge: the swipe is a back gesture, the app stays
- *   (2026-11-26, owner: the only gesture system is the N9's, so Android's back swipe is this). Dropped on a hook it
- *   clears it; anything dropped on a Back hook replaces it, as for Status menu.
+ * - Actions and shortcuts (2026-11-27, owner). An action runs at the end of the swipe and changes nothing else: it
+ *   goes with a card and other actions (Close app). A shortcut replaces the swipe: it answers the finger at once (the
+ *   status menu follows it; the others show their icon), letting go back where it began cancels it, and it is alone
+ *   on its hook (no card, nothing else). Dropped on a hook a shortcut clears it; anything dropped on a shortcut's hook
+ *   replaces it. Back is a shortcut on any edge: Android's back swipe (2026-11-26, the only gestures are the N9's).
+ * - Two and three fingers (2026-11-27): each has its own hooks, the same as one finger's until changed; the deck's
+ *   cards are one finger's.
  * - Applications and the task list are always on the deck or a hook.
  * - One card does not loop; two or more do.
  *
@@ -31,12 +35,16 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
         companion object { fun of(id: String) = entries.firstOrNull { it.id == id } }
     }
 
-    /** Run at the end of the swipe; they never change where it lands. [STATUS] is also a view, top only. */
-    enum class Action(val id: String, val title: String) {
-        CLOSE("close", "Close app"), STATUS("status", "Status menu"), BACK("back", "Back"),
-        PREVIOUS("previous", "Previous app"), LOCK("lock", "Lock screen"), SCREENSHOT("screenshot", "Screenshot"),
-        TORCH("torch", "Torch"), SILENT("silent", "Silent"), ONE_HAND("onehand", "Single hand"),
-        ROTATION("rotation", "Rotation lock"), MEDIA("media", "Play / pause");
+    /**
+     * [shortcut] false: an action, run at the end of the swipe, never changing where it lands. True: a shortcut, the
+     * swipe itself, alone on its hook. [STATUS] is top only.
+     */
+    enum class Action(val id: String, val title: String, val shortcut: Boolean) {
+        CLOSE("close", "Close app", false), STATUS("status", "Status menu", true), BACK("back", "Back", true),
+        PREVIOUS("previous", "Previous app", true), LOCK("lock", "Lock screen", true),
+        SCREENSHOT("screenshot", "Screenshot", true), TORCH("torch", "Torch", true), SILENT("silent", "Silent", true),
+        ONE_HAND("onehand", "Single hand", false), ROTATION("rotation", "Rotation lock", false),
+        MEDIA("media", "Play / pause", false);
         companion object { fun of(id: String) = entries.firstOrNull { it.id == id } }
     }
 
@@ -50,8 +58,9 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
         val empty get() = card == null && actions.isEmpty()
         val status get() = Action.STATUS in actions
         val back get() = Action.BACK in actions
-        /** Status menu or Back: an action that is the hook's only content. */
-        val alone get() = status || back
+        /** The hook's shortcut, if it has one (then it is its only content). */
+        val shortcut get() = actions.firstOrNull { it.shortcut }
+        val alone get() = shortcut != null
     }
 
     fun hook(e: Edge) = hooks[e] ?: Hook()
@@ -90,11 +99,13 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
     /** The actions a swipe from [e] runs; Close app only when something is open. */
     fun actions(e: Edge, inApp: Boolean) = hook(e).actions.filter { it != Action.STATUS && (it != Action.CLOSE || inApp) }
 
-    fun serialise() = buildString {
-        append(cards.joinToString(","))
+    fun serialise() = cards.joinToString(",") + ";" + serialiseHooks()
+    /** The hooks alone, `top;left;right;bottom`: two and three fingers' ([withHooks]). */
+    fun serialiseHooks() = buildString {
         for (e in Edge.entries) {
+            if (e != Edge.TOP) append(';')
             val h = hook(e)
-            append(';').append(h.card?.toString() ?: "").append('|').append(h.actions.joinToString("+") { it.id })
+            append(h.card?.toString() ?: "").append('|').append(h.actions.joinToString("+") { it.id })
         }
     }
 
@@ -104,7 +115,7 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
     fun addAction(e: Edge, a: Action): GestureDeck {
         val h = hook(e)
         if (a == Action.STATUS) return if (e == Edge.TOP) withHook(e, Hook(null, listOf(Action.STATUS))) else this
-        if (a == Action.BACK) return withHook(e, Hook(null, listOf(Action.BACK)))
+        if (a.shortcut) return withHook(e, Hook(null, listOf(a)))
         if (a in h.actions) return this
         return withHook(e, if (h.alone) Hook(null, listOf(a)) else h.copy(actions = h.actions + a))
     }
@@ -125,16 +136,25 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
             if (s.isNullOrBlank()) return N9
             val parts = s.split(';')
             val cards = parts[0].split(',').mapNotNull(::card)
-            val hooks = Edge.entries.mapIndexedNotNull { i, e ->
-                val p = parts.getOrNull(i + 1) ?: return@mapIndexedNotNull null
-                val (c, a) = p.split('|', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
-                val acts = a.split('+').mapNotNull { Action.of(it) }.filter { it != Action.STATUS || e == Edge.TOP }
-                // an alone action from an older deck keeps the hook to itself
-                e to acts.firstOrNull { it == Action.STATUS || it == Action.BACK }?.let { Hook(null, listOf(it)) }.let { it ?: Hook(card(c), acts) }
-            }.toMap().filterValues { !it.empty }
-            val d = GestureDeck(cards.distinctBy { if (it.type.multi) it.toString() else it.type.id }, hooks)
+            val d = GestureDeck(cards.distinctBy { if (it.type.multi) it.toString() else it.type.id }, hooks(parts.drop(1)))
             return if (d.valid) d else N9
         }
+
+        /** [base]'s cards with the hooks [s] (`top;left;right;bottom`); [base] itself if they break a rule. */
+        fun withHooks(base: GestureDeck, s: String?): GestureDeck {
+            if (s == null) return base
+            val d = base.copy(hooks = hooks(s.split(';')))
+            return if (d.valid) d else base
+        }
+
+        private fun hooks(parts: List<String>): Map<Edge, Hook> =
+            Edge.entries.mapIndexedNotNull { i, e ->
+                val p = parts.getOrNull(i) ?: return@mapIndexedNotNull null
+                val (c, a) = p.split('|', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+                val acts = a.split('+').mapNotNull { Action.of(it) }.filter { it != Action.STATUS || e == Edge.TOP }
+                // a shortcut from an older deck (stored with a card or actions) keeps the hook to itself
+                e to (acts.firstOrNull { it.shortcut }?.let { Hook(null, listOf(it)) } ?: Hook(card(c), acts))
+            }.toMap().filterValues { !it.empty }
 
         private fun card(s: String): Card? {
             if (s.isBlank()) return null

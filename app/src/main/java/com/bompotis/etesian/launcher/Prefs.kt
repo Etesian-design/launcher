@@ -117,6 +117,16 @@ object Prefs {
             GestureDeck.Edge.entries.fold(x) { acc, e -> if (acc.hook(e).card?.type == GestureDeck.Type.GLANCE) acc.setHookCard(e, null) else acc }
         }
     }
+    /** The deck for a swipe with [fingers] fingers: one finger's cards, that count's own hooks (one finger's until set). */
+    fun gestureDeck(ctx: Context, fingers: Int): GestureDeck = gestureDeck(ctx).let { base ->
+        if (fingers <= 1) base else GestureDeck.withHooks(base, of(ctx).getString("${GESTURE_DECK}_$fingers", null))
+    }
+    /** Saves [d]'s hooks as [fingers] fingers' (one finger: the whole deck, [setGestureDeck]). */
+    fun setGestureDeck(ctx: Context, d: GestureDeck, fingers: Int): Boolean {
+        if (fingers <= 1) return setGestureDeck(ctx, d)
+        if (!d.valid) return false
+        of(ctx).edit().putString("${GESTURE_DECK}_$fingers", d.serialiseHooks()).apply(); return true
+    }
     /** Saves [d] if it keeps the rules (Applications and the task list placed); returns whether it did. */
     fun setGestureDeck(ctx: Context, d: GestureDeck): Boolean {
         if (!d.valid) return false

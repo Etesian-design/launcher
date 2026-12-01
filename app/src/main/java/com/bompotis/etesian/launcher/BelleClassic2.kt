@@ -25,7 +25,11 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.CalendarContract
 import android.provider.Settings
+import android.telephony.CarrierConfigManager
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
+import android.telephony.ims.ImsMmTelManager
+import android.util.TypedValue
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.view.Gravity
@@ -151,7 +155,8 @@ object BelleClassic2 {
 
 // ---- 1×1 switches ----
 
-/** One switch per widget, as on Belle: Wi-Fi, Bluetooth, mobile data, Silent, Flight mode or VPN. */
+/** One switch per widget, as on Belle: Wi-Fi, Bluetooth, mobile data, Silent, Flight mode, VPN, and the network switches the
+ * phone and its carrier offer (5G, 4G, VoLTE, Wi-Fi calling). Belle's 3G switch became the 4G one. */
 class BelleSwitch1Widget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, awm: AppWidgetManager, ids: IntArray) { BelleClassic.watch(ctx); updateAll(ctx) }
 
@@ -159,7 +164,10 @@ class BelleSwitch1Widget : AppWidgetProvider() {
         if (intent.action == BelleClassic.ACTION_TOGGLE) {
             when (val what = intent.getStringExtra(BelleClassic.EXTRA_WHAT).orEmpty()) {
                 "flight" -> flipFlight(ctx)
-                "3g" -> flip3g(ctx)
+                "5g" -> flipNet(ctx, NR)
+                "4g" -> flipNet(ctx, LTE)
+                "volte" -> flipIms(ctx, volte = true)
+                "wfc" -> flipIms(ctx, volte = false)
                 "vpn" -> ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 else -> BelleClassic.flip(ctx, what)
             }
@@ -171,7 +179,8 @@ class BelleSwitch1Widget : AppWidgetProvider() {
         val e = BelleClassic2.prefs(ctx).edit(); ids.forEach { e.remove("sw$it") }; e.apply()
     }
 
-    class Kind(val what: String, val label: String, val glyph: Int, val word: String?, val on: (Context) -> Boolean)
+    class Kind(val what: String, val label: String, val glyph: Int, val word: String?, val on: (Context) -> Boolean,
+               val offered: (Context) -> Boolean = { true })
 
     companion object {
         val KINDS = listOf(
@@ -181,23 +190,54 @@ class BelleSwitch1Widget : AppWidgetProvider() {
             Kind("silent", "Silent", R.drawable.bc_glyph_silent, null, BelleClassic::silentOn),
             Kind("flight", "Flight mode", R.drawable.bc_glyph_flight, null, ::flightOn),
             Kind("vpn", "VPN", 0, "VPN", ::vpnOn),
-            Kind("3g", "3G", 0, "3G", ::threeGOn),
+            Kind("5g", "5G", 0, "5G", { netOn(it, NR) }, { radioHas(it, NR) }),
+            Kind("4g", "4G", 0, "4G", { netOn(it, LTE) }, { radioHas(it, LTE) }),
+            Kind("volte", "VoLTE", 0, "VoLTE", { imsOn(it, volte = true) }, { carrierOffers(it, CarrierConfigManager.KEY_CARRIER_VOLTE_AVAILABLE_BOOL) }),
+            Kind("wfc", "Wi-Fi calling", 0, "WFC", { imsOn(it, volte = false) }, { carrierOffers(it, CarrierConfigManager.KEY_CARRIER_WFC_IMS_AVAILABLE_BOOL) }),
         )
+        /** Belle's 3G switch (3G allowed or 2G only) is the 4G one now: 2G and 3G are being switched off nearly everywhere. */
+        private val RENAMED = mapOf("3g" to "4g")
 
-        private const val TWO_G = TelephonyManager.NETWORK_TYPE_BITMASK_GSM or TelephonyManager.NETWORK_TYPE_BITMASK_GPRS or
-            TelephonyManager.NETWORK_TYPE_BITMASK_EDGE
+        private const val NR = TelephonyManager.NETWORK_TYPE_BITMASK_NR
+        private const val LTE = TelephonyManager.NETWORK_TYPE_BITMASK_LTE or TelephonyManager.NETWORK_TYPE_BITMASK_LTE_CA
 
-        /** Belle's 3G switch: on = 3G and faster networks allowed, off = 2G only (the user's choice). */
-        fun threeGOn(ctx: Context): Boolean = runCatching {
-            val t = ctx.getSystemService(TelephonyManager::class.java)
-            t.getAllowedNetworkTypesForReason(TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER) and TWO_G.inv() != 0L
+        private fun voiceSub(): Int = SubscriptionManager.getDefaultVoiceSubscriptionId().takeIf { SubscriptionManager.isValidSubscriptionId(it) }
+            ?: SubscriptionManager.getDefaultSubscriptionId()
+        private fun tel(ctx: Context): TelephonyManager = ctx.getSystemService(TelephonyManager::class.java).createForSubscriptionId(voiceSub())
+
+        /** The modem can do this generation at all (no 5G switch on a 4G phone). */
+        fun radioHas(ctx: Context, bits: Long): Boolean = runCatching { tel(ctx).supportedRadioAccessFamily and bits != 0L }.getOrDefault(false)
+
+        /** On = the user allows this generation (the network still decides what it gives). */
+        fun netOn(ctx: Context, bits: Long): Boolean = runCatching {
+            tel(ctx).getAllowedNetworkTypesForReason(TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER) and bits != 0L
         }.getOrDefault(true)
 
-        private fun flip3g(ctx: Context) {
+        private fun flipNet(ctx: Context, bits: Long) {
             runCatching {
-                val t = ctx.getSystemService(TelephonyManager::class.java)
-                t.setAllowedNetworkTypesForReason(TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER,
-                    if (threeGOn(ctx)) TWO_G.toLong() else t.supportedRadioAccessFamily)
+                val t = tel(ctx); val cur = t.getAllowedNetworkTypesForReason(TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER)
+                // 4G off also takes 5G away (5G needs an LTE anchor on most networks); 5G on brings 4G back
+                val next = when {
+                    cur and bits != 0L -> cur and bits.inv() and (if (bits == LTE) NR.inv() else -1L)
+                    else -> cur or bits or (if (bits == NR) LTE else 0L)
+                }
+                t.setAllowedNetworkTypesForReason(TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER, next and t.supportedRadioAccessFamily)
+            }
+        }
+
+        /** The SIM's carrier offers the IMS service (no VoLTE switch where the network has no VoLTE). */
+        fun carrierOffers(ctx: Context, key: String): Boolean = runCatching {
+            SubscriptionManager.isValidSubscriptionId(voiceSub()) && ctx.getSystemService(CarrierConfigManager::class.java).getConfigForSubId(voiceSub())?.getBoolean(key) == true
+        }.getOrDefault(false)
+
+        fun imsOn(ctx: Context, volte: Boolean): Boolean = runCatching {
+            val m = ImsMmTelManager.createForSubscriptionId(voiceSub()); if (volte) m.isAdvancedCallingSettingEnabled else m.isVoWiFiSettingEnabled
+        }.getOrDefault(false)
+
+        private fun flipIms(ctx: Context, volte: Boolean) {
+            runCatching {
+                val m = ImsMmTelManager.createForSubscriptionId(voiceSub())
+                if (volte) m.setAdvancedCallingSettingEnabled(!m.isAdvancedCallingSettingEnabled) else m.setVoWiFiSettingEnabled(!m.isVoWiFiSettingEnabled)
             }
         }
 
@@ -212,7 +252,11 @@ class BelleSwitch1Widget : AppWidgetProvider() {
             runCatching { ctx.getSystemService(ConnectivityManager::class.java).setAirplaneMode(!flightOn(ctx)) }
         }
 
-        fun kind(ctx: Context, id: Int) = BelleClassic2.prefs(ctx).getString("sw$id", null)?.let { k -> KINDS.firstOrNull { it.what == k } }
+        fun kind(ctx: Context, id: Int): Kind? {
+            val p = BelleClassic2.prefs(ctx); val k = p.getString("sw$id", null) ?: return null
+            RENAMED[k]?.let { p.edit().putString("sw$id", it).apply(); return KINDS.firstOrNull { x -> x.what == it } }
+            return KINDS.firstOrNull { it.what == k }
+        }
 
         fun updateAll(ctx: Context) {
             val awm = AppWidgetManager.getInstance(ctx)
@@ -227,6 +271,7 @@ class BelleSwitch1Widget : AppWidgetProvider() {
             if (k.word != null) {
                 v.setViewVisibility(R.id.bc_word, View.VISIBLE); v.setViewVisibility(R.id.bc_glyph, View.GONE)
                 v.setTextViewText(R.id.bc_word, k.word)
+                v.setTextViewTextSize(R.id.bc_word, TypedValue.COMPLEX_UNIT_SP, if (k.word.length <= 3) 24f else 15f)
                 v.setTextColor(R.id.bc_word, if (on) BelleClassic2.CAP_ON else BelleClassic2.CAP_OFF)
             } else {
                 v.setViewVisibility(R.id.bc_word, View.GONE); v.setViewVisibility(R.id.bc_glyph, View.VISIBLE)
@@ -259,7 +304,7 @@ class BelleSwitchConfigActivity : Activity() {
                 setPadding(0, 0, 0, dp(12f))
             })
         }
-        BelleSwitch1Widget.KINDS.forEach { k ->
+        BelleSwitch1Widget.KINDS.filter { it.offered(this) }.forEach { k ->
             list.addView(TextView(this).apply {
                 text = k.label; setTextColor(N9.TEXT); textSize = 19f; typeface = N9.FONT
                 gravity = Gravity.CENTER_VERTICAL; minHeight = dp(56f)

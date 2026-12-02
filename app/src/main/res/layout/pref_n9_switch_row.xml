@@ -10,7 +10,7 @@
         <TextView android:id="@android:id/title" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold"/>
         <TextView android:id="@android:id/summary" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:textColor="#FFC8C8C8" android:textSize="16sp" android:visibility="gone"/>
+            android:textColor="#FF8C8C8C" android:textSize="16sp" android:visibility="gone"/>
     </LinearLayout>
     <LinearLayout android:id="@android:id/widget_frame" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical"/>
 </LinearLayout>

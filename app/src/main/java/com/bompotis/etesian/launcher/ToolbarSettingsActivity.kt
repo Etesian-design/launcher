@@ -54,10 +54,13 @@ class ToolbarSettingsActivity : Activity() {
         window.setBackgroundDrawable(Backgrounds.blackScreen(this))
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         title = TextView(this).apply {
-            setTextColor(N9.TEXT); textSize = 30f; typeface = N9.FONT_LIGHT
-            setPadding(dp(16f), dp(16f), dp(16f), dp(8f))
+            // the page title as on every settings page: 35sp light over a hairline
+            setTextColor(N9.TEXT); textSize = 35f; typeface = N9.FONT_LIGHT
+            setPadding(dp(16f), dp(16f), dp(16f), dp(10f))
         }
         root.addView(title)
+        root.addView(android.view.View(this).apply { setBackgroundColor(0xFF5A5A5A.toInt()) },
+            LinearLayout.LayoutParams(-1, dp(1f)).apply { marginStart = dp(16f); marginEnd = dp(16f) })
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
         actions = LinearLayout(this).apply {
@@ -115,8 +118,8 @@ class ToolbarSettingsActivity : Activity() {
 
     private fun row(icon: android.graphics.drawable.Drawable?, tint: Boolean, text: String, sub: String, onClick: () -> Unit) =
         LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
+            gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(N9.ROW_MIN_DP)
+            setPadding(dp(16f), dp(6f), dp(16f), dp(6f))
             background = getDrawable(android.R.drawable.list_selector_background)
             if (icon != null) addView(ImageView(context).apply {
                 setImageDrawable(icon)
@@ -126,21 +129,13 @@ class ToolbarSettingsActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginEnd = dp(14f) })
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(TextView(context).apply {
-                    this.text = text; setTextColor(N9.TEXT); textSize = 19f; typeface = N9.FONT_BOLD
-                })
-                if (sub.isNotEmpty()) addView(TextView(context).apply {
-                    this.text = sub; setTextColor(N9.TEXT_SECONDARY); textSize = 15f; typeface = N9.FONT
-                })
+                addView(N9.rowTitle(context, text))
+                if (sub.isNotEmpty()) addView(N9.rowSummary(context, sub))
             }, LinearLayout.LayoutParams(0, -2, 1f))
             setOnClickListener { onClick() }
         }
 
-    private fun note(text: String) = TextView(this).apply {
-        this.text = text
-        setTextColor(N9.TEXT_SECONDARY); textSize = 16f; typeface = N9.FONT
-        setPadding(dp(16f), dp(8f), dp(16f), dp(12f))
-    }
+    private fun note(text: String) = N9.note(this, text).apply { setPadding(dp(16f), paddingTop, dp(16f), paddingBottom) }
 
     private fun appLabel(pkg: String) = runCatching {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
@@ -154,7 +149,7 @@ class ToolbarSettingsActivity : Activity() {
         editing = null
         title.text = "Toolbar buttons"
         content.removeAllViews()
-        content.addView(note("Shown after Back on the N9 toolbar. Apps that put their own buttons on the toolbar replace these while they're open."))
+        content.addView(note("Shown after Back on the toolbar; apps that put their own buttons on the toolbar replace these while they're open"))
         val n = ToolbarConfig.buttons(this, ToolbarConfig.DEFAULT).size
         content.addView(row(getDrawable(R.drawable.tb_star), true, "All apps", count(n)) { edit(ToolbarConfig.DEFAULT) })
         for (pkg in ToolbarConfig.apps(this)) {
@@ -191,13 +186,13 @@ class ToolbarSettingsActivity : Activity() {
         val pkg = editing ?: return
         title.text = when (pkg) { ToolbarConfig.DEFAULT -> "All apps"; ToolbarConfig.BREEZE -> "Breeze menu"; else -> appLabel(pkg) }
         content.removeAllViews()
-        if (buttons.isEmpty()) content.addView(note("No buttons yet: only Back is shown."))
+        if (buttons.isEmpty()) content.addView(note("No buttons yet: only Back is shown"))
         buttons.forEachIndexed { i, b ->
             val icon = ToolbarConfig.decode(b.icon)?.let { android.graphics.drawable.BitmapDrawable(resources, it) }
             content.addView(row(icon, b.tint, b.label, ToolbarActions.describe(this, b.action)) { buttonMenu(i) })
         }
-        if (pkg == ToolbarConfig.DEFAULT || pkg == ToolbarConfig.BREEZE) setActions("Add button" to { addButton() })
-        else setActions("Add button" to { addButton() }, "Remove app" to {
+        if (pkg == ToolbarConfig.DEFAULT || pkg == ToolbarConfig.BREEZE) setActions("Add a button" to { addButton() })
+        else setActions("Add a button" to { addButton() }, "Remove app" to {
             ToolbarConfig.deleteSet(this, pkg); showSets(); slide(fromRight = false)
         })
     }
@@ -228,7 +223,7 @@ class ToolbarSettingsActivity : Activity() {
 
     /** Add: pick what it does, then its icon (automatic by default). */
     private fun addButton() {
-        dialog().setTitle("Add button")
+        dialog().setTitle("Add a button")
             .setItems(arrayOf("System button", "App", "App shortcut", "Settings page", "Macro")) { _, which0 ->
                 if (which0 == 0) {
                     val sys = ToolbarConfig.SYSTEM_BUTTONS
@@ -357,7 +352,7 @@ class ToolbarSettingsActivity : Activity() {
         val apps = launchable().filter { shortcuts(it.first.packageName).isNotEmpty() }
             .distinctBy { it.first.packageName }
         if (apps.isEmpty()) {
-            dialog().setMessage("No app offers shortcuts.").setPositiveButton(android.R.string.ok, null).show()
+            dialog().setMessage("No app offers shortcuts").setPositiveButton(android.R.string.ok, null).show()
             return
         }
         dialog().setTitle("Shortcut from which app?").setItems(apps.map { it.second }.toTypedArray()) { _, i ->
@@ -406,11 +401,11 @@ class ToolbarSettingsActivity : Activity() {
             addView(name)
             addView(list)
             addView(TextView(this@ToolbarSettingsActivity).apply {
-                text = "Tap a step to remove it"; textSize = 13f; alpha = 0.6f
+                text = "Tap a step to remove it"; textSize = N9.NOTE_SP; setTextColor(N9.TEXT_SECONDARY)
             })
         }
         val d = dialog().setTitle("Macro").setView(ScrollView(this).apply { addView(body) })
-            .setNeutralButton("Add step", null)
+            .setNeutralButton("Add a step", null)
             .setPositiveButton("Save", null)
             .setNegativeButton(android.R.string.cancel) { _, _ -> onCancel?.invoke() }
             .setOnCancelListener { onCancel?.invoke() }
@@ -426,7 +421,7 @@ class ToolbarSettingsActivity : Activity() {
     private fun addStep(done: (JSONObject) -> Unit) {
         val kinds = arrayOf("Open app", "Open shortcut", "Open settings page", "Press a key",
             "Torch on/off", "Wi-Fi on/off", "Bluetooth on/off", "Auto-rotate on/off", "Wait", "Single hand mode on/off")
-        dialog().setTitle("Add step").setItems(kinds) { _, which ->
+        dialog().setTitle("Add a step").setItems(kinds) { _, which ->
             when (which) {
                 0 -> pickApp("Open which app?") { done(JSONObject().put("t", "app").put("c", it.flattenToString())) }
                 1 -> pickShortcut { _, _, _, action -> done(action) }

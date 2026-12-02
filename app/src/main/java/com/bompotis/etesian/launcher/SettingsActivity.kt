@@ -43,13 +43,13 @@ class SettingsActivity : AppCompatActivity() {
             Section("events", "Events and notifications", "Feeds, weather, notifications", R.drawable.ic_set_events),
             Section("status", "Status menu", "Toggles, sliders, music, modes", R.drawable.ic_set_status),
             Section("open", "Open applications", "Arranging, carousel, split screen", R.drawable.ic_set_open),
-            Section("wallpapers", "Wallpapers & backgrounds", "Home wallpapers, app and menu backgrounds", R.drawable.ic_set_wallpaper),
+            Section("wallpapers", "Wallpapers and backgrounds", "Home wallpapers, app and menu backgrounds", R.drawable.ic_set_wallpaper),
             Section("singlehand", "Single hand mode", "Size and height of the small screen", R.drawable.ic_set_gestures),
             Section("sidesense", "Breeze", "The edge bar or floating button: taps, flicks, its menu", R.drawable.ic_set_gestures),
             Section("lock", "Lock screen", "Notifications, glance line, weather", R.drawable.ic_set_lock),
             Section("emergency", "Emergency information", "Medical details for first responders", R.drawable.ic_set_emergency),
             Section("sharing", "Sharing", "Share sheet, sharing a network", R.drawable.ic_set_share),
-            Section("toolbar", "Toolbar", "The N9 bar under every app", R.drawable.ic_set_toolbar),
+            Section("toolbar", "Toolbar", "The N9 toolbar under every app", R.drawable.ic_set_toolbar),
             Section("system", "System", "Permissions, default home app", R.drawable.ic_set_system),
             // Sub pages of a page: not listed on the main page.
             Section("priority", "Priority people", "", 0, main = false),
@@ -222,12 +222,12 @@ class SettingsActivity : AppCompatActivity() {
             val c = Feeds.connections(ctx) ?: return
             findPreference<Preference>("feeds_account")?.summary =
                 c.account?.let { a -> listOfNotNull(a, c.user?.takeIf { it.isNotBlank() }, c.server?.let { android.net.Uri.parse(it).host ?: it }).joinToString(" · ") }
-                    ?: "Not syncing. Sync with FreshRSS, Nextcloud News, Tiny Tiny RSS or Cloud Companion"
+                    ?: "Not syncing: sync with FreshRSS, Nextcloud News, Tiny Tiny RSS or Cloud Companion"
             findPreference<Preference>("feeds_linkwarden")?.summary =
-                c.linkwarden?.let { "Connected · " + (android.net.Uri.parse(it).host ?: it) } ?: "Not connected. Save articles and read their preserved copies"
+                c.linkwarden?.let { "Connected · " + (android.net.Uri.parse(it).host ?: it) } ?: "Not connected: save articles and read their preserved copies"
             findPreference<Preference>("feeds_ignored")?.apply {
                 isVisible = c.account != null
-                summary = if (c.ignored == 0) "None. Feeds removed here but kept on the server are listed here"
+                summary = if (c.ignored == 0) "None: feeds removed here but kept on the server are listed here"
                     else "${c.ignored} skipped when syncing"
             }
         }
@@ -294,7 +294,7 @@ class SettingsActivity : AppCompatActivity() {
                     })
                 }
                 cat.addPreference(Preference(ctx).apply {
-                    key = "breeze_add_widget"; title = "Add widget"; isPersistent = false; isIconSpaceReserved = false
+                    key = "breeze_add_widget"; title = "Add a widget"; isPersistent = false; isIconSpaceReserved = false
                     summary = if (ids.isEmpty()) "Widgets show under the buttons, and scroll when there are many" else null
                     intent = Intent(ctx, BreezeWidgetActivity::class.java)
                 })
@@ -487,7 +487,7 @@ class SettingsActivity : AppCompatActivity() {
                 "Gestures" to "gestures", "Single hand mode" to "singlehand", "Breeze" to "sidesense", "Breeze gestures" to "sidesense",
                 "Breeze shortcuts" to "sidesense", "Breeze widgets" to "sidesense", "Notifications on the lock screen" to "lock",
                 "Standby screen" to "lock",
-                "Bottom toolbar" to "toolbar", "System" to "system",
+                "Toolbar" to "toolbar", "System" to "system",
                 "Notifications" to "events", "Today" to "events", "Over apps" to "events",
                 "Status menu" to "status", "Arranging" to "open", "Carousel" to "open", "Split screen" to "open",
                 "Private space" to "apps", "Under the clock" to "lock", "Emergency information" to "emergency",
@@ -552,7 +552,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             Preference(ctx).apply {
                 title = "Meeye icons by YeyeBBC"
-                summary = "The preinstalled Harmattan-style icon pack, CC BY-NC 4.0. Tap to see their work"
+                summary = "The preinstalled Harmattan-style icon pack, CC BY-NC 4.0; tap to see their work"
                 isIconSpaceReserved = false
                 setOnPreferenceClickListener {
                     runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
@@ -649,7 +649,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             Preference(ctx).apply {
                 title = "Sorting notifications"
-                summary = "Long-press in the Events view to start tidying: swipe entries away to dismiss them, or tap one to show that app (or only that kind of its notifications) under Notifications, Calendar, Feed or Low priority. Tap the date to finish."
+                summary = "Long-press in the Events view to start tidying: swipe entries away to dismiss them, or tap one to show that app (or only that kind of its notifications) under Notifications, Calendar, Feed or Low priority; tap the date to finish"
                 isSelectable = false
                 isIconSpaceReserved = false
                 events.addPreference(this)
@@ -714,8 +714,8 @@ class SettingsActivity : AppCompatActivity() {
                     key = "single_hand_height"; title = "Height"; isIconSpaceReserved = false; isPersistent = false
                     min = 50; max = 100; seekBarIncrement = 5; showSeekBarValue = false; updatesContinuously = true
                     value = Settings.Secure.getInt(ctx.contentResolver, "etesian_single_hand_height", 100).coerceIn(50, 100)
-                    summary = "Makes the screen shorter without shrinking it: the top comes within reach of your thumb. " +
-                        "With Size, both together"
+                    summary = "Makes the screen shorter without shrinking it: the top comes within reach of your thumb; " +
+                        "with Size, both together"
                     setOnPreferenceChangeListener { _, v ->
                         Settings.Secure.putInt(ctx.contentResolver, "etesian_single_hand_height", v as Int); true
                     }
@@ -728,7 +728,7 @@ class SettingsActivity : AppCompatActivity() {
                 val bar = category("Breeze")
                 if (section == "sidesense") bar.title = null
                 switch(bar, Prefs.SIDE_SENSE, "Breeze",
-                    "A handle on the screen edge, or a floating button. Long-press it and drag it to move it",
+                    "A handle on the screen edge, or a floating button; long-press it and drag it to move it",
                     Prefs.breeze(ctx))
                 list(bar, Prefs.SIDEBAR_SIDE, "Place", arrayOf("Right edge", "Left edge", "Floating button"),
                     arrayOf("right", "left", Prefs.SIDE_FREE), "right")
@@ -740,7 +740,7 @@ class SettingsActivity : AppCompatActivity() {
                         this.key = key; this.title = title; isIconSpaceReserved = false
                         this.min = min; this.max = max; setDefaultValue(def.coerceIn(min, max))
                         showSeekBarValue = false; updatesContinuously = true
-                        fun sum(v: Int) { summary = "$v $unit" }
+                        fun sum(v: Int) { summary = "$v" }
                         sum(androidx.preference.PreferenceManager.getDefaultSharedPreferences(ctx).getInt(key, def).coerceIn(min, max))
                         setOnPreferenceChangeListener { _, v -> sum(v as Int); true }
                         bar.addPreference(this)
@@ -782,17 +782,17 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 val cr = ctx.contentResolver
                 secureList(Prefs.SECURE_LOCK_STYLE, "More notifications",
-                    arrayOf("Stacked cards, slide up to see all", "\"More\" label (N9)"),
+                    arrayOf("Stacked cards, slide up to see all", "“More” label (N9)"),
                     arrayOf("stack", "more"),
                     android.provider.Settings.Secure.getString(cr, Prefs.SECURE_LOCK_STYLE) ?: "stack")
                 secureList(Prefs.SECURE_LOCK_MAX, "Notifications shown in full",
                     arrayOf("1", "2", "3 (N9)", "4", "5"), arrayOf("1", "2", "3", "4", "5"),
                     android.provider.Settings.Secure.getInt(cr, Prefs.SECURE_LOCK_MAX, 3).toString())
 
-                val toolbar = category("Bottom toolbar")
+                val toolbar = category("Toolbar")
                 InfoSwitch(ctx).apply {
                     title = "N9 toolbar"
-                    summary = "The N9 bar under every app: Back, your shortcuts, or the app's own buttons"
+                    summary = "The N9 toolbar under every app: Back, your shortcuts, or the app's own buttons"
                     isPersistent = false
                     isChecked = Prefs.bottomBar(ctx)
                     isIconSpaceReserved = false
@@ -974,7 +974,7 @@ class SettingsActivity : AppCompatActivity() {
                     title = "None"; summary = "Feeds you follow in the Feeds app are listed here"; isSelectable = false; isIconSpaceReserved = false
                 })
                 all.forEach { f ->
-                    shownFeeds.addPreference(SwitchPreferenceCompat(ctx).apply {
+                    shownFeeds.addPreference(InfoSwitch(ctx).apply {
                         title = f.title.ifBlank { f.url }; summary = android.net.Uri.parse(f.url).host ?: f.url
                         isIconSpaceReserved = false; isPersistent = false; isChecked = f.url !in off
                         setOnPreferenceChangeListener { _, v -> Feeds.setShownInEvents(ctx, f.url, v as Boolean); true }
@@ -1046,7 +1046,7 @@ class SettingsActivity : AppCompatActivity() {
 
             // Open applications
             val arranging = category("Arranging")
-            switch(arranging, RunningApps.AUTO_ARRANGE, "Auto-arrange", "The last opened application moves to the top", true)
+            switch(arranging, RunningApps.AUTO_ARRANGE, "Auto-arrange", "The last opened app moves to the top", true)
             val carousel = category("Carousel")
             extra(carousel, Extras.CARD_ACTIONS, "Actions under the card", "Split view, Pop-up, Screenshot and App info")
             extra(carousel, Extras.PINNING, "App pinning", "Pin under the card keeps one app on screen")
@@ -1110,7 +1110,7 @@ class SettingsActivity : AppCompatActivity() {
 
             val system = category("System")
             if (!SystemTasks.available(ctx)) {
-                link(system, "Swipe gestures & live previews", "Enable \"Etesian swipe gestures\" in Accessibility",
+                link(system, "Swipe gestures and live previews", "Turn on “Etesian swipe gestures” in Accessibility",
                     Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
             link(system, "Notification access", "Lets the Events view show your notifications",

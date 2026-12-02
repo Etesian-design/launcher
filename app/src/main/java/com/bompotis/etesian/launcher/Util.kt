@@ -22,6 +22,51 @@ object N9 {
     const val TILE = 0xFF2E2E2E.toInt()
     /** Filled grey pill buttons (N9 has no outlined buttons). */
     const val BUTTON = 0xFF3A3A3A.toInt()
+    /** Settings section headers (androidx's categories take the theme accent; the hand-built pages match it). */
+    const val HEADER = 0xFF00A5E5.toInt()
+
+    // One text style for every Etesian settings page (audit 2026-12-02): the page title over a hairline, section
+    // headers, rows (a bold 22sp title, a 16sp secondary summary, 70dp tall, as the N9 switch row), and notes.
+    const val TITLE_SP = 22f
+    const val SUMMARY_SP = 16f
+    const val NOTE_SP = 16f
+    const val HEADER_SP = 14f
+    const val ROW_MIN_DP = 70f
+
+    /** The page title: 35sp light over a hairline. */
+    fun pageTitle(context: Context, text: String): android.view.View = android.widget.LinearLayout(context).apply {
+        val d = context.resources.displayMetrics.density
+        orientation = android.widget.LinearLayout.VERTICAL
+        addView(android.widget.TextView(context).apply {
+            this.text = text; setTextColor(TEXT); textSize = 35f; typeface = FONT_LIGHT
+            setPadding((16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt(), (10 * d).toInt())
+        })
+        addView(android.view.View(context).apply { setBackgroundColor(0xFF5A5A5A.toInt()) },
+            android.widget.LinearLayout.LayoutParams(-1, (1 * d).toInt().coerceAtLeast(1)).apply {
+                marginStart = (16 * d).toInt(); marginEnd = (16 * d).toInt() })
+    }
+
+    /** A section header. */
+    fun header(context: Context, text: String) = android.widget.TextView(context).apply {
+        val d = context.resources.displayMetrics.density
+        this.text = text; textSize = HEADER_SP; typeface = FONT_BOLD; setTextColor(HEADER)
+        setPadding(0, (20 * d).toInt(), 0, (8 * d).toInt())
+    }
+
+    /** Help text under a setting. */
+    fun note(context: Context, text: String) = android.widget.TextView(context).apply {
+        val d = context.resources.displayMetrics.density
+        this.text = text; textSize = NOTE_SP; typeface = FONT; setTextColor(TEXT_SECONDARY)
+        setPadding(0, (6 * d).toInt(), 0, (10 * d).toInt())
+    }
+
+    /** A row's title and summary. */
+    fun rowTitle(context: Context, text: String) = android.widget.TextView(context).apply {
+        this.text = text; textSize = TITLE_SP; typeface = FONT_BOLD; setTextColor(TEXT)
+    }
+    fun rowSummary(context: Context, text: String) = android.widget.TextView(context).apply {
+        this.text = text; textSize = SUMMARY_SP; typeface = FONT; setTextColor(TEXT_SECONDARY)
+    }
 
     /**
      * A segmented control (button group used as tabs), as the design system defines it from the N9 camera settings

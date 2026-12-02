@@ -16,6 +16,9 @@ open class InfoSwitch(ctx: Context) : SwitchPreferenceCompat(ctx) {
 
     init {
         isSingleLineTitle = false; isIconSpaceReserved = false
+        // every Etesian switch row looks the same (audit 2026-12-02): the N9 row and switch
+        layoutResource = R.layout.pref_n9_switch_row
+        widgetLayoutResource = R.layout.pref_n9_switch_widget
     }
 
     override fun onBindViewHolder(holder: PreferenceViewHolder) {

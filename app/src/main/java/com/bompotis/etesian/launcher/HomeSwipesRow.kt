@@ -36,7 +36,7 @@ class HomeSwipesRow(ctx: Context) : Preference(ctx) {
             contentDescription = "Swipes on the home screen"
             addView(TextView(ctx).apply {
                 text = "Swipe with two or three fingers inside a view, not from an edge"
-                textSize = 13f; setTextColor(0xFF8C8C8C.toInt()); typeface = N9.FONT
+                textSize = N9.NOTE_SP; setTextColor(N9.TEXT_SECONDARY); typeface = N9.FONT
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10f) })
             addView(N9.segmented(ctx, HomeSwipes.View.entries.map { it.title }, view.ordinal) { i ->
                 view = HomeSwipes.View.entries[i]; notifyChanged()
@@ -48,15 +48,15 @@ class HomeSwipesRow(ctx: Context) : Preference(ctx) {
                 val a = HomeSwipes.get(ctx, view, fingers, dir)
                 addView(LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    minimumHeight = px(52f)
+                    minimumHeight = px(N9.ROW_MIN_DP)
                     contentDescription = "swipe:${HomeSwipes.key(view, fingers, dir)}"
                     isClickable = true
                     addView(TextView(ctx).apply {
-                        text = dir.title; textSize = 18f; setTextColor(N9.TEXT); typeface = N9.FONT
+                        text = dir.title; textSize = N9.TITLE_SP; setTextColor(N9.TEXT); typeface = N9.FONT_BOLD
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                     addView(TextView(ctx).apply {
-                        text = a?.title ?: "Nothing"; textSize = 15f; typeface = N9.FONT
-                        setTextColor(if (a == null) 0xFF8C8C8C.toInt() else N9.SELECTED)
+                        text = a?.title ?: "Nothing"; textSize = N9.SUMMARY_SP; typeface = N9.FONT
+                        setTextColor(if (a == null) N9.TEXT_SECONDARY else N9.SELECTED)
                     })
                     setOnClickListener {
                         val items = listOf(N9Sheet.Item("Nothing") { HomeSwipes.set(ctx, view, fingers, dir, null); notifyChanged() }) +

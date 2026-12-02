@@ -153,7 +153,8 @@ class StandbyDream : DreamService() {
         val pics = c.pictures
         val pic = if (pics.isEmpty()) null else pics[((now / 60_000) % pics.size).toInt()]
         if (pic != shownPicture) { shownPicture = pic; view.picture = pic?.let { StandbyArt.load(this, it) } }
-        if (move) view.pictureShift = (Random.nextFloat() * 8 - 4) to (Random.nextFloat() * 8 - 4)
+        // the picture drifts up to 16 dp each minute, so no dot stays lit on the same pixels
+        if (move) view.pictureShift = (Random.nextFloat() * 32 - 16) to (Random.nextFloat() * 32 - 16)
         if (c.alerts) alerts(animate = true) else view.alert = null
         val due = dataAt == 0L || (c.refresh > 0 && now - dataAt >= c.refresh * 60_000L - 5_000)
         if (due) { data = StandbyItems.values(this, now); dataAt = now; view.icons = icons() }

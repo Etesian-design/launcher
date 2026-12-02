@@ -67,7 +67,7 @@ class StandbyView(ctx: Context) : View(ctx) {
         clockPaint.color = c.color; linePaint.color = c.color; stroke.color = c.color; fill.color = c.color
         clockPaint.textSize = 66 * d
         linePaint.textSize = c.size * sp
-        val lineH = linePaint.textSize * 1.5f
+        val lineH = linePaint.textSize * c.spacing / 100f
         val out = mutableListOf<Row>()
         if (c.battery) { out += GlyphRow(27 * d, 16.5f * d); out += Gap(4 * d) }
         var ringDate = false

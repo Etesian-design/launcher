@@ -37,6 +37,10 @@ data class StandbyConfig(
     val alertApps: List<String> = emptyList(),
     /** Pictures behind the clock (files made by [StandbyArt]), one each minute. */
     val pictures: List<String> = emptyList(),
+    /** How many dots a photo becomes: 0 few (most black), 1 some, 2 many. */
+    val pictureDots: Int = 0,
+    /** Space between lines, % of the text size (150: as before). */
+    val spacing: Int = 150,
 ) {
     enum class Align { LEFT, CENTRE, RIGHT }
     enum class ClockStyle(val label: String) { N9("N9"), DOTS("Dots"), RING("Ring"), BIG("Big") }
@@ -64,6 +68,7 @@ data class StandbyConfig(
         .put("clock", clock).put("battery", battery).put("icons", icons).put("refresh", refresh).put("liveIcons", liveIcons)
         .put("clockStyle", clockStyle.name).put("night", night).put("nightFrom", nightFrom).put("nightTo", nightTo)
         .put("nightOff", nightOff).put("alerts", alerts).put("alertApps", JSONArray(alertApps)).put("pictures", JSONArray(pictures))
+        .put("pictureDots", pictureDots).put("spacing", spacing)
         .put("lines", JSONArray(lines.map { l ->
             JSONObject().put("empty", l.empty).put("parts", JSONArray(l.parts.map { p ->
                 when (p) {
@@ -108,6 +113,7 @@ data class StandbyConfig(
                     nightOff = o.optBoolean("nightOff", false), alerts = o.optBoolean("alerts", true),
                     alertApps = o.optJSONArray("alertApps")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
                     pictures = o.optJSONArray("pictures")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
+                    pictureDots = o.optInt("pictureDots", 0).coerceIn(0, 2), spacing = o.optInt("spacing", 150).coerceIn(100, 250),
                 )
             }.getOrDefault(StandbyConfig())
         }

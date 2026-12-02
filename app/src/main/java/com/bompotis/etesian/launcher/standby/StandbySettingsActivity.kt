@@ -43,12 +43,24 @@ class StandbySettingsActivity : Activity() {
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(N9.BACKGROUND))
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16f), 0, dp(16f), dp(24f)) }
         val scroll = ScrollView(this).apply { addView(content) }
-        scroll.setOnApplyWindowInsetsListener { v, insets ->
+        preview = StandbyView(this).apply { scale = 0.55f; fx = 0.5f; fy = 0.3f }
+        // The preview stays at the top while the settings scroll under it (2026-12-02: it scrolled away).
+        val previewFrame = FrameLayout(this).apply {
+            background = FieldDrawable(intArrayOf(0xFF000000.toInt()), 0xFF2E2E2E.toInt(), resources.displayMetrics.density, corner = dp(28f).toFloat(), shade = false)
+            addView(preview, FrameLayout.LayoutParams(-1, -1))
+            contentDescription = "Preview"
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(N9.pageTitle(this@StandbySettingsActivity, "Standby screen"))
+            addView(previewFrame, LinearLayout.LayoutParams(-1, dp(190f)).apply { setMargins(dp(16f), dp(12f), dp(16f), dp(4f)) })
+            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        root.setOnApplyWindowInsetsListener { v, insets ->
             val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom); insets
         }
-        setContentView(scroll)
-        preview = StandbyView(this).apply { scale = 0.55f; fx = 0.5f; fy = 0.3f }
+        setContentView(root)
         build()
         SystemToolbar(this).set(back = true, items = listOf(
             SystemToolbar.Item("add", R.drawable.tb_add, "Add a line"),
@@ -75,10 +87,6 @@ class StandbySettingsActivity : Activity() {
 
     private fun build() {
         content.removeAllViews()
-        content.addView(TextView(this).apply {
-            text = "Standby screen"; setTextColor(N9.TEXT); textSize = 30f; typeface = N9.FONT_LIGHT
-            setPadding(0, dp(16f), 0, dp(10f))
-        })
         content.addView(row("On while locked", "The clock and what you choose stay on the black screen, moving every minute") {
             Switch(this).apply {
                 isChecked = StandbyConfig.isOn(this@StandbySettingsActivity)
@@ -86,18 +94,10 @@ class StandbySettingsActivity : Activity() {
                 setOnCheckedChangeListener { _, on -> StandbyConfig.setOn(this@StandbySettingsActivity, on) }
             }
         })
-        header("Preview")
-        content.addView(FrameLayout(this).apply {
-            background = FieldDrawable(intArrayOf(0xFF000000.toInt()), 0xFF2E2E2E.toInt(), resources.displayMetrics.density, corner = dp(28f).toFloat(), shade = false)
-            // build() runs again on every change: the preview leaves its old frame first.
-            (preview.parent as? android.view.ViewGroup)?.removeView(preview)
-            addView(preview, FrameLayout.LayoutParams(-1, -1))
-            contentDescription = "Preview"
-        }, LinearLayout.LayoutParams(-1, dp(190f)))
         refreshPreview()
 
         header("Lines")
-        if (config.lines.isEmpty()) content.addView(note("None: the N9's own, the date under the clock. + adds a line."))
+        if (config.lines.isEmpty()) content.addView(note("None: the N9's own, the date under the clock; + adds a line"))
         config.lines.forEachIndexed { i, l -> content.addView(lineRow(i, l)) }
 
         header("Appearance")
@@ -112,13 +112,25 @@ class StandbySettingsActivity : Activity() {
                 }, LinearLayout.LayoutParams(dp(36f), dp(36f)).apply { marginEnd = dp(12f) })
             }
         })
-        content.addView(row("Size", "${config.size} sp") { null })
+        content.addView(row("Size", "${config.size}") { null })
         content.addView(SeekBar(this).apply {
             max = 18; progress = config.size - 10; contentDescription = "Size"
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(b: SeekBar, v: Int, user: Boolean) {
                     if (!user) return
                     config = config.copy(size = v + 10); StandbyConfig.save(this@StandbySettingsActivity, config); refreshPreview()
+                }
+                override fun onStartTrackingTouch(b: SeekBar) {}
+                override fun onStopTrackingTouch(b: SeekBar) { build() }
+            })
+        })
+        content.addView(row("Line spacing", "${config.spacing}%") { null })
+        content.addView(SeekBar(this).apply {
+            max = 15; progress = (config.spacing - 100) / 10; contentDescription = "Line spacing"
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(b: SeekBar, v: Int, user: Boolean) {
+                    if (!user) return
+                    config = config.copy(spacing = 100 + v * 10); StandbyConfig.save(this@StandbySettingsActivity, config); refreshPreview()
                 }
                 override fun onStartTrackingTouch(b: SeekBar) {}
                 override fun onStopTrackingTouch(b: SeekBar) { build() }
@@ -141,7 +153,7 @@ class StandbySettingsActivity : Activity() {
         content.addView(toggle("Notification icons", config.icons) { change(config.copy(icons = it)) })
 
         content.addView(toggle("Messages and missed calls", config.alerts) { change(config.copy(alerts = it)) })
-        content.addView(note("A new text message or missed call shows big, in dots, with rings pulsing out for a few seconds."))
+        content.addView(note("A new text message or missed call shows big, in dots, with rings pulsing out for a few seconds"))
         if (config.alerts) content.addView(row("Also count as messages", config.alertApps.joinToString { appName(it) }.ifEmpty { "Only text messages" }) { null }.apply {
             contentDescription = "Also count as messages"
             setOnClickListener {
@@ -158,7 +170,7 @@ class StandbySettingsActivity : Activity() {
 
         // Pictures (2026-12-02, after Symbian's Sleeping Screen and Lumia's Glance Background)
         header("Pictures")
-        if (config.pictures.isEmpty()) content.addView(note("None. Your photos become pictures of dots behind the clock; with more than one, they take turns each minute."))
+        if (config.pictures.isEmpty()) content.addView(note("None: your photos become pictures of dots behind the clock; with more than one, they take turns each minute"))
         else content.addView(LinearLayout(this).apply {
             setPadding(0, dp(6f), 0, dp(6f))
             config.pictures.forEach { name ->
@@ -172,14 +184,17 @@ class StandbySettingsActivity : Activity() {
                 }, LinearLayout.LayoutParams(dp(56f), dp(100f)).apply { marginEnd = dp(8f) })
             }
         })
+        content.addView(row("Dots in a photo", "Fewer dots keep more of the screen black") { null })
+        content.addView(N9.segmented(this, listOf("Few", "Some", "Many"), config.pictureDots) { change(config.copy(pictureDots = it)) }
+            .apply { contentDescription = "Dots in a photo" }, LinearLayout.LayoutParams(-1, dp(32f)).apply { topMargin = dp(4f); bottomMargin = dp(8f) })
         if (config.pictures.size < 4) {
             content.addView(row("Add a photo, in dots", null) { null }.apply { contentDescription = "Add a photo, in dots"; setOnClickListener { pickPhoto(StandbyArt.PictureStyle.DOTS) } })
             content.addView(row("Add a photo, in the standby colour", null) { null }.apply { contentDescription = "Add a photo, in the standby colour"; setOnClickListener { pickPhoto(StandbyArt.PictureStyle.TINT) } })
-            content.addView(row("Add a pattern", "Rings or stars") { null }.apply {
+            content.addView(row("Add a pattern", StandbyArt.PATTERNS.joinToString { it.second.lowercase() }.replaceFirstChar { it.uppercase() }) { null }.apply {
                 contentDescription = "Add a pattern"
                 setOnClickListener {
-                    N9Sheet.choose(this@StandbySettingsActivity, "Add a pattern", listOf("Rings", "Stars"), -1) { k ->
-                        change(config.copy(pictures = config.pictures + StandbyArt.pattern(this@StandbySettingsActivity, if (k == 0) "rings" else "stars", config.color)))
+                    N9Sheet.choose(this@StandbySettingsActivity, "Add a pattern", StandbyArt.PATTERNS.map { it.second }, -1) { k ->
+                        change(config.copy(pictures = config.pictures + StandbyArt.pattern(this@StandbySettingsActivity, StandbyArt.PATTERNS[k].first, config.color)))
                     }
                 }
             })
@@ -206,7 +221,7 @@ class StandbySettingsActivity : Activity() {
                     StandbyConfig.REFRESH.indexOf(config.refresh)) { change(config.copy(refresh = StandbyConfig.REFRESH[it])) }
             }
         })
-        content.addView(note("The clock changes every minute. Everything else (weather, battery, songs, network…) keeps its last value until then."))
+        content.addView(note("The clock changes every minute; everything else (weather, battery, songs, network…) keeps its last value until then"))
         if (config.icons) content.addView(toggle("New notifications at once", config.liveIcons) { change(config.copy(liveIcons = it)) })
     }
 
@@ -230,9 +245,9 @@ class StandbySettingsActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data ?: return
         if (requestCode != PICK || resultCode != RESULT_OK) return
-        val style = pickStyle; val color = config.color
+        val style = pickStyle; val color = config.color; val amount = config.pictureDots
         Thread {
-            val name = StandbyArt.fromPhoto(this, uri, style, color)
+            val name = StandbyArt.fromPhoto(this, uri, style, color, amount)
             runOnUiThread { if (name != null) change(config.copy(pictures = config.pictures + name)) }
         }.start()
     }
@@ -312,19 +327,16 @@ class StandbySettingsActivity : Activity() {
             .setPositiveButton("Done") { _, _ -> done(f.text.toString()) }.setNegativeButton("Cancel", null).show()
     }
 
-    private fun header(t: String) = content.addView(TextView(this).apply {
-        text = t; textSize = 13f; typeface = N9.FONT; setTypeface(typeface, android.graphics.Typeface.BOLD)
-        setTextColor(N9.TEXT_SECONDARY); setPadding(0, dp(20f), 0, dp(8f))
-    })
+    private fun header(t: String) = content.addView(N9.header(this, t))
 
-    private fun note(t: String) = TextView(this).apply { text = t; textSize = 14f; setTextColor(N9.TEXT_SECONDARY); setPadding(0, dp(6f), 0, dp(6f)) }
+    private fun note(t: String) = N9.note(this, t)
 
     private fun row(title: String, summary: String?, end: () -> View?) = LinearLayout(this).apply {
-        gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(56f)
+        gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(N9.ROW_MIN_DP)
         addView(LinearLayout(this@StandbySettingsActivity).apply {
             orientation = LinearLayout.VERTICAL
-            addView(TextView(this@StandbySettingsActivity).apply { text = title; textSize = 17f; typeface = N9.FONT; setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(N9.TEXT) })
-            if (summary != null) addView(TextView(this@StandbySettingsActivity).apply { text = summary; textSize = 13f; setTextColor(N9.TEXT_SECONDARY) })
+            addView(N9.rowTitle(this@StandbySettingsActivity, title))
+            if (summary != null) addView(N9.rowSummary(this@StandbySettingsActivity, summary))
         }, LinearLayout.LayoutParams(0, -2, 1f))
         end()?.let { addView(it) }
     }

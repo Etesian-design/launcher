@@ -19,6 +19,31 @@ object Glance {
     private const val PERMISSION = "$PACKAGE.permission.READ"
     private val ROOT: Uri = Uri.parse("content://$PACKAGE")
     private val NEWS: Uri = Uri.withAppendedPath(ROOT, "news")
+    private val CARDS: Uri = Uri.withAppendedPath(ROOT, "cards")
+
+    /**
+     * A card for the strip under the News search bar (owner 2026-12-02): a followed team's game, a stock, an exchange
+     * rate. [trend] +1 up/won, -1 down/lost; [live] a game being played; [link] the web page a tap opens.
+     */
+    class Card(val key: String, val kind: String, val title: String, val value: String, val detail: String,
+               val trend: Int, val live: Boolean, val image: String, val link: String)
+
+    /** The cards, in the user's order (none from an older Glance). Off the main thread. */
+    fun cards(ctx: Context): List<Card> {
+        if (!available(ctx)) return emptyList()
+        return runCatching {
+            ctx.contentResolver.query(CARDS, null, null, null, null)?.use { c ->
+                fun s(n: String) = c.getString(c.getColumnIndexOrThrow(n)).orEmpty()
+                buildList { while (c.moveToNext()) add(Card(s("key"), s("kind"), s("title"), s("value"), s("detail"),
+                    c.getInt(c.getColumnIndexOrThrow("trend")), c.getInt(c.getColumnIndexOrThrow("live")) == 1, s("image"), s("link"))) }
+            }
+        }.getOrNull().orEmpty()
+    }
+
+    /** Fresh cards when the News view comes up (Glance keeps to its own pace). */
+    fun refreshCards(ctx: Context) {
+        if (available(ctx)) runCatching { ctx.contentResolver.call(ROOT, "cards_refresh", null, null) }
+    }
 
     class Story(
         val section: String,
@@ -128,6 +153,10 @@ object Glance {
         val o = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) = onChange()
         }
-        return runCatching { ctx.contentResolver.registerContentObserver(NEWS, false, o); o }.getOrNull()
+        return runCatching {
+            ctx.contentResolver.registerContentObserver(NEWS, false, o)
+            runCatching { ctx.contentResolver.registerContentObserver(CARDS, false, o) }
+            o
+        }.getOrNull()
     }
 }

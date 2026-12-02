@@ -31,6 +31,8 @@ class NewsPage(context: Context) : FrameLayout(context), HomePage {
         android.util.Log.i("EtesianNews", "refresh: button"); refreshNow()
     }
     private var stories: List<Glance.Story> = emptyList()
+    private var cards: List<Glance.Card> = emptyList()
+    private object CardsRow
     private var observer: ContentObserver? = null
     private val io = Executors.newSingleThreadExecutor()
 
@@ -162,17 +164,19 @@ class NewsPage(context: Context) : FrameLayout(context), HomePage {
 
     override fun onShown() {
         // Fresh news when the view comes up (Glance skips it if it fetched in the last few minutes).
-        io.execute { Glance.refresh(context, force = false) }
+        io.execute { Glance.refresh(context, force = false); Glance.refreshCards(context) }
     }
 
     private fun load() {
         val ctx = context.applicationContext
         io.execute {
             val s = Glance.stories(ctx)
+            val k = Glance.cards(ctx)
             val busy = Glance.refreshing(ctx)
             post {
                 showRefreshing(busy)
                 stories = s
+                cards = k
                 @SuppressLint("NotifyDataSetChanged")
                 adapter.notifyDataSetChanged()
             }
@@ -204,6 +208,7 @@ class NewsPage(context: Context) : FrameLayout(context), HomePage {
             add(r)
         }
     } else buildList {
+        add(CardsRow)
         if (stories.isEmpty()) add("Getting the news…")
         var section = ""
         stories.forEach { s ->
@@ -218,10 +223,22 @@ class NewsPage(context: Context) : FrameLayout(context), HomePage {
     private class Holder(val root: LinearLayout, val picture: Picture, val icon: ImageView, val title: TextView, val meta: TextView) :
         RecyclerView.ViewHolder(root)
 
-    private inner class Adapter : RecyclerView.Adapter<Holder>() {
+    private class CardsHolder(val strip: LinearLayout, root: View) : RecyclerView.ViewHolder(root)
+
+    private inner class Adapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         override fun getItemCount() = rows.size
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+        override fun getItemViewType(position: Int) = if (rows[position] === CardsRow) 1 else 0
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            if (viewType == 1) {
+                // Two to a row, not a row that scrolls sideways: that would fight the home screen's swipes between views.
+                val strip = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(16f), dp(6f), dp(16f), dp(4f)); contentDescription = "news:cards"
+                    layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                }
+                return CardsHolder(strip, strip)
+            }
             val title = TextView(context).apply { setTextColor(N9.TEXT); typeface = N9.FONT_BOLD; maxLines = 4; ellipsize = TextUtils.TruncateAt.END }
             val meta = TextView(context).apply { setTextColor(N9.TEXT_SECONDARY); textSize = 13f; typeface = N9.FONT }
             val picture = Picture(context)
@@ -254,7 +271,9 @@ class NewsPage(context: Context) : FrameLayout(context), HomePage {
             return h
         }
 
-        override fun onBindViewHolder(h: Holder, position: Int) {
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            if (holder is CardsHolder) { bindCards(holder.strip); return }
+            val h = holder as Holder
             val r = rows[position]
             // A search result is one row: the icon beside its title and subtitle; stories and headings stack.
             h.root.orientation = if (r is Glance.Result) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
@@ -292,7 +311,7 @@ class NewsPage(context: Context) : FrameLayout(context), HomePage {
                 }
                 is Glance.Story -> {
                     h.root.gravity = Gravity.NO_GRAVITY
-                    val first = position == 1
+                    val first = rows.indexOfFirst { it is Glance.Story } == position
                     // As in Google News: the picture edge to edge, the headline and where it's from under it.
                     h.picture.visibility = View.VISIBLE
                     (h.picture.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(12f)
@@ -311,6 +330,62 @@ class NewsPage(context: Context) : FrameLayout(context), HomePage {
                     h.root.contentDescription = "story:${r.title}"
                 }
             }
+        }
+    }
+
+    /**
+     * The cards, as Discover's: small lit tiles, two to a row, the last one adding more (Glance's settings). A team shows its badge; a won game or a rise is green, a loss or a fall red; a game being played
+     * says LIVE in red. Nothing is followed yet: only the tile to add one.
+     */
+    private fun bindCards(strip: LinearLayout) {
+        strip.removeAllViews()
+        val d = resources.displayMetrics.density
+        fun tile(desc: String, onTap: () -> Unit) = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
+            background = FieldDrawable(intArrayOf(0xFF262626.toInt()), 0xFF393839.toInt(), d)
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f)); minimumHeight = dp(92f)
+            contentDescription = desc; isClickable = true
+            setOnClickListener { onTap() }
+            setOnLongClickListener { v -> N9Sounds.longPress(v); Glance.settings(context); true }
+        }
+        val tiles = ArrayList<View>()
+        cards.forEach { c ->
+            tiles.add(tile("card:${c.title}") {
+                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(c.link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }.apply {
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    if (c.image.isNotEmpty()) addView(ImageView(context).also { Pictures.load(c.image, it, android.graphics.drawable.ColorDrawable(0), alpha = true) },
+                        LinearLayout.LayoutParams(dp(18f), dp(18f)).apply { marginEnd = dp(6f) })
+                    addView(TextView(context).apply {
+                        text = c.title; textSize = 13f; typeface = N9.FONT; setTextColor(N9.TEXT_SECONDARY)
+                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    })
+                })
+                addView(TextView(context).apply {
+                    text = c.value; textSize = if (c.value.length > 9) 17f else 22f; typeface = N9.FONT_BOLD; setTextColor(N9.TEXT)
+                    maxLines = 1; setPadding(0, dp(2f), 0, dp(2f))
+                })
+                addView(TextView(context).apply {
+                    text = if (c.live) "LIVE · ${c.detail}" else c.detail
+                    textSize = 13f; typeface = N9.FONT; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    setTextColor(when { c.live -> RED; c.trend > 0 -> GREEN; c.trend < 0 -> RED; else -> N9.TEXT_SECONDARY })
+                })
+            })
+        }
+        tiles.add(tile("cards:add") { Glance.settings(context) }.apply {
+            gravity = Gravity.CENTER
+            addView(TextView(context).apply { text = "+"; textSize = 26f; typeface = N9.FONT_LIGHT; setTextColor(N9.TEXT); gravity = Gravity.CENTER })
+            addView(TextView(context).apply {
+                text = if (cards.isEmpty()) "Teams, stocks, rates" else "Add a card"; textSize = 13f; typeface = N9.FONT
+                setTextColor(N9.TEXT_SECONDARY); gravity = Gravity.CENTER
+            })
+        })
+        tiles.chunked(2).forEach { pair ->
+            strip.addView(LinearLayout(context).apply {
+                pair.forEachIndexed { i, t -> addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { if (i == 0) marginEnd = dp(8f) }) }
+                if (pair.size == 1) addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f) })
         }
     }
 
@@ -353,6 +428,9 @@ private class Tile(private val name: String, private val density: Float) : andro
 }
 
 /** Story pictures from the web, kept in memory while the launcher runs. */
+private const val GREEN = 0xFF5FD35F.toInt()
+private const val RED = 0xFFFF5A4F.toInt()
+
 private object Pictures {
     private val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount
@@ -360,7 +438,8 @@ private object Pictures {
     private val pool = Executors.newFixedThreadPool(3)
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
-    fun load(url: String, into: ImageView, meanwhile: android.graphics.drawable.Drawable) {
+    /** [alpha]: keep transparency (badges and logos); pictures decode smaller without it. */
+    fun load(url: String, into: ImageView, meanwhile: android.graphics.drawable.Drawable, alpha: Boolean = false) {
         into.tag = url
         cache.get(url)?.let { into.setImageBitmap(it); return }
         into.setImageDrawable(meanwhile)
@@ -375,7 +454,7 @@ private object Pictures {
                     var sample = 1
                     while (o.outWidth / (sample * 2) >= 1080) sample *= 2
                     android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply {
-                        inSampleSize = sample; inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 })
+                        inSampleSize = sample; inPreferredConfig = if (alpha) android.graphics.Bitmap.Config.ARGB_8888 else android.graphics.Bitmap.Config.RGB_565 })
                 } finally { c.disconnect() }
             }.getOrNull() ?: return@execute
             cache.put(url, bmp)

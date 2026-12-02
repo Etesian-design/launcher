@@ -12,7 +12,8 @@ import com.bompotis.etesian.launcher.N9
 /**
  * The standby block: the battery glyph, the clock, the user's lines and the notification icons, in one colour on black,
  * drawn where [fx], [fy] (0..1 of the free space) put it. Sizes from the user's N9 with Billboard (n9px x 0.64 = dp):
- * a 104px light clock, 22px lines 33px apart, a 176 x 10 battery bar, a 32 x 22 battery glyph. Shared by
+ * a 104px light clock, 22px lines 33px apart, a 176 x 10 battery bar, a 32 x 22 battery glyph
+ * (drawn a little larger, 27 x 16.5 dp, to keep the N9's proportion to the clock). Shared by
  * [StandbyDream] and the settings page's preview.
  */
 class StandbyView(ctx: Context) : View(ctx) {
@@ -55,7 +56,7 @@ class StandbyView(ctx: Context) : View(ctx) {
         linePaint.textSize = c.size * sp
         val lineH = linePaint.textSize * 1.5f
         val out = mutableListOf<Row>()
-        if (c.battery) { out += GlyphRow(20 * d, 14 * d); out += Gap(4 * d) }
+        if (c.battery) { out += GlyphRow(27 * d, 16.5f * d); out += Gap(4 * d) }
         if (c.clock) {
             val t = values["time"].orEmpty()
             out += TextRow(t, clockPaint, clockPaint.textSize * 1.05f)
@@ -133,20 +134,37 @@ class StandbyView(ctx: Context) : View(ctx) {
         }
     }
 
-    /** The N9's battery glyph: an outline with a nub, filled to the level, a tick when charging. */
+    private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; color = android.graphics.Color.BLACK
+        strokeCap = Paint.Cap.BUTT; strokeJoin = Paint.Join.MITER
+    }
+
+    /**
+     * The N9's battery glyph, measured from the user's N9 (n9-ref/billboard/user-standby.png) in units of a 22nd of its
+     * height: a 33 x 22 body with a 3-unit outline, a 1-unit gap, the fill inside, and a 3 x 7 nub. On a charger the
+     * tick (2.2 units thick) is cut out of the fill in black.
+     */
     private fun drawBattery(c: Canvas, x: Float, y: Float, w: Float, h: Float) {
-        stroke.strokeWidth = 1.3f * d
-        val body = RectF(x + stroke.strokeWidth / 2, y + stroke.strokeWidth / 2, x + w - 3 * d, y + h - stroke.strokeWidth / 2)
-        c.drawRoundRect(body, 1.5f * d, 1.5f * d, stroke)
-        c.drawRect(x + w - 3 * d, y + h * 0.33f, x + w - 1 * d, y + h * 0.67f, fill)
-        val pct = values["battery"]?.toIntOrNull() ?: return
-        if (values["charging"] == "1" || pct >= 100) {
-            stroke.strokeWidth = 1.6f * d
-            val cx = body.centerX(); val cy = body.centerY()
-            c.drawLine(cx - 4 * d, cy, cx - 1 * d, cy + 3 * d, stroke); c.drawLine(cx - 1 * d, cy + 3 * d, cx + 4 * d, cy - 3 * d, stroke)
-        } else {
-            val i = 2.5f * d
-            c.drawRect(body.left + i, body.top + i, body.left + i + (body.width() - 2 * i) * pct / 100f, body.bottom - i, fill)
+        val u = h / 22f
+        val pct = values["battery"]?.toIntOrNull()
+        fill.style = Paint.Style.FILL
+        // outline: the body less its inside
+        val body = RectF(x, y, x + 33 * u, y + 22 * u)
+        val hole = RectF(body.left + 3 * u, body.top + 3 * u, body.right - 3 * u, body.bottom - 3 * u)
+        val outline = android.graphics.Path().apply {
+            fillType = android.graphics.Path.FillType.EVEN_ODD
+            addRoundRect(body, u, u, android.graphics.Path.Direction.CW); addRect(hole, android.graphics.Path.Direction.CW)
+        }
+        c.drawPath(outline, fill)
+        c.drawRect(body.right, y + 8 * u, body.right + 3 * u, y + 15 * u, fill)
+        if (pct == null) return
+        val inner = RectF(hole.left + u, hole.top + u, hole.right - u, hole.bottom - u)
+        c.drawRect(inner.left, inner.top, inner.left + inner.width() * pct.coerceIn(0, 100) / 100f, inner.bottom, fill)
+        if (values["charging"] == "1") {
+            tick.strokeWidth = 2.2f * u
+            c.drawPath(android.graphics.Path().apply {
+                moveTo(x + 10 * u, y + 10.5f * u); lineTo(x + 14 * u, y + 14 * u); lineTo(x + 21 * u, y + 7 * u)
+            }, tick)
         }
     }
 }

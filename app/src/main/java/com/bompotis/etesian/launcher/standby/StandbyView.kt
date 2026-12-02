@@ -24,6 +24,13 @@ class StandbyView(ctx: Context) : View(ctx) {
     /** The notification icons: each app's icon and how many it has. */
     var icons: List<Pair<Drawable, Int>> = emptyList()
         set(v) { field = v; invalidate() }
+    /** A message or missed-call alert, its count, and the animation's phase (null: still). */
+    var alert: Triple<StandbyArt.AlertKind, Int, Float?>? = null
+        set(v) { field = v; invalidate() }
+    /** The picture behind the block, and how far it is shifted against burn-in. */
+    var picture: android.graphics.Bitmap? = null
+        set(v) { field = v; invalidate() }
+    var pictureShift = 0f to 0f
     var fx = 0.5f
     var fy = 0.35f
     /** The preview draws smaller. */
@@ -34,6 +41,9 @@ class StandbyView(ctx: Context) : View(ctx) {
     private val sp get() = resources.displayMetrics.scaledDensity * scale
     private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = N9.FONT_LIGHT }
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = N9.FONT }
+    private val bigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = N9.FONT_LIGHT }
+    private val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = N9.FONT }
+    private val picPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 170 }   // behind the clock, a step back
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -42,6 +52,9 @@ class StandbyView(ctx: Context) : View(ctx) {
     private class TextRow(val text: String, val paint: Paint, override val h: Float) : Row() { override val w = paint.measureText(text) }
     private class BarRow(val pct: Int, override val w: Float, override val h: Float) : Row()
     private class GlyphRow(override val w: Float, override val h: Float) : Row()
+    private class DotClockRow(val text: String, val cell: Float, override val w: Float) : Row() { override val h = cell * 8 }
+    private class RingClockRow(val text: String, val date: String, val r: Float) : Row() { override val w = r * 2.3f; override val h = r * 2.3f }
+    private class AlertRow(override val w: Float) : Row() { override val h = w * 1.15f }
     private class IconsRow(override val w: Float, override val h: Float) : Row()
     /** A line with the weather in it: the Events view's weather picture, then the line's text. */
     private class WeatherRow(val icon: Drawable, val text: String, val paint: Paint, val size: Float, override val h: Float) : Row() {
@@ -57,13 +70,25 @@ class StandbyView(ctx: Context) : View(ctx) {
         val lineH = linePaint.textSize * 1.5f
         val out = mutableListOf<Row>()
         if (c.battery) { out += GlyphRow(27 * d, 16.5f * d); out += Gap(4 * d) }
+        var ringDate = false
         if (c.clock) {
             val t = values["time"].orEmpty()
-            out += TextRow(t, clockPaint, clockPaint.textSize * 1.05f)
+            when (c.clockStyle) {
+                StandbyConfig.ClockStyle.N9 -> out += TextRow(t, clockPaint, clockPaint.textSize * 1.05f)
+                StandbyConfig.ClockStyle.BIG -> {
+                    bigPaint.color = c.color; bigPaint.textSize = 96 * d; out += TextRow(t, bigPaint, bigPaint.textSize * 1.05f)
+                }
+                StandbyConfig.ClockStyle.DOTS -> { val cell = 7 * d; out += DotClockRow(t, cell, StandbyArt.dotsWidth(t, cell)) }
+                StandbyConfig.ClockStyle.RING -> {
+                    // the date sits inside the ring, under the time, as on the Sleeping Screen
+                    out += RingClockRow(t, values["date_compact"].orEmpty(), 78 * d); ringDate = true
+                }
+            }
             out += Gap(if (c.lines.isEmpty()) 6 * d else 30 * d)
         }
+        alert?.let { if (c.alerts) { out += AlertRow(150 * d); out += Gap(10 * d) } }
         // With no lines: the N9's own, the compact date under the clock.
-        val lines = c.lines.ifEmpty { listOf(StandbyConfig.Line(listOf(StandbyConfig.Part.Item("date_compact")))) }
+        val lines = c.lines.ifEmpty { if (ringDate) emptyList() else listOf(StandbyConfig.Line(listOf(StandbyConfig.Part.Item("date_compact")))) }
         for (l in lines) {
             val bar = l.parts.size == 1 && (l.parts[0] as? StandbyConfig.Part.Item)?.id == StandbyItems.BAR
             if (bar) {
@@ -92,6 +117,12 @@ class StandbyView(ctx: Context) : View(ctx) {
     fun blockSize(): Pair<Float, Float> { val r = rows(); return (r.maxOfOrNull { it.w } ?: 0f) to r.sumOf { it.h.toDouble() }.toFloat() }
 
     override fun onDraw(c: Canvas) {
+        picture?.let { b ->
+            // fills the view's width, centred, nudged each minute against burn-in
+            val sc = width.toFloat() / b.width
+            c.save(); c.translate(pictureShift.first * d, (height - b.height * sc) / 2 + pictureShift.second * d); c.scale(sc, sc)
+            c.drawBitmap(b, 0f, 0f, picPaint); c.restore()
+        }
         val rows = rows()
         val bw = rows.maxOfOrNull { it.w } ?: return
         val bh = rows.sumOf { it.h.toDouble() }.toFloat()
@@ -112,6 +143,16 @@ class StandbyView(ctx: Context) : View(ctx) {
                     c.drawRect(x, top, x + r.w * r.pct / 100f, top + 6 * d, fill)
                 }
                 is GlyphRow -> drawBattery(c, x, y, r.w, r.h)
+                is DotClockRow -> StandbyArt.drawDots(c, r.text, x, y, r.cell, fill)
+                is RingClockRow -> {
+                    val cx = x + r.w / 2; val cy = y + r.h / 2
+                    StandbyArt.drawRing(c, cx, cy, r.r, 1.1f * d, fill)
+                    clockPaint.textSize = r.r * 0.62f
+                    c.drawText(r.text, cx - clockPaint.measureText(r.text) / 2, cy + clockPaint.textSize * 0.25f, clockPaint)
+                    datePaint.color = config.color; datePaint.textSize = r.r * 0.2f
+                    c.drawText(r.date, cx - datePaint.measureText(r.date) / 2, cy + r.r * 0.48f, datePaint)
+                }
+                is AlertRow -> alert?.let { (k, n, ph) -> StandbyArt.drawAlert(c, k, n, x, y, r.w, ph, fill, linePaint) }
                 is WeatherRow -> {
                     val top = (y + (r.h - r.size) / 2).toInt()
                     r.icon.setBounds(x.toInt(), top, (x + r.size).toInt(), top + r.size.toInt()); r.icon.draw(c)

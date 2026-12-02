@@ -32,6 +32,7 @@ import com.bompotis.etesian.launcher.dp
  * alignment, and whether the clock, the battery glyph and the notification icons show. Every change saves at once.
  */
 class StandbySettingsActivity : Activity() {
+    private companion object { const val PICK = 41 }
     private var config = StandbyConfig()
     private lateinit var content: LinearLayout
     private lateinit var preview: StandbyView
@@ -69,6 +70,7 @@ class StandbySettingsActivity : Activity() {
     private fun refreshPreview() {
         preview.config = config
         preview.values = StandbyItems.values(this)
+        preview.picture = config.pictures.firstOrNull()?.let { StandbyArt.load(this, it) }
     }
 
     private fun build() {
@@ -129,8 +131,70 @@ class StandbySettingsActivity : Activity() {
             for (k in 0 until childCount) getChildAt(k).contentDescription = "Align ${(getChildAt(k) as TextView).text}"
         }, LinearLayout.LayoutParams(-1, dp(32f)).apply { topMargin = dp(12f); bottomMargin = dp(8f) })
         content.addView(toggle("Clock", config.clock) { change(config.copy(clock = it)) })
+        if (config.clock) content.addView(N9.segmented(this, StandbyConfig.ClockStyle.entries.map { it.label }, config.clockStyle.ordinal) {
+            change(config.copy(clockStyle = StandbyConfig.ClockStyle.entries[it]))
+        }.apply {
+            contentDescription = "Clock style"
+            for (k in 0 until childCount) getChildAt(k).contentDescription = "Clock ${(getChildAt(k) as TextView).text}"
+        }, LinearLayout.LayoutParams(-1, dp(32f)).apply { topMargin = dp(4f); bottomMargin = dp(8f) })
         content.addView(toggle("Battery above the clock", config.battery) { change(config.copy(battery = it)) })
         content.addView(toggle("Notification icons", config.icons) { change(config.copy(icons = it)) })
+
+        content.addView(toggle("Messages and missed calls", config.alerts) { change(config.copy(alerts = it)) })
+        content.addView(note("A new text message or missed call shows big, in dots, with rings pulsing out for a few seconds."))
+        if (config.alerts) content.addView(row("Also count as messages", config.alertApps.joinToString { appName(it) }.ifEmpty { "Only text messages" }) { null }.apply {
+            contentDescription = "Also count as messages"
+            setOnClickListener {
+                val apps = packageManager.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN)
+                    .addCategory(android.content.Intent.CATEGORY_LAUNCHER), 0).map { it.activityInfo.packageName }.distinct()
+                    .sortedBy { appName(it).lowercase() }
+                N9Sheet.choose(this@StandbySettingsActivity, "Also count as messages",
+                    apps.map { (if (it in config.alertApps) "✓ " else "") + appName(it) }, -1) { k ->
+                    val a = apps[k]
+                    change(config.copy(alertApps = if (a in config.alertApps) config.alertApps - a else config.alertApps + a))
+                }
+            }
+        })
+
+        // Pictures (2026-12-02, after Symbian's Sleeping Screen and Lumia's Glance Background)
+        header("Pictures")
+        if (config.pictures.isEmpty()) content.addView(note("None. Your photos become pictures of dots behind the clock; with more than one, they take turns each minute."))
+        else content.addView(LinearLayout(this).apply {
+            setPadding(0, dp(6f), 0, dp(6f))
+            config.pictures.forEach { name ->
+                addView(android.widget.ImageView(this@StandbySettingsActivity).apply {
+                    setImageBitmap(StandbyArt.load(this@StandbySettingsActivity, name)); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                    contentDescription = "Picture"; setOnClickListener {
+                        N9Sheet.show(this@StandbySettingsActivity, listOf(N9Sheet.Item("Remove the picture") {
+                            StandbyArt.delete(this@StandbySettingsActivity, name); change(config.copy(pictures = config.pictures - name))
+                        }))
+                    }
+                }, LinearLayout.LayoutParams(dp(56f), dp(100f)).apply { marginEnd = dp(8f) })
+            }
+        })
+        if (config.pictures.size < 4) {
+            content.addView(row("Add a photo, in dots", null) { null }.apply { contentDescription = "Add a photo, in dots"; setOnClickListener { pickPhoto(StandbyArt.PictureStyle.DOTS) } })
+            content.addView(row("Add a photo, in the standby colour", null) { null }.apply { contentDescription = "Add a photo, in the standby colour"; setOnClickListener { pickPhoto(StandbyArt.PictureStyle.TINT) } })
+            content.addView(row("Add a pattern", "Rings or stars") { null }.apply {
+                contentDescription = "Add a pattern"
+                setOnClickListener {
+                    N9Sheet.choose(this@StandbySettingsActivity, "Add a pattern", listOf("Rings", "Stars"), -1) { k ->
+                        change(config.copy(pictures = config.pictures + StandbyArt.pattern(this@StandbySettingsActivity, if (k == 0) "rings" else "stars", config.color)))
+                    }
+                }
+            })
+        }
+
+        // Night (2026-12-02): the Sleeping Screen's red night clock, or nothing at all
+        header("Night")
+        content.addView(toggle("Night hours", config.night) { change(config.copy(night = it)) })
+        if (config.night) {
+            content.addView(row("From", hm(config.nightFrom)) { null }.apply { contentDescription = "Night from"; setOnClickListener { time(config.nightFrom) { change(config.copy(nightFrom = it)) } } })
+            content.addView(row("To", hm(config.nightTo)) { null }.apply { contentDescription = "Night to"; setOnClickListener { time(config.nightTo) { change(config.copy(nightTo = it)) } } })
+            content.addView(N9.segmented(this, listOf("Red clock", "Screen off"), if (config.nightOff) 1 else 0) {
+                change(config.copy(nightOff = it == 1))
+            }.apply { contentDescription = "At night" }, LinearLayout.LayoutParams(-1, dp(32f)).apply { topMargin = dp(8f); bottomMargin = dp(8f) })
+        }
 
         // Battery (2026-11-23): the clock turns every minute; everything else waits for the user's interval, so the
         // device sleeps in between.
@@ -144,6 +208,33 @@ class StandbySettingsActivity : Activity() {
         })
         content.addView(note("The clock changes every minute. Everything else (weather, battery, songs, network…) keeps its last value until then."))
         if (config.icons) content.addView(toggle("New notifications at once", config.liveIcons) { change(config.copy(liveIcons = it)) })
+    }
+
+    private fun appName(pkg: String) = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+
+    private fun hm(m: Int) = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(0).let {
+        java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, m / 60); set(java.util.Calendar.MINUTE, m % 60) }.time })
+
+    private fun time(m: Int, done: (Int) -> Unit) = android.app.TimePickerDialog(this, { _, h, mm -> done(h * 60 + mm) }, m / 60, m % 60,
+        android.text.format.DateFormat.is24HourFormat(this)).show()
+
+    private var pickStyle = StandbyArt.PictureStyle.DOTS
+    private fun pickPhoto(style: StandbyArt.PictureStyle) {
+        pickStyle = style
+        startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("image/*"), PICK)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (requestCode != PICK || resultCode != RESULT_OK) return
+        val style = pickStyle; val color = config.color
+        Thread {
+            val name = StandbyArt.fromPhoto(this, uri, style, color)
+            runOnUiThread { if (name != null) change(config.copy(pictures = config.pictures + name)) }
+        }.start()
     }
 
     private fun refreshLabel(min: Int) = when (min) { 0 -> "Only when the screen goes off"; 1 -> "Every minute"; 60 -> "Every hour"; else -> "Every $min minutes" }

@@ -24,8 +24,30 @@ data class StandbyConfig(
     val refresh: Int = 1,
     /** New notifications' icons as they arrive (wakes the device for each), or only with the other items. */
     val liveIcons: Boolean = true,
+    /** The clock's face: the N9's light digits, round dot-matrix pixels, the N9's digits in a ring of dots, or bigger. */
+    val clockStyle: ClockStyle = ClockStyle.N9,
+    /** Night hours (minutes of the day): only a red clock, or the screen fully off. */
+    val night: Boolean = false,
+    val nightFrom: Int = 23 * 60,
+    val nightTo: Int = 7 * 60,
+    val nightOff: Boolean = false,
+    /** New messages and missed calls as a big dotted glyph with rings pulsing out (Symbian's Sleeping Screen). */
+    val alerts: Boolean = true,
+    /** Other apps whose notifications count as messages (besides the default SMS app). */
+    val alertApps: List<String> = emptyList(),
+    /** Pictures behind the clock (files made by [StandbyArt]), one each minute. */
+    val pictures: List<String> = emptyList(),
 ) {
     enum class Align { LEFT, CENTRE, RIGHT }
+    enum class ClockStyle(val label: String) { N9("N9"), DOTS("Dots"), RING("Ring"), BIG("Big") }
+
+    /** Whether [minute] of the day falls in the night hours (which may run past midnight). */
+    fun isNight(minute: Int) = night && nightFrom != nightTo &&
+        (if (nightFrom < nightTo) minute in nightFrom until nightTo else minute >= nightFrom || minute < nightTo)
+
+    /** What shows at night: the clock alone, in red. */
+    fun nightLook() = copy(lines = listOf(Line(emptyList())), color = 0xFFE5484D.toInt(), battery = false, icons = false,
+        alerts = false, pictures = emptyList(), clock = true)
 
     /** One piece of a line: an item (its id in [StandbyItems]) with the user's words before and after it, shown only
      *  with the item; or words on their own (older settings, still shown). */
@@ -40,6 +62,8 @@ data class StandbyConfig(
     fun toJson(): String = JSONObject()
         .put("color", color).put("size", size).put("align", align.name)
         .put("clock", clock).put("battery", battery).put("icons", icons).put("refresh", refresh).put("liveIcons", liveIcons)
+        .put("clockStyle", clockStyle.name).put("night", night).put("nightFrom", nightFrom).put("nightTo", nightTo)
+        .put("nightOff", nightOff).put("alerts", alerts).put("alertApps", JSONArray(alertApps)).put("pictures", JSONArray(pictures))
         .put("lines", JSONArray(lines.map { l ->
             JSONObject().put("empty", l.empty).put("parts", JSONArray(l.parts.map { p ->
                 when (p) {
@@ -78,6 +102,12 @@ data class StandbyConfig(
                     icons = o.optBoolean("icons", true),
                     refresh = o.optInt("refresh", 1).let { r -> if (r in REFRESH) r else 1 },
                     liveIcons = o.optBoolean("liveIcons", true),
+                    clockStyle = runCatching { ClockStyle.valueOf(o.optString("clockStyle")) }.getOrDefault(ClockStyle.N9),
+                    night = o.optBoolean("night", false),
+                    nightFrom = o.optInt("nightFrom", 23 * 60).coerceIn(0, 1439), nightTo = o.optInt("nightTo", 7 * 60).coerceIn(0, 1439),
+                    nightOff = o.optBoolean("nightOff", false), alerts = o.optBoolean("alerts", true),
+                    alertApps = o.optJSONArray("alertApps")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
+                    pictures = o.optJSONArray("pictures")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
                 )
             }.getOrDefault(StandbyConfig())
         }

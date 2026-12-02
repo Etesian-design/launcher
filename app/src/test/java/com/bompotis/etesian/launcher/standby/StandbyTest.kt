@@ -77,4 +77,29 @@ class StandbyTest {
         assertEquals("4 h 12 min", StandbyItems.uptime((4 * 60 + 12) * 60_000L))
         assertEquals("3 d 4 h", StandbyItems.uptime(((3 * 24 + 4) * 60 + 5) * 60_000L))
     }
+
+    // 2026-12-02: Sleeping Screen features
+    @Test fun `night hours may run past midnight`() {
+        val c = StandbyConfig(night = true, nightFrom = 23 * 60, nightTo = 7 * 60)
+        assertTrue(c.isNight(23 * 60 + 30)); assertTrue(c.isNight(3 * 60)); assertTrue(!c.isNight(7 * 60)); assertTrue(!c.isNight(12 * 60))
+        assertTrue(!c.copy(night = false).isNight(3 * 60))
+        val day = StandbyConfig(night = true, nightFrom = 13 * 60, nightTo = 14 * 60)
+        assertTrue(day.isNight(13 * 60 + 5)); assertTrue(!day.isNight(14 * 60 + 5))
+    }
+
+    @Test fun `at night only a red clock`() {
+        val n = StandbyConfig(lines = listOf(battery), battery = true, icons = true, pictures = listOf("a.png")).nightLook()
+        assertEquals(0xFFE5484D.toInt(), n.color); assertTrue(n.clock && !n.battery && !n.icons && !n.alerts)
+        assertTrue(n.pictures.isEmpty()); assertNull(StandbyItems.text(n.lines[0], mapOf("battery" to "98")))
+    }
+
+    @Test fun `new settings survive saving`() {
+        val c = StandbyConfig(clockStyle = StandbyConfig.ClockStyle.RING, night = true, nightFrom = 60, nightTo = 120,
+            nightOff = true, alerts = false, pictures = listOf("a.png", "b.png"))
+        assertEquals(c, StandbyConfig.fromJson(c.toJson()))
+        assertEquals(StandbyConfig.ClockStyle.N9, StandbyConfig.fromJson("{}").clockStyle)
+    }
+
+    @Test fun `dot clock digits are five cells and a gap wide`() =
+        assertEquals((5 + 1 + 5 + 1 + 1 + 1 + 5 + 1 + 5) * 2f, StandbyArt.dotsWidth("12:34", 2f))
 }

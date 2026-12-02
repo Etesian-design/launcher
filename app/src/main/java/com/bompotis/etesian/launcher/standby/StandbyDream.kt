@@ -10,6 +10,7 @@ import android.os.Looper
 import android.service.dreams.DreamService
 import android.util.Log
 import android.view.Display
+import com.bompotis.etesian.launcher.EventItem
 import com.bompotis.etesian.launcher.EventsStore
 import kotlin.random.Random
 
@@ -40,7 +41,7 @@ class StandbyDream : DreamService() {
         main.postDelayed({ if (wake.isHeld) wake.release() }, 500)
     }
     // New notifications' icons as they come, unless the user keeps them for the slower updates.
-    private val events: () -> Unit = { main.post { if (::view.isInitialized) runCatching { view.icons = icons() } } }
+    private val events: () -> Unit = { main.post { if (::view.isInitialized) runCatching { view.icons = icons(); alerts(animate = true) } } }
 
     private val sensors by lazy { getSystemService(SensorManager::class.java) }
     // The wake-up proximity sensor where there is one: its events reach the dream while the CPU sleeps.
@@ -64,10 +65,13 @@ class StandbyDream : DreamService() {
         override fun onAccuracyChanged(s: Sensor?, a: Int) {}
     }
 
-    /** Covered: the screen off; otherwise the low-power doze screen with the last frame. */
+    /** Night hours with the screen off (the minute's tick still runs, to end them). */
+    private var nightOff = false
+
+    /** Covered, or a night with the screen off: the screen off; otherwise the low-power doze screen with the last frame. */
     private fun screen() {
         if (!dozing) return
-        runCatching { setDozeScreenState(if (covered) Display.STATE_OFF else Display.STATE_DOZE) }
+        runCatching { setDozeScreenState(if (covered || nightOff) Display.STATE_OFF else Display.STATE_DOZE) }
             .onFailure { Log.w(TAG, "doze state", it) }
         if (!covered) runCatching { update(move = false) }
     }
@@ -105,13 +109,14 @@ class StandbyDream : DreamService() {
     override fun onDreamingStarted() {
         super.onDreamingStarted()
         schedule()
-        dataAt = 0L
+        dataAt = 0L; alertCount = -1; nightOff = false; shownPicture = null
         runCatching { update(move = true) }.onFailure { Log.w(TAG, "update failed", it) }
         covered = false; lux = -1f
         runCatching {
             setDozeScreenState(Display.STATE_DOZE)
             startDozing()
             dozing = true
+            screen()     // night hours with the screen off were decided before dozing began
         }.onFailure { Log.w(TAG, "could not doze", it) }
         prox?.let { sensors?.registerListener(proxListener, it, SensorManager.SENSOR_DELAY_NORMAL) }
         light?.let { sensors?.registerListener(lightListener, it, SensorManager.SENSOR_DELAY_NORMAL) }
@@ -137,15 +142,64 @@ class StandbyDream : DreamService() {
     /** The clock every minute; the rest (and the notification icons, unless live) at the user's interval, so most
      *  minutes only format the time: no media, network, battery or system reads. */
     private fun update(move: Boolean) {
-        val c = StandbyConfig.load(this)
-        view.config = c
+        val saved = StandbyConfig.load(this)
         val now = System.currentTimeMillis()
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        val night = saved.isNight(cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE))
+        val c = if (night) saved.nightLook() else saved
+        if ((night && saved.nightOff) != nightOff) { nightOff = night && saved.nightOff; screen() }
+        view.config = c
+        // one picture a minute, in turn
+        val pics = c.pictures
+        val pic = if (pics.isEmpty()) null else pics[((now / 60_000) % pics.size).toInt()]
+        if (pic != shownPicture) { shownPicture = pic; view.picture = pic?.let { StandbyArt.load(this, it) } }
+        if (move) view.pictureShift = (Random.nextFloat() * 8 - 4) to (Random.nextFloat() * 8 - 4)
+        if (c.alerts) alerts(animate = true) else view.alert = null
         val due = dataAt == 0L || (c.refresh > 0 && now - dataAt >= c.refresh * 60_000L - 5_000)
         if (due) { data = StandbyItems.values(this, now); dataAt = now; view.icons = icons() }
         view.values = data + StandbyItems.clock(this, now)
         if (move) { view.fx = Random.nextFloat(); view.fy = Random.nextFloat() }
         view.invalidate()
     }
+
+    private var shownPicture: String? = null
+    private var alertCount = -1
+
+    /**
+     * New messages and missed calls (by the notifications' category, or the default SMS and phone apps): the newest
+     * kind as a big glyph with its count. A new one plays the rings' animation for six seconds, awake; then they rest.
+     */
+    private fun alerts(animate: Boolean) {
+        val sms = runCatching { android.provider.Telephony.Sms.getDefaultSmsPackage(this) }.getOrNull()
+        val dialer = runCatching { getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage }.getOrNull()
+        val also = StandbyConfig.load(this).alertApps
+        fun kind(e: EventItem) = when {
+            e.category == android.app.Notification.CATEGORY_MISSED_CALL || (e.pkg == dialer && e.category != android.app.Notification.CATEGORY_CALL) ->
+                StandbyArt.AlertKind.CALL
+            e.pkg == sms || e.pkg in also -> StandbyArt.AlertKind.MESSAGE
+            else -> null
+        }
+        val hits = EventsStore.items.mapNotNull { e -> kind(e)?.let { it to e.time } }
+        val count = hits.size
+        if (count == 0) { view.alert = null; alertCount = 0; return }
+        val newest = hits.maxBy { it.second }.first
+        val n = hits.count { it.first == newest }
+        val grew = alertCount in 0 until count
+        alertCount = count
+        if (!(animate && grew && StandbyConfig.load(this).alerts)) { if (view.alert?.third == null) view.alert = Triple(newest, n, null); return }
+        animStart = System.currentTimeMillis()
+        wake.acquire(7_000)
+        val frame = object : Runnable {
+            override fun run() {
+                val t = System.currentTimeMillis() - animStart
+                if (t > 6_000 || !dozing) { view.alert = Triple(newest, n, null); if (wake.isHeld) wake.release(); return }
+                view.alert = Triple(newest, n, (t % 1500) / 1500f)
+                main.postDelayed(this, 50)
+            }
+        }
+        main.post(frame)
+    }
+    private var animStart = 0L
 
     /** One icon per notifying app, with its count (the N9's missed calls, messages, email...). */
     private fun icons() = EventsStore.items.groupBy { it.pkg }.mapNotNull { (_, list) ->

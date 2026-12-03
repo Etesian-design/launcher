@@ -354,18 +354,31 @@ class NewsPage(context: Context) : FrameLayout(context), HomePage {
         maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false
     }
 
+    /** Two lines (owner 2026-12-03): "GRE - SRB FT" over the score, home always first, its badge or flag on its side. */
     private fun cardView(c: Glance.Card, label: String = "card:${c.title}") = cardTile(label) { Glance.card(context, c.key) }.apply {
+        fun sign(s: String, start: Boolean): View? = when {
+            s.isEmpty() -> null
+            s.startsWith("https://") -> ImageView(context).also { Pictures.load(s, it, android.graphics.drawable.ColorDrawable(0), alpha = true) }
+            else -> cardText(s, 14f, N9.TEXT)
+        }?.apply {
+            if (c.kind == "TEAM") contentDescription = if (start) "home" else "away"
+            layoutParams = LinearLayout.LayoutParams(if (this is ImageView) dp(18f) else ViewGroup.LayoutParams.WRAP_CONTENT, if (this is ImageView) dp(18f) else ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { if (start) marginEnd = dp(6f) else marginStart = dp(6f) }
+        }
+        val colour = when { c.live -> RED; c.trend > 0 -> GREEN; c.trend < 0 -> RED; else -> N9.TEXT_SECONDARY }
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER
-            if (c.image.isNotEmpty()) addView(ImageView(context).also { Pictures.load(c.image, it, android.graphics.drawable.ColorDrawable(0), alpha = true) },
-                LinearLayout.LayoutParams(dp(15f), dp(15f)).apply { marginEnd = dp(4f) })
-            else if (c.flag.isNotEmpty() && c.kind == "TEAM") addView(cardText(c.flag, 12f, N9.TEXT).apply { setPadding(0, 0, dp(4f), 0) })
-            addView(cardText(c.title, 12f, N9.TEXT_SECONDARY), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { width = ViewGroup.LayoutParams.WRAP_CONTENT })
-            if (c.ball.isNotEmpty()) addView(cardText(c.ball, 10f, N9.TEXT).apply { setPadding(dp(4f), 0, 0, 0) })
+            if (c.ball.isNotEmpty()) addView(cardText(c.ball, 9f, N9.TEXT).apply { setPadding(0, 0, dp(4f), 0) })
+            addView(cardText(c.title, 12f, N9.TEXT_SECONDARY))
+            if (c.live) addView(cardText("●", 9f, RED).apply { setPadding(dp(5f), 0, 0, 0); contentDescription = "live" })
+            if (c.detail.isNotEmpty()) addView(cardText(c.detail, 11f, colour, bold = true).apply { setPadding(dp(if (c.live) 2f else 5f), 0, 0, 0) })
         })
-        addView(cardText(c.value, if (c.value.length > 9) 14f else 17f, N9.TEXT, bold = true).apply { setPadding(0, dp(1f), 0, dp(1f)) })
-        addView(cardText(if (c.live) "LIVE · ${c.detail}" else c.detail, 11f,
-            when { c.live -> RED; c.trend > 0 -> GREEN; c.trend < 0 -> RED; else -> N9.TEXT_SECONDARY }))
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(3f), 0, 0)
+            sign(c.left, true)?.let { addView(it) }
+            addView(cardText(c.value, if (c.value.length > 9) 14f else 17f, N9.TEXT, bold = true))
+            sign(c.right, false)?.let { addView(it) }
+        })
     }
 
     private fun addTile() = cardTile("cards:add") { Glance.settings(context, "cards") }.apply {
@@ -376,7 +389,7 @@ class NewsPage(context: Context) : FrameLayout(context), HomePage {
         drift?.let { drifted = it.offset; it.stop() }; drift = null
         strip.removeAllViews()
         strip.gravity = Gravity.CENTER_HORIZONTAL
-        val gap = dp(6f); val h = dp(66f)
+        val gap = dp(6f); val h = dp(52f)
         val w = (resources.displayMetrics.widthPixels - list.paddingLeft - list.paddingRight - strip.paddingLeft - strip.paddingRight - 2 * gap) / 3
         val more = cards.size + 1 > 3
         fun row(tiles: List<View>) = LinearLayout(context).apply {

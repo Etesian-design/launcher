@@ -23,10 +23,10 @@ object Glance {
 
     /**
      * A card for the strip under the News search bar (owner 2026-12-02): a followed team's game, a stock, an exchange
-     * rate. [trend] +1 up/won, -1 down/lost; [live] a game being played; [ball] the sport and [flag] the country, as emoji.
+     * rate. [trend] +1 up/won, -1 down/lost; [live] a game being played; [ball] the sport as an emoji; [left] and [right] stand beside the value: a picture's URL or an emoji (home left, away right).
      */
     class Card(val key: String, val kind: String, val title: String, val value: String, val detail: String,
-               val trend: Int, val live: Boolean, val image: String, val ball: String, val flag: String)
+               val trend: Int, val live: Boolean, val image: String, val ball: String, val left: String, val right: String)
 
     /** Whether the cards move by themselves (Glance's settings), as of the last [cards]. */
     @Volatile var carousel = false
@@ -46,7 +46,7 @@ object Glance {
                 fun s(n: String) = c.getColumnIndex(n).let { if (it < 0) "" else c.getString(it).orEmpty() }
                 carousel = c.extras?.getBoolean("carousel") == true
                 buildList { while (c.moveToNext()) add(Card(s("key"), s("kind"), s("title"), s("value"), s("detail"),
-                    c.getInt(c.getColumnIndexOrThrow("trend")), c.getInt(c.getColumnIndexOrThrow("live")) == 1, s("image"), s("ball"), s("flag"))) }
+                    c.getInt(c.getColumnIndexOrThrow("trend")), c.getInt(c.getColumnIndexOrThrow("live")) == 1, s("image"), s("ball"), s("left"), s("right"))) }
             }
         }.getOrNull().orEmpty()
     }

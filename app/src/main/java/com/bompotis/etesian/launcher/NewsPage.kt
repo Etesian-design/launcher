@@ -232,7 +232,6 @@ class NewsPage(context: Context) : FrameLayout(context), HomePage {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             if (viewType == 1) {
-                // Two to a row, not a row that scrolls sideways: that would fight the home screen's swipes between views.
                 val strip = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL; setPadding(dp(16f), dp(6f), dp(16f), dp(4f)); contentDescription = "news:cards"
                     layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -334,59 +333,77 @@ class NewsPage(context: Context) : FrameLayout(context), HomePage {
     }
 
     /**
-     * The cards, as Discover's: small lit tiles, two to a row, the last one adding more (Glance's settings). A team shows its badge; a won game or a rise is green, a loss or a fall red; a game being played
-     * says LIVE in red. Nothing is followed yet: only the tile to add one.
+     * The cards, small and centred, three to a row (owner 2026-12-03: they were huge and mostly empty). One row until
+     * the arrow under it opens the rest; with "Move by themselves" on (Glance's settings) that row drifts slowly past
+     * while the page stays at its top. A tap opens the card's own page in Glance, a long press its settings. Not a row
+     * the finger scrolls: that would fight the home screen's swipes between views.
      */
-    private fun bindCards(strip: LinearLayout) {
-        strip.removeAllViews()
-        val d = resources.displayMetrics.density
-        fun tile(desc: String, onTap: () -> Unit) = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
-            background = FieldDrawable(intArrayOf(0xFF262626.toInt()), 0xFF393839.toInt(), d)
-            setPadding(dp(14f), dp(10f), dp(14f), dp(10f)); minimumHeight = dp(92f)
-            contentDescription = desc; isClickable = true
-            setOnClickListener { onTap() }
-            setOnLongClickListener { v -> N9Sounds.longPress(v); Glance.settings(context, "cards"); true }
-        }
-        val tiles = ArrayList<View>()
-        cards.forEach { c ->
-            tiles.add(tile("card:${c.title}") {
-                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(c.link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            }.apply {
-                addView(LinearLayout(context).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    if (c.image.isNotEmpty()) addView(ImageView(context).also { Pictures.load(c.image, it, android.graphics.drawable.ColorDrawable(0), alpha = true) },
-                        LinearLayout.LayoutParams(dp(18f), dp(18f)).apply { marginEnd = dp(6f) })
-                    addView(TextView(context).apply {
-                        text = c.title; textSize = 13f; typeface = N9.FONT; setTextColor(N9.TEXT_SECONDARY)
-                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                    })
-                })
-                addView(TextView(context).apply {
-                    text = c.value; textSize = if (c.value.length > 9) 17f else 22f; typeface = N9.FONT_BOLD; setTextColor(N9.TEXT)
-                    maxLines = 1; setPadding(0, dp(2f), 0, dp(2f))
-                })
-                addView(TextView(context).apply {
-                    text = if (c.live) "LIVE · ${c.detail}" else c.detail
-                    textSize = 13f; typeface = N9.FONT; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(when { c.live -> RED; c.trend > 0 -> GREEN; c.trend < 0 -> RED; else -> N9.TEXT_SECONDARY })
-                })
-            })
-        }
-        tiles.add(tile("cards:add") { Glance.settings(context, "cards") }.apply {
+    private var cardsOpen = false
+    private var drift: CardsDrift? = null
+    private var drifted = 0f
+
+    private fun cardTile(desc: String, onTap: () -> Unit) = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+        background = FieldDrawable(0xFF262626.toInt(), 0xFF393839.toInt(), resources.displayMetrics.density, corner = dp(20f).toFloat())
+        setPadding(dp(8f), dp(4f), dp(8f), dp(4f)); contentDescription = desc; isClickable = true
+        setOnClickListener { onTap() }
+        setOnLongClickListener { v -> N9Sounds.longPress(v); Glance.settings(context, "cards"); true }
+    }
+    private fun cardText(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(context).apply {
+        text = t; textSize = size; typeface = if (bold) N9.FONT_BOLD else N9.FONT; setTextColor(color); gravity = Gravity.CENTER
+        maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false
+    }
+
+    private fun cardView(c: Glance.Card, label: String = "card:${c.title}") = cardTile(label) { Glance.card(context, c.key) }.apply {
+        addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER
-            addView(TextView(context).apply { text = "+"; textSize = 26f; typeface = N9.FONT_LIGHT; setTextColor(N9.TEXT); gravity = Gravity.CENTER })
-            addView(TextView(context).apply {
-                text = if (cards.isEmpty()) "Teams, stocks, rates" else "Add a card"; textSize = 13f; typeface = N9.FONT
-                setTextColor(N9.TEXT_SECONDARY); gravity = Gravity.CENTER
-            })
+            if (c.image.isNotEmpty()) addView(ImageView(context).also { Pictures.load(c.image, it, android.graphics.drawable.ColorDrawable(0), alpha = true) },
+                LinearLayout.LayoutParams(dp(15f), dp(15f)).apply { marginEnd = dp(4f) })
+            else if (c.flag.isNotEmpty() && c.kind == "TEAM") addView(cardText(c.flag, 12f, N9.TEXT).apply { setPadding(0, 0, dp(4f), 0) })
+            addView(cardText(c.title, 12f, N9.TEXT_SECONDARY), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { width = ViewGroup.LayoutParams.WRAP_CONTENT })
+            if (c.ball.isNotEmpty()) addView(cardText(c.ball, 10f, N9.TEXT).apply { setPadding(dp(4f), 0, 0, 0) })
         })
-        tiles.chunked(2).forEach { pair ->
-            strip.addView(LinearLayout(context).apply {
-                pair.forEachIndexed { i, t -> addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { if (i == 0) marginEnd = dp(8f) }) }
-                if (pair.size == 1) addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f) })
+        addView(cardText(c.value, if (c.value.length > 9) 14f else 17f, N9.TEXT, bold = true).apply { setPadding(0, dp(1f), 0, dp(1f)) })
+        addView(cardText(if (c.live) "LIVE · ${c.detail}" else c.detail, 11f,
+            when { c.live -> RED; c.trend > 0 -> GREEN; c.trend < 0 -> RED; else -> N9.TEXT_SECONDARY }))
+    }
+
+    private fun addTile() = cardTile("cards:add") { Glance.settings(context, "cards") }.apply {
+        addView(cardText("+", 20f, N9.TEXT)); addView(cardText(if (cards.isEmpty()) "Teams, stocks, rates" else "Add a card", 11f, N9.TEXT_SECONDARY))
+    }
+
+    private fun bindCards(strip: LinearLayout) {
+        drift?.let { drifted = it.offset; it.stop() }; drift = null
+        strip.removeAllViews()
+        strip.gravity = Gravity.CENTER_HORIZONTAL
+        val gap = dp(6f); val h = dp(66f)
+        val w = (resources.displayMetrics.widthPixels - list.paddingLeft - list.paddingRight - strip.paddingLeft - strip.paddingRight - 2 * gap) / 3
+        val more = cards.size + 1 > 3
+        fun row(tiles: List<View>) = LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            tiles.forEachIndexed { i, t -> addView(t, LinearLayout.LayoutParams(if (cards.isEmpty()) w * 3 / 2 else w, h).apply { if (i > 0) marginStart = gap }) }
         }
+        fun put(v: View) = strip.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
+        if (!more || cardsOpen) (cards.map { cardView(it) } + addTile()).chunked(3).forEach { put(row(it)) }
+        else if (Glance.carousel && cards.size > 3 && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            // the row twice over, so it goes round without a seam; the copies are not announced
+            val inner = row(cards.map { cardView(it) } + cards.map { cardView(it, "again:${it.title}").apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO } })
+            drift = CardsDrift(context, inner, (w + gap) * cards.size, drifted) { calm() }.also {
+                put(it); it.layoutParams.height = h; it.contentDescription = "cards:moving"; it.start() }
+        } else put(row(cards.take(3).map { cardView(it) }))
+        if (more) strip.addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_set_chevron); rotation = if (cardsOpen) -90f else 90f; scaleType = ImageView.ScaleType.CENTER
+            imageTintList = android.content.res.ColorStateList.valueOf(N9.TEXT_SECONDARY)
+            contentDescription = if (cardsOpen) "Fewer cards" else "All cards"; isClickable = true
+            setOnClickListener { cardsOpen = !cardsOpen; adapter.notifyItemChanged(0) }
+        }, LinearLayout.LayoutParams(dp(72f), dp(28f)))
+    }
+
+    /** The page is up, at its top and not being touched: the cards may move. */
+    private fun calm(): Boolean {
+        if (!isShown || query.isNotEmpty() || list.scrollState != RecyclerView.SCROLL_STATE_IDLE || list.computeVerticalScrollOffset() > dp(4f)) return false
+        val r = android.graphics.Rect()
+        return hasWindowFocus() && getGlobalVisibleRect(r) && r.width() >= width * 0.98f
     }
 
     private fun ago(t: Long): String? {
@@ -394,6 +411,51 @@ class NewsPage(context: Context) : FrameLayout(context), HomePage {
         val m = (System.currentTimeMillis() - t) / 60_000
         return when { m < 1 -> "Now"; m < 60 -> "$m min"; m < 1440 -> "${m / 60} h"; else -> "${m / 1440} d" }
     }
+}
+
+/**
+ * One row of cards drifting slowly to the left, round and round ([period] px), after the page has been calm for a few
+ * seconds. Any touch stops it for as long again, so a card never slides from under the finger; off screen it only looks
+ * again once a second.
+ */
+@SuppressLint("ViewConstructor")
+private class CardsDrift(ctx: Context, private val row: View, private val period: Int, var offset: Float, private val calm: () -> Boolean) : FrameLayout(ctx) {
+    private val speed = 14 * resources.displayMetrics.density   // px a second
+    private var calmSince = 0L
+    private var last = 0L
+    private var running = false
+    private val frame: android.view.Choreographer.FrameCallback = object : android.view.Choreographer.FrameCallback {
+        override fun doFrame(ns: Long) {
+            if (!running) return
+            val now = android.os.SystemClock.uptimeMillis()
+            if (!calm()) { calmSince = 0; last = 0; postDelayed(look, 1000); return }
+            if (calmSince == 0L) calmSince = now
+            if (now - calmSince < WAIT) { postDelayed(look, 500); return }
+            if (last > 0) { offset = (offset + (now - last).coerceAtMost(100) * speed / 1000f) % period; row.translationX = -offset }
+            last = now
+            android.view.Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+    private val look: Runnable = Runnable { if (running) android.view.Choreographer.getInstance().postFrameCallback(frame) }
+
+    init {
+        clipChildren = true
+        addView(row, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, Gravity.START))
+        row.translationX = -offset
+    }
+
+    // the row is wider than the page
+    override fun onMeasure(w: Int, h: Int) {
+        super.onMeasure(w, h)
+        row.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), MeasureSpec.makeMeasureSpec(measuredHeight, MeasureSpec.EXACTLY))
+    }
+    fun start() { if (running) return; running = true; look.run() }
+    fun stop() { running = false; removeCallbacks(look); android.view.Choreographer.getInstance().removeFrameCallback(frame) }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); start() }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); stop(); calmSince = 0; last = 0 }
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean { calmSince = 0; last = 0; return super.dispatchTouchEvent(e) }
+
+    private companion object { const val WAIT = 5000L }
 }
 
 /** A story's picture: the width of the view, 16:9, cropped to fill. */

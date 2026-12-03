@@ -23,19 +23,30 @@ object Glance {
 
     /**
      * A card for the strip under the News search bar (owner 2026-12-02): a followed team's game, a stock, an exchange
-     * rate. [trend] +1 up/won, -1 down/lost; [live] a game being played; [link] the web page a tap opens.
+     * rate. [trend] +1 up/won, -1 down/lost; [live] a game being played; [ball] the sport and [flag] the country, as emoji.
      */
     class Card(val key: String, val kind: String, val title: String, val value: String, val detail: String,
-               val trend: Int, val live: Boolean, val image: String, val link: String)
+               val trend: Int, val live: Boolean, val image: String, val ball: String, val flag: String)
+
+    /** Whether the cards move by themselves (Glance's settings), as of the last [cards]. */
+    @Volatile var carousel = false
+        private set
+
+    /** A card's own page in Glance. */
+    fun card(ctx: Context, key: String) = runCatching {
+        ctx.startActivity(Intent().setClassName(PACKAGE, "$PACKAGE.CardActivity").putExtra("key", key)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+    }.onFailure { android.util.Log.w("EtesianGlance", "card", it) }.isSuccess
 
     /** The cards, in the user's order (none from an older Glance). Off the main thread. */
     fun cards(ctx: Context): List<Card> {
         if (!available(ctx)) return emptyList()
         return runCatching {
             ctx.contentResolver.query(CARDS, null, null, null, null)?.use { c ->
-                fun s(n: String) = c.getString(c.getColumnIndexOrThrow(n)).orEmpty()
+                fun s(n: String) = c.getColumnIndex(n).let { if (it < 0) "" else c.getString(it).orEmpty() }
+                carousel = c.extras?.getBoolean("carousel") == true
                 buildList { while (c.moveToNext()) add(Card(s("key"), s("kind"), s("title"), s("value"), s("detail"),
-                    c.getInt(c.getColumnIndexOrThrow("trend")), c.getInt(c.getColumnIndexOrThrow("live")) == 1, s("image"), s("link"))) }
+                    c.getInt(c.getColumnIndexOrThrow("trend")), c.getInt(c.getColumnIndexOrThrow("live")) == 1, s("image"), s("ball"), s("flag"))) }
             }
         }.getOrNull().orEmpty()
     }

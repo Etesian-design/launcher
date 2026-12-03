@@ -127,9 +127,10 @@ object Glance {
     fun refreshing(ctx: Context): Boolean = available(ctx) &&
         runCatching { ctx.contentResolver.call(ROOT, "state", null, null)?.getBoolean("refreshing") == true }.getOrDefault(false)
 
-    /** Glance's own settings (its activity takes the read permission, which only Etesian's apps hold). */
-    fun settings(ctx: Context) = runCatching {
-        ctx.startActivity(Intent().setClassName(PACKAGE, "$PACKAGE.SettingsActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    /** Glance's own settings (its activity takes the read permission, which only Etesian's apps hold), at [page] ("cards"). */
+    fun settings(ctx: Context, page: String? = null) = runCatching {
+        ctx.startActivity(Intent().setClassName(PACKAGE, "$PACKAGE.SettingsActivity").putExtra("page", page)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
     }.onFailure { android.util.Log.w("EtesianGlance", "settings", it) }.isSuccess
 
     fun fewerLike(ctx: Context, link: String) {

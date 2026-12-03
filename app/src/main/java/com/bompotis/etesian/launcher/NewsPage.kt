@@ -346,7 +346,7 @@ class NewsPage(context: Context) : FrameLayout(context), HomePage {
             setPadding(dp(14f), dp(10f), dp(14f), dp(10f)); minimumHeight = dp(92f)
             contentDescription = desc; isClickable = true
             setOnClickListener { onTap() }
-            setOnLongClickListener { v -> N9Sounds.longPress(v); Glance.settings(context); true }
+            setOnLongClickListener { v -> N9Sounds.longPress(v); Glance.settings(context, "cards"); true }
         }
         val tiles = ArrayList<View>()
         cards.forEach { c ->
@@ -373,7 +373,7 @@ class NewsPage(context: Context) : FrameLayout(context), HomePage {
                 })
             })
         }
-        tiles.add(tile("cards:add") { Glance.settings(context) }.apply {
+        tiles.add(tile("cards:add") { Glance.settings(context, "cards") }.apply {
             gravity = Gravity.CENTER
             addView(TextView(context).apply { text = "+"; textSize = 26f; typeface = N9.FONT_LIGHT; setTextColor(N9.TEXT); gravity = Gravity.CENTER })
             addView(TextView(context).apply {

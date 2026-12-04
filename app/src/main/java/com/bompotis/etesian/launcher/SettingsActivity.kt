@@ -24,6 +24,8 @@ class SettingsActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_SECTION = "section"
+        /** The Weather location row (Events and notifications), opening the place page. */
+        const val WEATHER_LOCATION_ROW = "weather_location_row"
         /** Title of a pinned setting to scroll to on its sub page. */
         const val EXTRA_FOCUS = "focus"
         private const val PINS = "settings_pins"
@@ -208,6 +210,8 @@ class SettingsActivity : AppCompatActivity() {
         override fun onResume() {
             super.onResume()
             if (arguments?.getString(EXTRA_SECTION) == "sidesense") fillBreeze()
+            // Back from the place page: the place picked.
+            findPreference<Preference>(WEATHER_LOCATION_ROW)?.summary = Prefs.weatherCity(requireContext()).ifBlank { "Your location" }
             // Back from a Feeds connection dialog (or its sign-in, still going): what is connected now.
             if (arguments?.getString(EXTRA_SECTION) == "feeds") { describeFeedConnections(); view?.postDelayed({ describeFeedConnections() }, 2500) }
             if (arguments?.getString(EXTRA_SECTION) != null) return
@@ -631,11 +635,13 @@ class SettingsActivity : AppCompatActivity() {
             link(events, "Feeds", "RSS and Atom feeds shown under Feed (the Feeds app)",
                 Feeds.openApp())
             switch(events, Prefs.WEATHER, "Weather", "Current weather next to the date (Open-Meteo, uses your approximate location)", true)
-            androidx.preference.EditTextPreference(ctx).apply {
-                key = Prefs.WEATHER_CITY
+            // Owner 2026-12-04: the place page Glance's weather uses (search, pick, or the phone's own location), not
+            // Android's text dialog. Glance built into the ROM can follow this place.
+            Preference(ctx).apply {
+                key = WEATHER_LOCATION_ROW
                 title = "Weather location"
-                dialogTitle = "City (leave empty to use your location)"
-                setSummaryProvider { p -> (p as androidx.preference.EditTextPreference).text?.ifBlank { null } ?: "Your location" }
+                summary = Prefs.weatherCity(ctx).ifBlank { "Your location" }
+                intent = android.content.Intent(ctx, WeatherPlaceActivity::class.java)
                 isIconSpaceReserved = false
                 events.addPreference(this)
                 if (section == "events") dependency = Prefs.WEATHER

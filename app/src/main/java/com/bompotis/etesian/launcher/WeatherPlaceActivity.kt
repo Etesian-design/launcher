@@ -15,8 +15,10 @@ import android.widget.TextView
 import java.util.concurrent.Executors
 
 /**
- * Belle Weather's place picker: tapping the place on a weather widget. Type a town, pick it from the matches, or go back to
- * the phone's own location. The place is shared by every weather surface (both widgets, the Events header, the lock screen).
+ * The weather place: Settings → Events and notifications → Weather location, and a tap on the place of a Belle weather
+ * widget. Laid out as Glance's weather page (owner 2026-12-04): the page title, a search field, a note, then the
+ * phone's own location and the places found, each with its flag. The place is shared by every weather surface (the
+ * widgets, the Events header, the lock screen) and by Glance built into the ROM.
  */
 class WeatherPlaceActivity : Activity() {
     private lateinit var list: LinearLayout
@@ -28,35 +30,44 @@ class WeatherPlaceActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(N9.BACKGROUND)
-            setPadding(dp(16f), dp(40f), dp(16f), dp(16f))
-        }
-        root.addView(TextView(this).apply {
-            text = "Place"; setTextColor(N9.TEXT); textSize = 26f; typeface = N9.FONT_LIGHT; setPadding(0, 0, 0, dp(12f))
-        })
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(N9.BACKGROUND))
+        val d = resources.displayMetrics.density
         field = EditText(this).apply {
-            hint = "Town or city"; setSingleLine(true); textSize = 19f; typeface = N9.FONT
+            hint = "Search for a town or city"; setSingleLine(true); textSize = 18f; typeface = N9.FONT
             setTextColor(N9.TEXT); setHintTextColor(N9.TEXT_SECONDARY)
-            background = FieldDrawable(0xFF262626.toInt(), 0xFF393839.toInt(), resources.displayMetrics.density)
-            setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
+            // Glance's field: a grey pill, its rim lit in the accent while typing.
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), FieldDrawable(0xFF262626.toInt(), N9.ACCENT, d))
+                addState(intArrayOf(), FieldDrawable(0xFF262626.toInt(), 0xFF393839.toInt(), d))
+            }
+            setPadding(dp(18f), 0, dp(18f), 0); minHeight = dp(48f); height = dp(48f); gravity = Gravity.CENTER_VERTICAL
+            contentDescription = "Search for a town or city"
             imeOptions = EditorInfo.IME_ACTION_SEARCH
-            setText(Prefs.weatherCity(this@WeatherPlaceActivity))
-            // The current place is selected when the field is tapped, so typing replaces it. After the tap's own
-            // cursor placement (selectAllOnFocus alone loses to it).
-            setOnFocusChangeListener { v, has -> if (has) v.post { (v as EditText).selectAll() } }
             setOnEditorActionListener { _, _, _ -> main.removeCallbacks(search); find(); true }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable?) { main.removeCallbacks(search); main.postDelayed(search, 400) }
+                override fun afterTextChanged(s: Editable?) { main.removeCallbacks(search); main.postDelayed(search, 450) }
             })
         }
-        root.addView(field)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16f), dp(12f), dp(16f), dp(16f))
+            addView(field, LinearLayout.LayoutParams(-1, -2))
+            addView(N9.note(this@WeatherPlaceActivity, "Tap a place to show its weather; the phone's own location is first."))
+            addView(list)
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(N9.pageTitle(this@WeatherPlaceActivity, "Weather location"))
+            addView(ScrollView(this@WeatherPlaceActivity).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom); insets
+        }
         setContentView(root)
+        SystemToolbar(this).set(back = true, items = emptyList()) { id -> if (id == "back") finish() }
         fill(null, null)
     }
 
@@ -66,38 +77,32 @@ class WeatherPlaceActivity : Activity() {
         val q = field.text.toString().trim()
         val n = ++asked
         if (q.length < 2) { fill(null, null); return }
-        fill(null, "Searching…")
+        fill(null, "Finding…")
         io.execute {
             val found = runCatching { Weather.search(q) }
             main.post {
                 if (n != asked || isDestroyed) return@post
-                found.fold({ fill(it, if (it.isEmpty()) "No places called “$q”" else null) }, { fill(null, "Can't search now. Check the connection.") })
+                found.fold({ fill(it, if (it.isEmpty()) "Nothing found for “$q”" else null) }, { fill(null, "Can't search now. Check the connection.") })
             }
         }
     }
 
     private fun fill(places: List<Weather.Place>?, note: String?) {
         list.removeAllViews()
-        row("Current location", "Where the phone is", Prefs.weatherCity(this).isBlank()) { Weather.choose(this, null); finish() }
-        note?.let {
-            list.addView(TextView(this).apply {
-                text = it; setTextColor(N9.TEXT_SECONDARY); textSize = 17f; typeface = N9.FONT
-                minHeight = dp(56f); gravity = Gravity.CENTER_VERTICAL
-            })
-        }
-        places?.forEach { p -> row(p.name, p.detail, false) { Weather.choose(this, p); finish() } }
+        val city = Prefs.weatherCity(this)
+        row("Your location", "Where the phone is", city.isBlank()) { Weather.choose(this, null); finish() }
+        if (places == null && city.isNotBlank()) row(city, "Chosen", true) { finish() }
+        note?.let { list.addView(N9.note(this, it)) }
+        places?.forEach { p -> row(listOf(p.name, p.flag).filter { it.isNotEmpty() }.joinToString(" "), p.detail, false) { Weather.choose(this, p); finish() } }
     }
 
     private fun row(title: String, sub: String, chosen: Boolean, tap: () -> Unit) {
         list.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(64f)
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(N9.ROW_MIN_DP)
+            contentDescription = title; isSelected = chosen
             setOnClickListener { tap() }
-            addView(TextView(context).apply {
-                text = title; textSize = 19f; typeface = N9.FONT; setTextColor(if (chosen) N9.ACCENT else N9.TEXT)
-            })
-            if (sub.isNotBlank()) addView(TextView(context).apply {
-                text = sub; textSize = 15f; typeface = N9.FONT; setTextColor(N9.TEXT_SECONDARY)
-            })
+            addView(N9.rowTitle(this@WeatherPlaceActivity, title).apply { if (chosen) setTextColor(N9.ACCENT) })
+            if (sub.isNotBlank()) addView(N9.rowSummary(this@WeatherPlaceActivity, sub))
         })
     }
 }

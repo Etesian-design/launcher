@@ -94,7 +94,10 @@ object Weather {
     }
 
     /** A place found by [search]: its name, "region, country", and where it is. */
-    class Place(val name: String, val detail: String, val lat: Double, val lon: Double)
+    class Place(val name: String, val detail: String, val lat: Double, val lon: Double, val country: String = "") {
+        /** The country's flag (regional indicator letters), as Glance shows places. */
+        val flag: String get() = if (country.length != 2) "" else country.uppercase().map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
+    }
 
     /** Places named like [query] (Open-Meteo geocoding, up to 10), for the place picker. Network: call off the main thread. */
     fun search(query: String): List<Place> {
@@ -105,16 +108,33 @@ object Weather {
         return List(rs.length()) { i ->
             val r = rs.getJSONObject(i)
             Place(r.getString("name"), listOf(r.optString("admin1"), r.optString("country")).filter { it.isNotBlank() }.joinToString(", "),
-                r.getDouble("latitude"), r.getDouble("longitude"))
+                r.getDouble("latitude"), r.getDouble("longitude"), r.optString("country_code"))
         }
+    }
+
+    /**
+     * The place weather is shown for: (name, "region, country", lat/lon) when one was picked, or ("Your location", null,
+     * the last fix). Null before the phone has had a fix.
+     */
+    fun place(ctx: Context): Triple<String, String?, Pair<Double, Double>>? {
+        val p = Prefs.of(ctx)
+        val picked = p.getString(Prefs.WEATHER_PLACE, null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }
+        val city = Prefs.weatherCity(ctx)
+        if (city.isNotBlank() && picked?.size == 2) return Triple(city, p.getString(Prefs.WEATHER_PLACE + "_detail", null) ?: "", picked[0] to picked[1])
+        val fix = p.getString(LAST_FIX, null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 2 } ?: return null
+        return Triple("Your location", null, fix[0] to fix[1])
     }
 
     /** Uses [p] from now on (null: the phone's location again) and refreshes every weather surface. */
     fun choose(ctx: Context, p: Place?) {
         Prefs.of(ctx).edit().apply {
-            if (p == null) { remove(Prefs.WEATHER_CITY); remove(Prefs.WEATHER_PLACE); remove(Prefs.WEATHER_PLACE + "_name") }
-            else { putString(Prefs.WEATHER_CITY, p.name); putString(Prefs.WEATHER_PLACE, "${p.lat},${p.lon}"); putString(Prefs.WEATHER_PLACE + "_name", p.name) }
+            if (p == null) { remove(Prefs.WEATHER_CITY); remove(Prefs.WEATHER_PLACE); remove(Prefs.WEATHER_PLACE + "_name"); remove(Prefs.WEATHER_PLACE + "_detail") }
+            else {
+                putString(Prefs.WEATHER_CITY, p.name); putString(Prefs.WEATHER_PLACE, "${p.lat},${p.lon}")
+                putString(Prefs.WEATHER_PLACE + "_name", p.name); putString(Prefs.WEATHER_PLACE + "_detail", p.detail)
+            }
         }.commit()
+        ctx.contentResolver.notifyChange(WeatherPlaceProvider.URI, null)
         current = null
         val app = ctx.applicationContext
         BelleWeatherWidget.updateAll(app); BelleWeatherClassicWidget.updateAll(app)

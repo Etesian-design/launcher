@@ -203,9 +203,14 @@ class StandbyDream : DreamService() {
     private var animStart = 0L
 
     /** One icon per notifying app, with its count (the N9's missed calls, messages, email...). */
-    private fun icons() = EventsStore.items.groupBy { it.pkg }.mapNotNull { (_, list) ->
-        list.firstNotNullOfOrNull { it.smallIcon }?.loadDrawable(this)?.mutate()?.let { it to list.size }
-    }.take(6)
+    private fun icons() = icons(this)
 
-    companion object { private const val TAG = "EtesianStandby" }
+    companion object {
+        private const val TAG = "EtesianStandby"
+
+        /** The notification icons with their counts, one per app, as the standby screen and its preview show them. */
+        fun icons(ctx: android.content.Context) = EventsStore.items.groupBy { it.pkg }.mapNotNull { (_, list) ->
+            list.firstNotNullOfOrNull { it.smallIcon }?.loadDrawable(ctx)?.mutate()?.let { it to list.size }
+        }.take(6)
+    }
 }

@@ -82,6 +82,7 @@ class StandbySettingsActivity : Activity() {
     private fun refreshPreview() {
         preview.config = config
         preview.values = StandbyItems.values(this)
+        preview.icons = StandbyDream.icons(this)
         preview.picture = config.pictures.firstOrNull()?.let { StandbyArt.load(this, it) }
     }
 

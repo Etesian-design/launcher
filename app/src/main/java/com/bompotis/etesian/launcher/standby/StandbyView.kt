@@ -84,6 +84,8 @@ class StandbyView(ctx: Context) : View(ctx) {
                     out += RingClockRow(t, values["date_compact"].orEmpty(), 78 * d); ringDate = true
                 }
             }
+            // The N9 (owner's photo 2026-12-04): the notification icons and their counts right under the time.
+            if (c.icons && icons.isNotEmpty()) { out += Gap(8 * d); out += IconsRow(iconsWidth(), 22 * d) }
             out += Gap(if (c.lines.isEmpty()) 6 * d else 30 * d)
         }
         alert?.let { if (c.alerts) { out += AlertRow(150 * d); out += Gap(10 * d) } }
@@ -107,7 +109,8 @@ class StandbyView(ctx: Context) : View(ctx) {
             }
             (text ?: l.empty).takeIf { it.isNotBlank() }?.let { out += TextRow(it, linePaint, lineH) }
         }
-        if (c.icons && icons.isNotEmpty()) { out += Gap(12 * d); out += IconsRow(iconsWidth(), 22 * d) }
+        // With no clock the icons close the block.
+        if (!c.clock && c.icons && icons.isNotEmpty()) { out += Gap(12 * d); out += IconsRow(iconsWidth(), 22 * d) }
         return out
     }
 
@@ -124,6 +127,9 @@ class StandbyView(ctx: Context) : View(ctx) {
             c.drawBitmap(b, 0f, 0f, picPaint); c.restore()
         }
         val rows = rows()
+        // Tests (setprop log.tag.EtesianStandby DEBUG): the block's rows, top to bottom.
+        if (android.util.Log.isLoggable("EtesianStandby", android.util.Log.DEBUG))
+            android.util.Log.d("EtesianStandby", "rows=" + rows.filter { it !is Gap }.joinToString(",") { it.javaClass.simpleName })
         val bw = rows.maxOfOrNull { it.w } ?: return
         val bh = rows.sumOf { it.h.toDouble() }.toFloat()
         val left = (width - bw).coerceAtLeast(0f) * fx

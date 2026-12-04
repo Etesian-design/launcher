@@ -7,7 +7,8 @@ import android.content.Context
 /**
  * Sorts notifications into the N9's Events sections. In the N9 days only messages, mail and
  * calls were notifications; everything else was the feed. Here the user decides, per app or
- * per Android notification channel, with sensible defaults from the category the app sets.
+ * per Android notification channel, with defaults from the category the app sets; notifications with no
+ * category are Notifications unless Settings → Events → Other notifications says Feed.
  */
 object EventsClassifier {
     enum class Section(val key: String, val title: String) {
@@ -34,19 +35,25 @@ object EventsClassifier {
         (p.getString(channelKey(e), null) ?: p.getString(e.pkg, null))?.let { key ->
             Section.entries.firstOrNull { it.key == key }?.let { return it }
         }
-        return defaultSection(e)
+        return defaultSection(e.category, e.importance, EventsOptions.otherToFeed(ctx))
     }
 
-    private fun defaultSection(e: EventItem): Section = when {
-        e.category == Notification.CATEGORY_EVENT || e.category == Notification.CATEGORY_REMINDER -> Section.CALENDAR
-        e.category in setOf(Notification.CATEGORY_MESSAGE, Notification.CATEGORY_EMAIL, Notification.CATEGORY_CALL,
+    /**
+     * The section for a notification no choice covers. Messages, mail and calls are Notifications; low importance is
+     * Low priority; social posts are the Feed. The rest (download complete, app updated, backup done) are
+     * Notifications, or the Feed when [otherToFeed] (the N9's rule, Settings → Events → Other notifications).
+     */
+    fun defaultSection(category: String?, importance: Int, otherToFeed: Boolean): Section = when {
+        category == Notification.CATEGORY_EVENT || category == Notification.CATEGORY_REMINDER -> Section.CALENDAR
+        category in setOf(Notification.CATEGORY_MESSAGE, Notification.CATEGORY_EMAIL, Notification.CATEGORY_CALL,
             Notification.CATEGORY_MISSED_CALL, Notification.CATEGORY_ALARM) -> Section.NOTIFICATIONS
-        e.importance in 1..NotificationManager.IMPORTANCE_LOW -> Section.LOW
-        e.category in setOf(Notification.CATEGORY_PROMO, Notification.CATEGORY_RECOMMENDATION,
+        importance in 1..NotificationManager.IMPORTANCE_LOW -> Section.LOW
+        category in setOf(Notification.CATEGORY_PROMO, Notification.CATEGORY_RECOMMENDATION,
             Notification.CATEGORY_STATUS, Notification.CATEGORY_SYSTEM, Notification.CATEGORY_SERVICE) -> Section.LOW
-        e.category == Notification.CATEGORY_SOCIAL -> Section.FEED
-        e.importance >= NotificationManager.IMPORTANCE_HIGH -> Section.NOTIFICATIONS
-        else -> Section.FEED
+        category == Notification.CATEGORY_SOCIAL -> Section.FEED
+        importance >= NotificationManager.IMPORTANCE_HIGH -> Section.NOTIFICATIONS
+        otherToFeed -> Section.FEED
+        else -> Section.NOTIFICATIONS
     }
 
     /** Files every notification from [e]'s app, or only its channel, under [section]. */

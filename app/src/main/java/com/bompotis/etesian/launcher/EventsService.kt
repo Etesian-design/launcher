@@ -1,6 +1,7 @@
 package com.bompotis.etesian.launcher
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
@@ -43,7 +44,7 @@ class EventItem(
 object EventsStore {
     var items: List<EventItem> = emptyList()
         private set
-    /** Ongoing notifications with progress (Android extras → Live updates in Events). */
+    /** Ongoing notifications: downloads, music, navigation, Android's own notices (Settings → Events → Ongoing). */
     var live: List<EventItem> = emptyList()
         private set
     var service: EventsService? = null
@@ -71,18 +72,13 @@ object EventsStore {
 
     fun update(sbns: Array<StatusBarNotification>?, ranking: NotificationListenerService.RankingMap? = null) {
         val all = sbns.orEmpty()
-        live = all.filter { it.isOngoing && isLive(it) }.mapNotNull { toItem(it, ranking, live = true) }
-            .sortedByDescending { it.time }
-        items = all.filter { !it.isOngoing || (isSystem(it) && !isLive(it)) }.mapNotNull { toItem(it, ranking) }
+        // Every ongoing notification is its own kind (Settings → Events: a section, folded, top or not shown);
+        // the rest are events.
+        live = all.filter { it.isOngoing }.mapNotNull { toItem(it, ranking, live = true) }
+            .filter { it.importance > NotificationManager.IMPORTANCE_MIN }.sortedByDescending { it.time }
+        items = all.filter { !it.isOngoing }.mapNotNull { toItem(it, ranking) }
             .distinctBy { it.key }.sortedByDescending { it.time }
         listeners.toList().forEach { it() }
-    }
-
-    /** An ongoing notification with a progress bar, or one Android promotes as a live update. */
-    private fun isLive(sbn: StatusBarNotification): Boolean {
-        val e = sbn.notification.extras
-        return e.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0 || e.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE) ||
-            (android.os.Build.VERSION.SDK_INT >= 36 && sbn.notification.flags and Notification.FLAG_PROMOTED_ONGOING != 0)
     }
 
     /**

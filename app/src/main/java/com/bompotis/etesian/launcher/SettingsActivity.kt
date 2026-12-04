@@ -874,7 +874,11 @@ class SettingsActivity : AppCompatActivity() {
             val notes = category("Notifications")
             extra(notes, Extras.ACTIONS, "Actions and snooze", "Long-press a notification: Mark as read, Snooze, Dismiss")
             extra(notes, Extras.INLINE_REPLY, "Inline reply", "Reply to a message from Events")
-            extra(notes, Extras.LIVE_UPDATES, "Live updates", "Ongoing progress pinned under Notifications")
+            secureList(notes, EventsOptions.ONGOING, "Ongoing notifications", EventsOptions.ONGOING_NAMES, EventsOptions.ONGOING_VALUES,
+                EventsOptions.ongoing(ctx))
+            secureList(notes, EventsOptions.OTHER, "Other notifications go to", EventsOptions.OTHER_NAMES, EventsOptions.OTHER_VALUES,
+                "notifications")
+            secureList(notes, EventsOptions.FEED_FIRST, "Feed position", EventsOptions.FEED_NAMES, EventsOptions.FEED_VALUES, "0")
             page(notes, "priority", "A person's messages, mail and calls first, grouped under them")
             page(notes, "dismissed", "Keep dismissed notifications as faded rows")
             page(notes, "feeds", "How often feeds update; notifications shown as feeds")

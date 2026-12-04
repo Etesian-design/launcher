@@ -101,6 +101,17 @@ class TestNotifyReceiver : BroadcastReceiver() {
                 Thread { runCatching { Gesture.play(frames, steps, ms, hold) }.onFailure { android.util.Log.w("EtesianTest", "gesture", it) }; pending.finish() }.start()
             }
             "unproject" -> { runCatching { projection?.stop() }; projection = null }
+            // A finished download as Android's download manager posts it: default importance, no category, not
+            // ongoing, auto-cancel (Events used to file these under the Feed, below every RSS post).
+            "done" -> {
+                nm.createNotificationChannel(NotificationChannel(CHANNEL_DEFAULT, "Etesian tests (default)", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    setSound(null, null); enableVibration(false)
+                })
+                nm.notify(ID_DONE, Notification.Builder(ctx, CHANNEL_DEFAULT)
+                    .setSmallIcon(R.drawable.ic_set_events)
+                    .setContentTitle(intent.getStringExtra("title") ?: "report.pdf").setContentText("Download complete.")
+                    .setAutoCancel(true).setOnlyAlertOnce(true).setContentIntent(open).build())
+            }
             "progress" -> nm.notify(ID_PROGRESS, Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_set_events)
                 .setContentTitle("Downloading map")
@@ -137,7 +148,7 @@ class TestNotifyReceiver : BroadcastReceiver() {
                 .setContentTitle("Sender $i").setContentText("Test mail number $i").setSubText("test@example.org")
                 .setWhen(System.currentTimeMillis() - i * 60_000L).setShowWhen(true)
                 .setContentIntent(open).setCategory(Notification.CATEGORY_EMAIL).setSilent(true).build())
-            "cancel" -> { for (i in 1..30) nm.cancel(ID_MAIL + i); nm.cancel(ID_MESSAGE); nm.cancel(ID_PROGRESS); for (i in 1..20) nm.cancel(ID_STACK + i); for (i in 0..9) nm.cancel(ID_PERSON + i) }
+            "cancel" -> { for (i in 1..30) nm.cancel(ID_MAIL + i); nm.cancel(ID_MESSAGE); nm.cancel(ID_PROGRESS); nm.cancel(ID_DONE); for (i in 1..20) nm.cancel(ID_STACK + i); for (i in 0..9) nm.cancel(ID_PERSON + i) }
         }
     }
 
@@ -146,6 +157,8 @@ class TestNotifyReceiver : BroadcastReceiver() {
         const val KEY_REPLY = "reply"
         const val ID_MESSAGE = 7101
         const val ID_PROGRESS = 7102
+        const val ID_DONE = 7103
+        const val CHANNEL_DEFAULT = "etesian_tests_default"
         const val ID_STACK = 7200
         const val ID_PERSON = 7300
         const val ID_MAIL = 7400

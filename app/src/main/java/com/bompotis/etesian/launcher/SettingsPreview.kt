@@ -256,7 +256,7 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
         if (on(Extras.ACTIONS)) {
             text(c, "Long-press: Mark as read · Snooze · Dismiss", x0 + 48 * d, y + 9 * d, 9f, 0xFF8C8C8C.toInt()); y += 14 * d
         }
-        if (on(Extras.LIVE_UPDATES)) {
+        if (EventsOptions.ongoing(context) != EventsOptions.ONGOING_OFF) {
             y = card(c, y, 0xFF2A86D8.toInt(), "Downloading map", "62%")
             bar(c, x0 + 48 * d, y - 4 * d, w - 64 * d, 3 * d, 0xFF262626.toInt(), 1.5f)
             bar(c, x0 + 48 * d, y - 4 * d, (w - 64 * d) * .62f, 3 * d, N9.ACCENT, 1.5f)

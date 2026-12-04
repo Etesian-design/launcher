@@ -42,6 +42,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
     /** Apps (per section) whose grouped notifications are expanded. */
     private val expanded = mutableSetOf<String>()
     private var lowOpen = false
+    private var ongoingOpen = false
     /** Long-press: swipe any entry away; tap the date or weather to finish. */
     private var dismissMode = false
     // Declared before the adapter, which reads them while being created.
@@ -105,7 +106,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         ghostObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) = refresh()
         }.also { o ->
-            listOf(Extras.key(Extras.GHOST_ROWS), Ghosts.KEY_SIZE, Ghosts.KEY_ROWS, Ghosts.KEY_KEEP, Extras.key(Extras.TODAY), Today.KEY_ITEMS).forEach {
+            listOf(Extras.key(Extras.GHOST_ROWS), Ghosts.KEY_SIZE, Ghosts.KEY_ROWS, Ghosts.KEY_KEEP, Extras.key(Extras.TODAY), Today.KEY_ITEMS, *EventsOptions.KEYS.toTypedArray()).forEach {
                 context.contentResolver.registerContentObserver(Settings.Secure.getUriFor(it), false, o)
             }
         }
@@ -296,6 +297,9 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         class PriorityGroup(val person: Priority.Person, val items: List<EventItem>) : Row()
         class TodayHeader : Row()
         class TodayRow(val item: Today.Item) : Row()
+        class OngoingHeader : Row()
+        class OngoingRow(val item: EventItem) : Row()
+        class OngoingToggle(val count: Int, val open: Boolean) : Row()
         class Ghosts(val ghosts: List<com.bompotis.etesian.launcher.Ghosts.Ghost>) : Row()
     }
 
@@ -317,6 +321,9 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             is Row.TodayHeader -> "today"
             is Row.PriorityGroup -> "p:" + row.person.id
             is Row.TodayRow -> "t:" + row.item.text
+            is Row.OngoingHeader -> "ongoing"
+            is Row.OngoingRow -> "o:" + row.item.key
+            is Row.OngoingToggle -> "ongoing-toggle"
         }
         while (!seen.add(k)) k += "+"
         return ids.getOrPut(k) { ids.size.toLong() + 1 }
@@ -358,26 +365,45 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             val taken = priority.flatMap { it.items }.toSet()
             notifications = notifications.filter { it !in taken }
         }
-        // Android extras → Live updates: ongoing progress pinned first under Notifications.
-        val live = if (Extras.on(context, Extras.LIVE_UPDATES)) EventsStore.live else emptyList()
-        // As on the N9, no notifications means no Notifications section at all (no header, no message).
-        if (notifications.isNotEmpty() || live.isNotEmpty() || priority.isNotEmpty()) {
-            out += Row.Section(EventsClassifier.Section.NOTIFICATIONS, notifications.size + priority.sumOf { it.items.size })
-            live.forEach { out += Row.Event(it, live = true) }
-            out += priority
-            if (notifications.isNotEmpty()) layout(EventsClassifier.Section.NOTIFICATIONS, notifications, out)
+        // Ongoing notifications (Settings → Events → Ongoing): their own one-line section here, folded at the end of
+        // Notifications, full rows first under Notifications, or not shown.
+        val ongoingMode = EventsOptions.ongoing(context)
+        val ongoing = if (ongoingMode == EventsOptions.ONGOING_OFF) emptyList() else EventsStore.live
+        if (ongoingMode == EventsOptions.ONGOING_SECTION && ongoing.isNotEmpty()) {
+            out += Row.OngoingHeader(); ongoing.forEach { out += Row.OngoingRow(it) }
         }
-        // Android extras → Keep dismissed notifications: faded rows at the end of Notifications (alone,
-        // with no header above, when there are no current ones).
-        if (Ghosts.on(context)) Ghosts.list(context).takeIf { it.isNotEmpty() }?.let { out += Row.Ghosts(it) }
+        val pinned = if (ongoingMode == EventsOptions.ONGOING_TOP) ongoing else emptyList()
+        fun notificationsSection() {
+            // As on the N9, no notifications means no Notifications section at all (no header, no message).
+            if (notifications.isNotEmpty() || pinned.isNotEmpty() || priority.isNotEmpty()) {
+                out += Row.Section(EventsClassifier.Section.NOTIFICATIONS, notifications.size + priority.sumOf { it.items.size })
+                pinned.forEach { out += Row.Event(it, live = true) }
+                out += priority
+                if (notifications.isNotEmpty()) layout(EventsClassifier.Section.NOTIFICATIONS, notifications, out)
+            }
+            if (ongoingMode == EventsOptions.ONGOING_FOLDED && ongoing.isNotEmpty()) {
+                out += Row.OngoingToggle(ongoing.size, ongoingOpen)
+                if (ongoingOpen) ongoing.forEach { out += Row.OngoingRow(it) }
+            }
+            // Android extras → Keep dismissed notifications: faded rows at the end of Notifications (alone,
+            // with no header above, when there are no current ones).
+            if (Ghosts.on(context)) Ghosts.list(context).takeIf { it.isNotEmpty() }?.let { out += Row.Ghosts(it) }
+        }
+        fun feedSection() {
+            // Feed: the user's RSS feeds alongside apps filed under Feed.
+            // Nothing to read means no Feed section at all, as with Notifications (2026-11-22, user).
+            val feedRows = if (Feeds.feeds(context).isEmpty()) emptyList()
+                else Feeds.forEvents(Feeds.items(context), Feeds.hiddenInEvents(context)).filter { it.id !in swipedFeeds }.take(FEED_ROWS).map { Row.FeedEntry(it) }
+            section(EventsClassifier.Section.FEED, feedRows)
+        }
+        // Settings → Events → Feed: below Notifications (default) or above them.
+        val feedFirst = EventsOptions.feedFirst(context)
+        if (feedFirst) feedSection()
+        notificationsSection()
         // Today's upcoming events already list today's agenda: no second Calendar section then.
         val agendaRows = if (Today.on(context) && "upcoming" in Today.shown(context)) emptyList() else agenda.map { Row.AgendaRow(it) }
         section(EventsClassifier.Section.CALENDAR, agendaRows)
-        // Feed: the user's RSS feeds alongside apps filed under Feed.
-        // Nothing to read means no Feed section at all, as with Notifications (2026-11-22, user).
-        val feedRows = if (Feeds.feeds(context).isEmpty()) emptyList()
-            else Feeds.forEvents(Feeds.items(context), Feeds.hiddenInEvents(context)).filter { it.id !in swipedFeeds }.take(FEED_ROWS).map { Row.FeedEntry(it) }
-        section(EventsClassifier.Section.FEED, feedRows)
+        if (!feedFirst) feedSection()
         val low = bySection[EventsClassifier.Section.LOW].orEmpty()
         if (low.isNotEmpty()) {
             out += Row.LowToggle(low.size, lowOpen)
@@ -435,6 +461,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             Row.Top -> 0; Row.Permission -> 1; is Row.Message -> 2; is Row.Event -> 3; is Row.Group -> 4
             is Row.Section -> 5; is Row.Card -> 6; is Row.Stack -> 7; is Row.AgendaRow -> 8; is Row.LowToggle -> 9
             Row.DismissHint -> 10; is Row.FeedEntry -> 11; is Row.Ghosts -> 12; is Row.TodayHeader -> 13; is Row.TodayRow -> 14; is Row.PriorityGroup -> 15
+            is Row.OngoingHeader -> 16; is Row.OngoingRow -> 17; is Row.OngoingToggle -> 18
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -460,6 +487,9 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
                 13 -> SectionRow(ctx).apply { bindToday() }
                 14 -> TodayView(ctx)
                 15 -> PriorityView(ctx)
+                16 -> SectionRow(ctx).apply { bindOngoing() }
+                17 -> OngoingView(ctx)
+                18 -> LowRow(ctx)
                 10 -> TextView(ctx).apply {
                     text = "Swipe entries away to dismiss them \u00b7 tap one for more \u00b7 tap the date to finish"
                     setTextColor(N9.TEXT); textSize = 14f; typeface = N9.FONT
@@ -494,6 +524,9 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
                 is Row.TodayHeader -> (h.itemView as SectionRow).bindToday()
                 is Row.TodayRow -> (h.itemView as TodayView).bind(row.item)
                 is Row.PriorityGroup -> (h.itemView as PriorityView).bind(row)
+                is Row.OngoingHeader -> (h.itemView as SectionRow).bindOngoing()
+                is Row.OngoingRow -> (h.itemView as OngoingView).bind(row.item)
+                is Row.OngoingToggle -> (h.itemView as LowRow).bind(row)
                 else -> Unit
             }
         }
@@ -591,6 +624,10 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         /** The Today header: title and rule only. */
         fun bindToday() {
             title.text = "Today"; clear.visibility = GONE; refreshButton.visibility = GONE
+        }
+
+        fun bindOngoing() {
+            title.text = "Ongoing"; clear.visibility = GONE; refreshButton.visibility = GONE
         }
 
         fun bind(r: Row.Section) {
@@ -923,7 +960,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         }
     }
 
-    /** "Low priority (12)"; tap to show or hide them. */
+    /** "Low priority (12)" or "Ongoing (2)"; tap to show or hide them. */
     private inner class LowRow(ctx: Context) : LinearLayout(ctx) {
         private val label = TextView(ctx).apply { setTextColor(N9.TEXT_SECONDARY); textSize = 15f; typeface = N9.FONT_BOLD }
         private val state = TextView(ctx).apply { setTextColor(N9.TEXT_SECONDARY); textSize = 14f; typeface = N9.FONT }
@@ -935,11 +972,20 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             addView(View(ctx).apply { setBackgroundColor(N9.DIVIDER) },
                 LayoutParams(0, dp(1f), 1f).apply { marginStart = dp(12f); marginEnd = dp(12f) })
             addView(state)
-            setOnClickListener { lowOpen = !lowOpen; refresh() }
+            setOnClickListener { if (ongoingRow) ongoingOpen = !ongoingOpen else lowOpen = !lowOpen; refresh() }
         }
+        private var ongoingRow = false
 
         fun bind(r: Row.LowToggle) {
+            ongoingRow = false
             label.text = "${EventsClassifier.Section.LOW.title} (${r.count})"
+            state.text = if (r.open) "Hide" else "Show"
+        }
+
+        /** Settings → Events → Ongoing: Folded. */
+        fun bind(r: Row.OngoingToggle) {
+            ongoingRow = true
+            label.text = "Ongoing (${r.count})"
             state.text = if (r.open) "Hide" else "Show"
         }
     }
@@ -1138,6 +1184,47 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         }
         fun bind(t: Today.Item) {
             item = t; tile.set(t.color, t.glyph); text.text = t.text; contentDescription = t.text
+        }
+    }
+
+    /**
+     * An ongoing notification on one line, like Today's items: the app's icon, title and text,
+     * and a thin progress line under them when it has progress. Tap: open it.
+     */
+    private inner class OngoingView(ctx: Context) : LinearLayout(ctx) {
+        private val icon = ImageView(ctx)
+        private val text = TextView(ctx).apply {
+            setTextColor(N9.TEXT); textSize = 15f; typeface = N9.FONT_LIGHT
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+        }
+        private val bar = android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+            progressTintList = android.content.res.ColorStateList.valueOf(N9.ACCENT)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(N9.DIVIDER)
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(N9.ACCENT)
+            visibility = GONE; contentDescription = "Live update progress"
+        }
+        private var item: EventItem? = null
+        init {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(30f)
+            setPadding(dp(16f), dp(2f), dp(16f), dp(2f))
+            addView(icon, LayoutParams(dp(22f), dp(22f)).apply { marginEnd = dp(10f) })
+            addView(LinearLayout(ctx).apply {
+                orientation = VERTICAL
+                addView(text)
+                addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, dp(3f)).apply { topMargin = dp(2f) })
+            }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            setOnClickListener { item?.let { EventsStore.open(context, it) } }
+        }
+        fun bind(e: EventItem) {
+            item = e
+            icon.setImageBitmap(iconFor(e))
+            val line = listOf(e.title, e.text).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+            text.text = line; contentDescription = "Ongoing: $line"
+            val has = e.progressMax > 0 || e.indeterminate
+            bar.visibility = if (has) VISIBLE else GONE
+            bar.isIndeterminate = e.indeterminate
+            if (e.progressMax > 0) { bar.max = e.progressMax; bar.progress = e.progress }
         }
     }
 

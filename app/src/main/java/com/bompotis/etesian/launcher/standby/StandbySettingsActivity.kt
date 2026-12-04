@@ -162,6 +162,8 @@ class StandbySettingsActivity : Activity() {
         header("Messages and missed calls")
         content.addView(toggle("Show them big", config.alerts,
             "A new text message or missed call, in dots, with rings pulsing out for a few seconds") { change(config.copy(alerts = it)) })
+        if (config.alerts) content.addView(toggle("Remind every minute", config.alertRemind,
+            "While some are unread, the rings pulse for two seconds") { change(config.copy(alertRemind = it)) })
         if (config.alerts) content.addView(row("Also count as messages", config.alertApps.joinToString { appName(it) }.ifEmpty { "Only text messages" }) { null }.apply {
             contentDescription = "Also count as messages"
             setOnClickListener {

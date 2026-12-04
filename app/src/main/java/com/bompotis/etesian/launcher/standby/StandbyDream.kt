@@ -155,7 +155,7 @@ class StandbyDream : DreamService() {
         if (pic != shownPicture) { shownPicture = pic; view.picture = pic?.let { StandbyArt.load(this, it) } }
         // the picture drifts up to 16 dp each minute, so no dot stays lit on the same pixels
         if (move) view.pictureShift = (Random.nextFloat() * 32 - 16) to (Random.nextFloat() * 32 - 16)
-        if (c.alerts) alerts(animate = true) else view.alert = null
+        if (c.alerts) alerts(animate = true, minute = true) else view.alert = null
         val due = dataAt == 0L || (c.refresh > 0 && now - dataAt >= c.refresh * 60_000L - 5_000)
         if (due) { data = StandbyItems.values(this, now); dataAt = now; view.icons = icons() }
         view.values = data + StandbyItems.clock(this, now)
@@ -169,8 +169,9 @@ class StandbyDream : DreamService() {
     /**
      * New messages and missed calls (by the notifications' category, or the default SMS and phone apps): the newest
      * kind as a big glyph with its count. A new one plays the rings' animation for six seconds, awake; then they rest.
+     * On the [minute], while any are unread, a two-second pulse reminds, as Symbian's dotted icons did (owner 2026-12-04).
      */
-    private fun alerts(animate: Boolean) {
+    private fun alerts(animate: Boolean, minute: Boolean = false) {
         val sms = runCatching { android.provider.Telephony.Sms.getDefaultSmsPackage(this) }.getOrNull()
         val dialer = runCatching { getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage }.getOrNull()
         val also = StandbyConfig.load(this).alertApps
@@ -187,13 +188,17 @@ class StandbyDream : DreamService() {
         val n = hits.count { it.first == newest }
         val grew = alertCount in 0 until count
         alertCount = count
-        if (!(animate && grew && StandbyConfig.load(this).alerts)) { if (view.alert?.third == null) view.alert = Triple(newest, n, null); return }
+        val cfg = StandbyConfig.load(this)
+        val remind = minute && !grew && animate && cfg.alerts && cfg.alertRemind && System.currentTimeMillis() - animStart > 6_000
+        if (!(animate && (grew || remind) && cfg.alerts)) { if (view.alert?.third == null) view.alert = Triple(newest, n, null); return }
+        val length = if (grew) 6_000L else 2_000L
+        android.util.Log.i(TAG, "alert pulse ${length}ms")
         animStart = System.currentTimeMillis()
-        wake.acquire(7_000)
+        wake.acquire(length + 1_000)
         val frame = object : Runnable {
             override fun run() {
                 val t = System.currentTimeMillis() - animStart
-                if (t > 6_000 || !dozing) { view.alert = Triple(newest, n, null); if (wake.isHeld) wake.release(); return }
+                if (t > length || !dozing) { view.alert = Triple(newest, n, null); if (wake.isHeld) wake.release(); return }
                 view.alert = Triple(newest, n, (t % 1500) / 1500f)
                 main.postDelayed(this, 50)
             }

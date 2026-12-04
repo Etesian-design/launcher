@@ -33,6 +33,8 @@ data class StandbyConfig(
     val nightOff: Boolean = false,
     /** New messages and missed calls as a big dotted glyph with rings pulsing out (Symbian's Sleeping Screen). */
     val alerts: Boolean = true,
+    /** Symbian's reminder: while some are unread, the rings pulse for a moment every minute. */
+    val alertRemind: Boolean = true,
     /** Other apps whose notifications count as messages (besides the default SMS app). */
     val alertApps: List<String> = emptyList(),
     /** Pictures behind the clock (files made by [StandbyArt]), one each minute. */
@@ -67,7 +69,7 @@ data class StandbyConfig(
         .put("color", color).put("size", size).put("align", align.name)
         .put("clock", clock).put("battery", battery).put("icons", icons).put("refresh", refresh).put("liveIcons", liveIcons)
         .put("clockStyle", clockStyle.name).put("night", night).put("nightFrom", nightFrom).put("nightTo", nightTo)
-        .put("nightOff", nightOff).put("alerts", alerts).put("alertApps", JSONArray(alertApps)).put("pictures", JSONArray(pictures))
+        .put("nightOff", nightOff).put("alerts", alerts).put("alertRemind", alertRemind).put("alertApps", JSONArray(alertApps)).put("pictures", JSONArray(pictures))
         .put("pictureDots", pictureDots).put("spacing", spacing)
         .put("lines", JSONArray(lines.map { l ->
             JSONObject().put("empty", l.empty).put("parts", JSONArray(l.parts.map { p ->
@@ -110,7 +112,7 @@ data class StandbyConfig(
                     clockStyle = runCatching { ClockStyle.valueOf(o.optString("clockStyle")) }.getOrDefault(ClockStyle.N9),
                     night = o.optBoolean("night", false),
                     nightFrom = o.optInt("nightFrom", 23 * 60).coerceIn(0, 1439), nightTo = o.optInt("nightTo", 7 * 60).coerceIn(0, 1439),
-                    nightOff = o.optBoolean("nightOff", false), alerts = o.optBoolean("alerts", true),
+                    nightOff = o.optBoolean("nightOff", false), alerts = o.optBoolean("alerts", true), alertRemind = o.optBoolean("alertRemind", true),
                     alertApps = o.optJSONArray("alertApps")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
                     pictures = o.optJSONArray("pictures")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
                     pictureDots = o.optInt("pictureDots", 0).coerceIn(0, 2), spacing = o.optInt("spacing", 150).coerceIn(100, 250),

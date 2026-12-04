@@ -161,7 +161,17 @@ object StandbyItems {
             BatteryManager.BATTERY_STATUS_DISCHARGING, BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "On battery"
             else -> ""
         }
-        v["charging"] = if (i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0) "1" else ""
+        val plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        v["charging"] = if (plugged) "1" else ""
+        v[MARK] = batteryMark(plugged, i.getIntExtra(BatteryManager.EXTRA_STATUS, -1), pct)
+    }
+
+    /** The mark inside the standby battery glyph: "plug" while charging, "tick" once full on a charger, "" on battery. */
+    const val MARK = "battery_mark"
+    fun batteryMark(plugged: Boolean, status: Int, pct: Int): String = when {
+        !plugged -> ""
+        status == BatteryManager.BATTERY_STATUS_FULL || pct >= 100 -> "tick"
+        else -> "plug"
     }
 
     /**

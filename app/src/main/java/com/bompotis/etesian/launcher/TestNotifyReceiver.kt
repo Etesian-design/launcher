@@ -48,6 +48,7 @@ class TestNotifyReceiver : BroadcastReceiver() {
                     android.util.Log.i("EtesianStandbyTest",
                         "line $i=${com.bompotis.etesian.launcher.standby.StandbyItems.text(l, v) ?: l.empty}")
                 }
+                android.util.Log.i("EtesianStandbyTest", "mark=${v[com.bompotis.etesian.launcher.standby.StandbyItems.MARK].orEmpty()}")
                 android.util.Log.i("EtesianStandbyTest", "done")
             }
             "message" -> {

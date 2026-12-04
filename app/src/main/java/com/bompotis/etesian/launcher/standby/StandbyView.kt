@@ -175,6 +175,7 @@ class StandbyView(ctx: Context) : View(ctx) {
         }
     }
 
+    private val cut = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK }
     private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; color = android.graphics.Color.BLACK
         strokeCap = Paint.Cap.BUTT; strokeJoin = Paint.Join.MITER
@@ -182,8 +183,8 @@ class StandbyView(ctx: Context) : View(ctx) {
 
     /**
      * The N9's battery glyph, measured from the user's N9 (n9-ref/billboard/user-standby.png) in units of a 22nd of its
-     * height: a 33 x 22 body with a 3-unit outline, a 1-unit gap, the fill inside, and a 3 x 7 nub. On a charger the
-     * tick (2.2 units thick) is cut out of the fill in black.
+     * height: a 33 x 22 body with a 3-unit outline, a 1-unit gap, the fill inside, and a 3 x 7 nub. Charging, a plug is
+     * cut out of the fill; full on a charger, the tick (2.2 units thick) is, both in black.
      */
     private fun drawBattery(c: Canvas, x: Float, y: Float, w: Float, h: Float) {
         val u = h / 22f
@@ -201,11 +202,27 @@ class StandbyView(ctx: Context) : View(ctx) {
         if (pct == null) return
         val inner = RectF(hole.left + u, hole.top + u, hole.right - u, hole.bottom - u)
         c.drawRect(inner.left, inner.top, inner.left + inner.width() * pct.coerceIn(0, 100) / 100f, inner.bottom, fill)
-        if (values["charging"] == "1") {
-            tick.strokeWidth = 2.2f * u
-            c.drawPath(android.graphics.Path().apply {
-                moveTo(x + 10 * u, y + 10.5f * u); lineTo(x + 14 * u, y + 14 * u); lineTo(x + 21 * u, y + 7 * u)
-            }, tick)
+        when (values[StandbyItems.MARK]) {
+            // Full on a charger: the tick cut into the fill.
+            "tick" -> {
+                tick.strokeWidth = 2.2f * u
+                c.drawPath(android.graphics.Path().apply {
+                    moveTo(x + 10 * u, y + 10.5f * u); lineTo(x + 14 * u, y + 14 * u); lineTo(x + 21 * u, y + 7 * u)
+                }, tick)
+            }
+            // Charging (the N9, owner's photo 2026-12-04): a plug pointing at the nub, black where it crosses the fill and
+            // in the glyph's colour over the empty part, so it shows at any level.
+            "plug" -> {
+                val plug = android.graphics.Path().apply {
+                    addRect(x + 6 * u, y + 10.2f * u, x + 12 * u, y + 11.8f * u, android.graphics.Path.Direction.CW)          // cord
+                    addRoundRect(RectF(x + 11 * u, y + 7 * u, x + 19 * u, y + 15 * u), 2 * u, 2 * u, android.graphics.Path.Direction.CW) // head
+                    addRect(x + 19 * u, y + 8.4f * u, x + 24 * u, y + 9.9f * u, android.graphics.Path.Direction.CW)        // prongs
+                    addRect(x + 19 * u, y + 12.1f * u, x + 24 * u, y + 13.6f * u, android.graphics.Path.Direction.CW)
+                }
+                val split = inner.left + inner.width() * pct.coerceIn(0, 100) / 100f
+                c.save(); c.clipRect(inner.left, inner.top, split, inner.bottom); c.drawPath(plug, cut); c.restore()
+                c.save(); c.clipRect(split, inner.top, inner.right, inner.bottom); c.drawPath(plug, fill); c.restore()
+            }
         }
     }
 }

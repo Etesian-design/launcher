@@ -97,11 +97,25 @@ class StandbySettingsActivity : Activity() {
         })
         refreshPreview()
 
+        header("Clock")
+        content.addView(toggle("Clock", config.clock) { change(config.copy(clock = it)) })
+        if (config.clock) content.addView(N9.segmented(this, StandbyConfig.ClockStyle.entries.map { it.label }, config.clockStyle.ordinal) {
+            change(config.copy(clockStyle = StandbyConfig.ClockStyle.entries[it]))
+        }.apply {
+            contentDescription = "Clock style"
+            for (k in 0 until childCount) getChildAt(k).contentDescription = "Clock ${(getChildAt(k) as TextView).text}"
+        }, LinearLayout.LayoutParams(-1, dp(32f)).apply { topMargin = dp(4f); bottomMargin = dp(8f) })
+        content.addView(toggle("Battery above the clock", config.battery) { change(config.copy(battery = it)) })
+        content.addView(toggle("Notification icons", config.icons, "Each app's icon and count, under the time") { change(config.copy(icons = it)) })
+        if (config.icons) content.addView(toggle("New notifications at once", config.liveIcons,
+            "Otherwise they appear at the next update") { change(config.copy(liveIcons = it)) })
+
         header("Lines")
         if (config.lines.isEmpty()) content.addView(note("None: the N9's own, the date under the clock; + adds a line"))
         config.lines.forEachIndexed { i, l -> content.addView(lineRow(i, l)) }
 
         header("Appearance")
+        content.addView(row("Colour", null) { null })
         content.addView(LinearLayout(this).apply {
             setPadding(0, dp(8f), 0, dp(8f))
             StandbyConfig.COLOURS.forEach { col ->
@@ -137,24 +151,17 @@ class StandbySettingsActivity : Activity() {
                 override fun onStopTrackingTouch(b: SeekBar) { build() }
             })
         })
+        content.addView(row("Alignment", null) { null })
         // Alignment: the design system's segmented control (2026-11-23, user: the plain row of boxes matched nothing).
         content.addView(N9.segmented(this, StandbyConfig.Align.entries.map { a -> a.name.lowercase().replaceFirstChar { it.uppercase() } },
             config.align.ordinal) { change(config.copy(align = StandbyConfig.Align.entries[it])) }.apply {
             contentDescription = "Alignment"
             for (k in 0 until childCount) getChildAt(k).contentDescription = "Align ${(getChildAt(k) as TextView).text}"
-        }, LinearLayout.LayoutParams(-1, dp(32f)).apply { topMargin = dp(12f); bottomMargin = dp(8f) })
-        content.addView(toggle("Clock", config.clock) { change(config.copy(clock = it)) })
-        if (config.clock) content.addView(N9.segmented(this, StandbyConfig.ClockStyle.entries.map { it.label }, config.clockStyle.ordinal) {
-            change(config.copy(clockStyle = StandbyConfig.ClockStyle.entries[it]))
-        }.apply {
-            contentDescription = "Clock style"
-            for (k in 0 until childCount) getChildAt(k).contentDescription = "Clock ${(getChildAt(k) as TextView).text}"
         }, LinearLayout.LayoutParams(-1, dp(32f)).apply { topMargin = dp(4f); bottomMargin = dp(8f) })
-        content.addView(toggle("Battery above the clock", config.battery) { change(config.copy(battery = it)) })
-        content.addView(toggle("Notification icons", config.icons) { change(config.copy(icons = it)) })
 
-        content.addView(toggle("Messages and missed calls", config.alerts) { change(config.copy(alerts = it)) })
-        content.addView(note("A new text message or missed call shows big, in dots, with rings pulsing out for a few seconds"))
+        header("Messages and missed calls")
+        content.addView(toggle("Show them big", config.alerts,
+            "A new text message or missed call, in dots, with rings pulsing out for a few seconds") { change(config.copy(alerts = it)) })
         if (config.alerts) content.addView(row("Also count as messages", config.alertApps.joinToString { appName(it) }.ifEmpty { "Only text messages" }) { null }.apply {
             contentDescription = "Also count as messages"
             setOnClickListener {
@@ -214,7 +221,7 @@ class StandbySettingsActivity : Activity() {
 
         // Battery (2026-11-23): the clock turns every minute; everything else waits for the user's interval, so the
         // device sleeps in between.
-        header("Battery")
+        header("Updates")
         content.addView(row("Update the other items", refreshLabel(config.refresh)) { null }.apply {
             contentDescription = "Update the other items"
             setOnClickListener {
@@ -223,7 +230,6 @@ class StandbySettingsActivity : Activity() {
             }
         })
         content.addView(note("The clock changes every minute; everything else (weather, battery, songs, network…) keeps its last value until then"))
-        if (config.icons) content.addView(toggle("New notifications at once", config.liveIcons) { change(config.copy(liveIcons = it)) })
     }
 
     private fun appName(pkg: String) = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
@@ -342,7 +348,7 @@ class StandbySettingsActivity : Activity() {
         end()?.let { addView(it) }
     }
 
-    private fun toggle(title: String, on: Boolean, set: (Boolean) -> Unit) = row(title, null) {
+    private fun toggle(title: String, on: Boolean, summary: String? = null, set: (Boolean) -> Unit) = row(title, summary) {
         Switch(this).apply { isChecked = on; contentDescription = title; setOnCheckedChangeListener { _, v -> set(v) } }
     }
 

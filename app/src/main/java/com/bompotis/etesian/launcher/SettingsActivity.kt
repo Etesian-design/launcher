@@ -52,7 +52,7 @@ class SettingsActivity : AppCompatActivity() {
             Section("emergency", "Emergency information", "Medical details for first responders", R.drawable.ic_set_emergency),
             Section("sharing", "Sharing", "Share sheet, sharing a network", R.drawable.ic_set_share),
             Section("toolbar", "Toolbar", "The N9 toolbar under every app", R.drawable.ic_set_toolbar),
-            Section("system", "System", "Permissions, default home app", R.drawable.ic_set_system),
+            Section("system", "System", "Ad blocking, firewall, permissions", R.drawable.ic_set_system),
             // Sub pages of a page: not listed on the main page.
             Section("priority", "Priority people", "", 0, main = false),
             Section("dismissed", "Dismissed notifications", "", 0, main = false),
@@ -1119,6 +1119,10 @@ class SettingsActivity : AppCompatActivity() {
             extra(nets, Extras.WIFI_QR, "Share network", "On the main settings page: a QR code and the password of your Wi-Fi")
 
             val system = category("System")
+            // Etesian Shield (ROM only): ad and tracker blocking in the phone's DNS, off until turned on.
+            Intent("com.bompotis.etesian.shield.SETTINGS").setPackage("com.bompotis.etesian.shield").takeIf {
+                ctx.packageManager.resolveActivity(it, 0) != null
+            }?.let { link(system, "Ad blocking and firewall", "Blocks ads and trackers; which apps may use the internet", it) }
             if (!SystemTasks.available(ctx)) {
                 link(system, "Swipe gestures and live previews", "Turn on “Etesian swipe gestures” in Accessibility",
                     Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))

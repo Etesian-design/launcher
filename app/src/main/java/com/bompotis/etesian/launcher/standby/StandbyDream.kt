@@ -33,11 +33,12 @@ class StandbyDream : DreamService() {
         getSystemService(android.os.PowerManager::class.java)
             .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "etesian:standby")
     }
-    // Rescheduled first, so a failing update can never end the minute updates (2026-11-22: the clock stuck).
+    // Always rescheduled, even when the update fails, so it can never end the minute updates (2026-11-22: the clock
+    // stuck); after the update, which decides whether a night with the screen off has begun or ended.
     private val tick = AlarmManager.OnAlarmListener {
         wake.acquire(3_000)
-        schedule()
         if (!covered) runCatching { update(move = true) }.onFailure { Log.w(TAG, "update failed", it) }
+        schedule()
         main.postDelayed({ if (wake.isHeld) wake.release() }, 500)
     }
     // New notifications' icons as they come, unless the user keeps them for the slower updates.
@@ -48,13 +49,15 @@ class StandbyDream : DreamService() {
     private val prox by lazy { sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY, true) ?: sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY) }
     private val light by lazy { sensors?.getDefaultSensor(Sensor.TYPE_LIGHT) }
     private var covered = false
+    private var running = false   // between onDreamingStarted and onDreamingStopped
     private var dozing = false
     private val proxListener = object : SensorEventListener {
         override fun onSensorChanged(e: SensorEvent) {
             val near = e.values[0] < (e.sensor.maximumRange.coerceAtMost(5f))
             if (near == covered) return
             covered = near
-            main.post { screen() }
+            // covered (a pocket, face down): no minute wake-ups until it's uncovered (2026-12-08: battery)
+            main.post { screen(); schedule() }
         }
         override fun onAccuracyChanged(s: Sensor?, a: Int) {}
     }
@@ -71,6 +74,7 @@ class StandbyDream : DreamService() {
     /** Covered, or a night with the screen off: the screen off; otherwise the low-power doze screen with the last frame. */
     private fun screen() {
         if (!dozing) return
+        lightSensor(!covered && !nightOff)
         runCatching { setDozeScreenState(if (covered || nightOff) Display.STATE_OFF else Display.STATE_DOZE) }
             .onFailure { Log.w(TAG, "doze state", it) }
         if (!covered) runCatching { update(move = false) }
@@ -108,7 +112,7 @@ class StandbyDream : DreamService() {
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
-        schedule()
+        running = true
         dataAt = 0L; alertCount = -1; nightOff = false; shownPicture = null
         runCatching { update(move = true) }.onFailure { Log.w(TAG, "update failed", it) }
         covered = false; lux = -1f
@@ -119,24 +123,54 @@ class StandbyDream : DreamService() {
             screen()     // night hours with the screen off were decided before dozing began
         }.onFailure { Log.w(TAG, "could not doze", it) }
         prox?.let { sensors?.registerListener(proxListener, it, SensorManager.SENSOR_DELAY_NORMAL) }
-        light?.let { sensors?.registerListener(lightListener, it, SensorManager.SENSOR_DELAY_NORMAL) }
+        schedule()
+        lightSensor(!covered && !nightOff)
         if (StandbyConfig.load(this).liveIcons) EventsStore.addListener(events)
         Log.i(TAG, "standby on")
     }
 
     override fun onDreamingStopped() {
         dozing = false
-        sensors?.unregisterListener(proxListener); sensors?.unregisterListener(lightListener)
+        running = false
+        sensors?.unregisterListener(proxListener); lightSensor(false)
         alarms?.cancel(tick)
         if (wake.isHeld) wake.release()
         EventsStore.removeListener(events)
         super.onDreamingStopped()
     }
 
-    /** The next whole minute. */
+    /**
+     * The next wake-up: the next whole minute; none while covered (the wake-up proximity sensor brings it back); the
+     * end of the night while the screen is off for the night. Battery (2026-12-08): each wake-up is the CPU and the
+     * doze screen's refresh, 1,440 a day.
+     */
     private fun schedule() {
+        alarms?.cancel(tick)
+        if (!running) return
+        if (covered) return
         val now = System.currentTimeMillis()
-        alarms?.setExact(AlarmManager.RTC_WAKEUP, now - now % 60_000 + 60_000, "etesian:standby", tick, main)
+        val at = if (nightOff) nightEnd(now) else now - now % 60_000 + 60_000
+        alarms?.setExact(AlarmManager.RTC_WAKEUP, at, "etesian:standby", tick, main)
+    }
+
+    /** When tonight's hours end (the start of their last minute's next minute), for a night with the screen off. */
+    private fun nightEnd(now: Long): Long {
+        val c = StandbyConfig.load(this)
+        val cal = java.util.Calendar.getInstance().apply {
+            timeInMillis = now; set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+            set(java.util.Calendar.HOUR_OF_DAY, c.nightTo / 60); set(java.util.Calendar.MINUTE, c.nightTo % 60)
+        }
+        if (cal.timeInMillis <= now) cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+        return cal.timeInMillis
+    }
+
+    /** The light sensor, only while the screen shows (it sets the doze brightness). */
+    private var lightOn = false
+    private fun lightSensor(on: Boolean) {
+        if (on == lightOn) return
+        lightOn = on
+        if (on) light?.let { sensors?.registerListener(lightListener, it, SensorManager.SENSOR_DELAY_NORMAL) }
+        else sensors?.unregisterListener(lightListener)
     }
 
     /** The clock every minute; the rest (and the notification icons, unless live) at the user's interval, so most

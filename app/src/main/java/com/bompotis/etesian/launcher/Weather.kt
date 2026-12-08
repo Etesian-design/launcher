@@ -28,6 +28,8 @@ object Weather {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private const val LAST_FIX = "weather_last_fix"
+    private const val LAST_ASK = "weather_last_location_ask"
+    private const val FIX_AGE_MS = 3 * 60 * 60 * 1000L
     @Volatile var current: Now? = null
         private set
     private var fetchedAt = 0L
@@ -73,15 +75,24 @@ object Weather {
             }
             return
         }
-        lastLocation(ctx)?.let { load(it.latitude, it.longitude, null); return }
+        // Battery (2026-12-08): weather needs the town, not the street. A fix up to 3 hours old will do; a new one is
+        // asked for at most every 3 hours, from the network first (cheap), GPS only where there is nothing else.
+        // Before, every refresh without a recent fix searched by GPS: 16 minutes of GPS a day on the dev phone.
+        val recent = lastLocation(ctx)?.takeIf { System.currentTimeMillis() - it.time < FIX_AGE_MS }
+        if (recent != null) { load(recent.latitude, recent.longitude, null); return }
         Prefs.of(ctx).getString(LAST_FIX, null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 2 }
             ?.let { load(it[0], it[1], null) }
-        // No fix yet (LineageOS without microG has only GPS): ask for one.
         if (ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        val p = Prefs.of(ctx)
+        if (System.currentTimeMillis() - p.getLong(LAST_ASK, 0) < FIX_AGE_MS) return
+        p.edit().putLong(LAST_ASK, System.currentTimeMillis()).apply()
         val lm = ctx.getSystemService(LocationManager::class.java)
-        val provider = listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER).firstOrNull { lm.allProviders.contains(it) } ?: return
+        val provider = listOf(LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+            .firstOrNull { lm.allProviders.contains(it) && runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) } ?: return
         runCatching {
-            lm.getCurrentLocation(provider, null, ctx.mainExecutor) { loc -> loc?.let { load(it.latitude, it.longitude, null) } }
+            val req = android.location.LocationRequest.Builder(0L).setQuality(android.location.LocationRequest.QUALITY_LOW_POWER)
+                .setDurationMillis(60_000L).build()
+            lm.getCurrentLocation(provider, req, null, ctx.mainExecutor) { loc -> loc?.let { load(it.latitude, it.longitude, null) } }
         }
     }
 

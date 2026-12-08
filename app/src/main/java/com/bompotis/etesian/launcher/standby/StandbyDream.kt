@@ -74,14 +74,17 @@ class StandbyDream : DreamService() {
     /** Covered, or a night with the screen off: the screen off; otherwise the low-power doze screen with the last frame. */
     private fun screen() {
         if (!dozing) return
-        lightSensor(!covered && !nightOff)
+        lightSensor(!covered && !nightOff && StandbyConfig.load(this).brightness == 0)
         runCatching { setDozeScreenState(if (covered || nightOff) Display.STATE_OFF else Display.STATE_DOZE) }
             .onFailure { Log.w(TAG, "doze state", it) }
         if (!covered) runCatching { update(move = false) }
     }
 
     private fun brightness() {
-        if (!dozing || lux < 0) return
+        if (!dozing) return
+        val set = StandbyConfig.load(this).brightness
+        if (set > 0) { runCatching { setDozeScreenBrightness(set / 100f) }; return }
+        if (lux < 0) return
         runCatching { setDozeScreenBrightness(if (lux < 3f) 0.05f else if (lux < 50f) 0.2f else 0.5f) }
     }
 
@@ -124,7 +127,8 @@ class StandbyDream : DreamService() {
         }.onFailure { Log.w(TAG, "could not doze", it) }
         prox?.let { sensors?.registerListener(proxListener, it, SensorManager.SENSOR_DELAY_NORMAL) }
         schedule()
-        lightSensor(!covered && !nightOff)
+        lightSensor(!covered && !nightOff && StandbyConfig.load(this).brightness == 0)
+        brightness()
         if (StandbyConfig.load(this).liveIcons) EventsStore.addListener(events)
         Log.i(TAG, "standby on")
     }
@@ -203,7 +207,7 @@ class StandbyDream : DreamService() {
     /**
      * New messages and missed calls (by the notifications' category, or the default SMS and phone apps): the newest
      * kind as a big glyph with its count. A new one plays the rings' animation for six seconds, awake; then they rest.
-     * On the [minute], while any are unread, a two-second pulse reminds, as Symbian's dotted icons did (owner 2026-12-04).
+     * On the [minute], while any are unread, a half-second pulse reminds (owner 2026-12-08: was two), as Symbian's dotted icons did (owner 2026-12-04).
      */
     private fun alerts(animate: Boolean, minute: Boolean = false) {
         val sms = runCatching { android.provider.Telephony.Sms.getDefaultSmsPackage(this) }.getOrNull()
@@ -225,7 +229,7 @@ class StandbyDream : DreamService() {
         val cfg = StandbyConfig.load(this)
         val remind = minute && !grew && animate && cfg.alerts && cfg.alertRemind && System.currentTimeMillis() - animStart > 6_000
         if (!(animate && (grew || remind) && cfg.alerts)) { if (view.alert?.third == null) view.alert = Triple(newest, n, null); return }
-        val length = if (grew) 6_000L else 2_000L
+        val length = if (grew) 6_000L else 500L
         android.util.Log.i(TAG, "alert pulse ${length}ms")
         animStart = System.currentTimeMillis()
         wake.acquire(length + 1_000)
@@ -233,7 +237,7 @@ class StandbyDream : DreamService() {
             override fun run() {
                 val t = System.currentTimeMillis() - animStart
                 if (t > length || !dozing) { view.alert = Triple(newest, n, null); if (wake.isHeld) wake.release(); return }
-                view.alert = Triple(newest, n, (t % 1500) / 1500f)
+                view.alert = Triple(newest, n, (if (grew) (t % 1500) / 1500f else t / 500f))
                 main.postDelayed(this, 50)
             }
         }

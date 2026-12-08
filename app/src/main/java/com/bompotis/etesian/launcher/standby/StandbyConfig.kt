@@ -22,6 +22,8 @@ data class StandbyConfig(
     val icons: Boolean = true,
     /** Minutes between updates of everything but the clock (which turns every minute); 0: only as the screen goes off. */
     val refresh: Int = 1,
+    /** The doze screen's brightness in percent, or 0: by the room's light (owner 2026-12-08: the user's to set). */
+    val brightness: Int = 0,
     /** New notifications' icons as they arrive (wakes the device for each), or only with the other items. */
     val liveIcons: Boolean = true,
     /** The clock's face: the N9's light digits, round dot-matrix pixels, the N9's digits in a ring of dots, or bigger. */
@@ -67,7 +69,7 @@ data class StandbyConfig(
 
     fun toJson(): String = JSONObject()
         .put("color", color).put("size", size).put("align", align.name)
-        .put("clock", clock).put("battery", battery).put("icons", icons).put("refresh", refresh).put("liveIcons", liveIcons)
+        .put("clock", clock).put("battery", battery).put("icons", icons).put("refresh", refresh).put("brightness", brightness).put("liveIcons", liveIcons)
         .put("clockStyle", clockStyle.name).put("night", night).put("nightFrom", nightFrom).put("nightTo", nightTo)
         .put("nightOff", nightOff).put("alerts", alerts).put("alertRemind", alertRemind).put("alertApps", JSONArray(alertApps)).put("pictures", JSONArray(pictures))
         .put("pictureDots", pictureDots).put("spacing", spacing)
@@ -88,6 +90,8 @@ data class StandbyConfig(
         /** The colours offered: white, N9 blue, green, amber, red (red is the kindest at night). */
         /** The update intervals offered, minutes (0: only as the screen goes off). */
         val REFRESH = intArrayOf(1, 5, 15, 30, 60, 0)
+        /** The brightness choices: 0 by the room's light, then percent. */
+        val BRIGHTNESS = listOf(0, 5, 10, 20, 35, 50)
         val COLOURS = intArrayOf(WHITE, 0xFF3D9BF0.toInt(), 0xFF33C46B.toInt(), 0xFFF2A33A.toInt(), 0xFFE5484D.toInt())
 
         fun fromJson(s: String?): StandbyConfig {
@@ -108,6 +112,7 @@ data class StandbyConfig(
                     clock = o.optBoolean("clock", true), battery = o.optBoolean("battery", false),
                     icons = o.optBoolean("icons", true),
                     refresh = o.optInt("refresh", 1).let { r -> if (r in REFRESH) r else 1 },
+                    brightness = o.optInt("brightness", 0).let { b -> if (b in BRIGHTNESS) b else 0 },
                     liveIcons = o.optBoolean("liveIcons", true),
                     clockStyle = runCatching { ClockStyle.valueOf(o.optString("clockStyle")) }.getOrDefault(ClockStyle.N9),
                     night = o.optBoolean("night", false),

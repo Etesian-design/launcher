@@ -28,8 +28,6 @@ object Weather {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private const val LAST_FIX = "weather_last_fix"
-    private const val LAST_ASK = "weather_last_location_ask"
-    private const val FIX_AGE_MS = 3 * 60 * 60 * 1000L
     @Volatile var current: Now? = null
         private set
     private var fetchedAt = 0L
@@ -75,25 +73,10 @@ object Weather {
             }
             return
         }
-        // Battery (2026-12-08): weather needs the town, not the street. A fix up to 3 hours old will do; a new one is
-        // asked for at most every 3 hours, from the network first (cheap), GPS only where there is nothing else.
-        // Before, every refresh without a recent fix searched by GPS: 16 minutes of GPS a day on the dev phone.
-        val recent = lastLocation(ctx)?.takeIf { System.currentTimeMillis() - it.time < FIX_AGE_MS }
-        if (recent != null) { load(recent.latitude, recent.longitude, null); return }
+        // Where the phone was when the user last chose "Your location" (owner 2026-12-08: no location reads, and never GPS,
+        // without the user asking; a refresh only reads the weather for the place already known).
         Prefs.of(ctx).getString(LAST_FIX, null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 2 }
             ?.let { load(it[0], it[1], null) }
-        if (ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
-        val p = Prefs.of(ctx)
-        if (System.currentTimeMillis() - p.getLong(LAST_ASK, 0) < FIX_AGE_MS) return
-        p.edit().putLong(LAST_ASK, System.currentTimeMillis()).apply()
-        val lm = ctx.getSystemService(LocationManager::class.java)
-        val provider = listOf(LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
-            .firstOrNull { lm.allProviders.contains(it) && runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) } ?: return
-        runCatching {
-            val req = android.location.LocationRequest.Builder(0L).setQuality(android.location.LocationRequest.QUALITY_LOW_POWER)
-                .setDurationMillis(60_000L).build()
-            lm.getCurrentLocation(provider, req, null, ctx.mainExecutor) { loc -> loc?.let { load(it.latitude, it.longitude, null) } }
-        }
     }
 
     private fun geocode(city: String): Triple<Double, Double, String> {
@@ -149,7 +132,27 @@ object Weather {
         current = null
         val app = ctx.applicationContext
         BelleWeatherWidget.updateAll(app); BelleWeatherClassicWidget.updateAll(app)
-        refresh(app) { BelleWeatherWidget.updateAll(app); BelleWeatherClassicWidget.updateAll(app) }
+        val again = { refresh(app) { BelleWeatherWidget.updateAll(app); BelleWeatherClassicWidget.updateAll(app) } }
+        if (p == null) locate(app) { again() } else again()
+    }
+
+    /**
+     * Where the phone is, once, because the user just chose "Your location": the last known place if under 10 minutes
+     * old, otherwise one reading (network first, GPS only where there is nothing else). Kept as the weather's place until
+     * the user chooses again; nothing else ever reads the location.
+     */
+    private fun locate(ctx: Context, done: () -> Unit) {
+        fun keep(l: Location) { Prefs.of(ctx).edit().putString(LAST_FIX, "${l.latitude},${l.longitude}").apply(); fetchedAt = 0; done() }
+        if (ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) { done(); return }
+        lastLocation(ctx)?.takeIf { System.currentTimeMillis() - it.time < 10 * 60_000L }?.let { keep(it); return }
+        val lm = ctx.getSystemService(LocationManager::class.java)
+        val provider = listOf(LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+            .firstOrNull { lm.allProviders.contains(it) && runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+            ?: run { done(); return }
+        runCatching {
+            val req = android.location.LocationRequest.Builder(0L).setDurationMillis(60_000L).build()
+            lm.getCurrentLocation(provider, req, null, ctx.mainExecutor) { l -> if (l != null) keep(l) else done() }
+        }.onFailure { done() }
     }
 
     private fun lastLocation(ctx: Context): Location? {

@@ -223,6 +223,16 @@ class StandbySettingsActivity : Activity() {
 
         // Battery (2026-11-23): the clock turns every minute; everything else waits for the user's interval, so the
         // device sleeps in between.
+        header("Brightness")
+        content.addView(row("Screen brightness", brightnessLabel(config.brightness)) { null }.apply {
+            contentDescription = "Screen brightness"
+            setOnClickListener {
+                N9Sheet.choose(this@StandbySettingsActivity, "Screen brightness", StandbyConfig.BRIGHTNESS.map { brightnessLabel(it) },
+                    StandbyConfig.BRIGHTNESS.indexOf(config.brightness)) { change(config.copy(brightness = StandbyConfig.BRIGHTNESS[it])) }
+            }
+        })
+        content.addView(note("Dimmer lasts longer on battery. By the room's light: dim in the dark, brighter in daylight"))
+
         header("Updates")
         content.addView(row("Update the other items", refreshLabel(config.refresh)) { null }.apply {
             contentDescription = "Update the other items"
@@ -233,6 +243,8 @@ class StandbySettingsActivity : Activity() {
         })
         content.addView(note("The clock changes every minute; everything else (weather, battery, songs, network…) keeps its last value until then"))
     }
+
+    private fun brightnessLabel(b: Int) = if (b == 0) "By the room's light" else "$b%"
 
     private fun appName(pkg: String) = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
 

@@ -90,7 +90,7 @@ class WeatherPlaceActivity : Activity() {
     private fun fill(places: List<Weather.Place>?, note: String?) {
         list.removeAllViews()
         val city = Prefs.weatherCity(this)
-        row("Your location", "Where the phone is", city.isBlank()) { Weather.choose(this, null); finish() }
+        row("Your location", "Where the phone is now: found once, not followed", city.isBlank()) { Weather.choose(this, null); finish() }
         if (places == null && city.isNotBlank()) row(city, "Chosen", true) { finish() }
         note?.let { list.addView(N9.note(this, it)) }
         places?.forEach { p -> row(listOf(p.name, p.flag).filter { it.isNotEmpty() }.joinToString(" "), p.detail, false) { Weather.choose(this, p); finish() } }

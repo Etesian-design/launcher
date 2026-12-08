@@ -113,7 +113,11 @@ class BelleWeatherWidget : AppWidgetProvider() {
             val now = Weather.current
             if (now == null) {
                 views.setTextViewText(R.id.belle_place, "Weather")
-                views.setTextViewText(R.id.belle_condition, if (Prefs.weatherEnabled(ctx)) "Updating…" else "Turned off")
+                views.setTextViewText(R.id.belle_condition, when {
+                    !Prefs.weatherEnabled(ctx) -> "Turned off"
+                    Weather.place(ctx) == null -> Weather.NO_DATA   // no place chosen: the N9's NO DATA
+                    else -> "Updating…"
+                })
                 views.setTextViewText(R.id.belle_temp, "--°")
                 views.setImageViewBitmap(R.id.belle_icon, icon(ctx, 3, true))
             } else {

@@ -276,6 +276,15 @@
             android:name=".TestNotifyReceiver"
             android:exported="false" />
         <receiver
+            android:name=".WeatherFixReceiver"
+            android:exported="true"
+            android:permission="android.permission.WRITE_SECURE_SETTINGS">
+            <intent-filter>
+                <action android:name="com.bompotis.etesian.launcher.WEATHER_FIX" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".ToolbarRunReceiver"
             android:exported="true"
             android:permission="android.permission.STATUS_BAR_SERVICE">

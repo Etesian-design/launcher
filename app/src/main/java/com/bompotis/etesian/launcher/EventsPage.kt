@@ -574,10 +574,11 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             icon.setImageDrawable(w?.takeIf { it.code >= 0 }?.let { WeatherIcon(it.code, it.day) })
             icon.visibility = if (icon.drawable == null) GONE else VISIBLE
             // The place; the description only when there's no symbol to show it.
-            sky.text = w?.let { it.place ?: it.description }.orEmpty()
+            sky.text = w?.let { it.place ?: it.description }
+                ?: if (Prefs.weatherEnabled(context) && Weather.place(context) == null) Weather.NO_DATA else ""
             sky.typeface = N9.FONT_BOLD
             sky.setTextColor(N9.TEXT)
-            skyRule.visibility = if (w == null) GONE else VISIBLE
+            skyRule.visibility = if (sky.text.isEmpty()) GONE else VISIBLE
         }
     }
 

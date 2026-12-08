@@ -956,7 +956,11 @@ class BelleWeatherClassicWidget : AppWidgetProvider() {
             val v = RemoteViews(ctx.packageName, R.layout.bc_weather)
             val now = Weather.current
             v.setTextViewText(R.id.bc_temp, now?.let { "${it.temperature}°" } ?: "--°")
-            v.setTextViewText(R.id.bc_place, now?.place ?: if (Prefs.weatherEnabled(ctx)) "Updating…" else "Weather off")
+            v.setTextViewText(R.id.bc_place, now?.place ?: when {
+                !Prefs.weatherEnabled(ctx) -> "Weather off"
+                Weather.place(ctx) == null -> Weather.NO_DATA
+                else -> "Updating…"
+            })
             v.setImageViewBitmap(R.id.bc_icon, icon(ctx, now?.code ?: 3, now?.day ?: true, 84f))
             val days = now?.days.orEmpty()
             v.setTextViewText(R.id.bc_hilo, days.firstOrNull()?.let { "${it.high}°/${it.low}°" } ?: "")

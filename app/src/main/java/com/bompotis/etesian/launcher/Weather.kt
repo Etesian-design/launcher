@@ -28,6 +28,17 @@ object Weather {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private const val LAST_FIX = "weather_last_fix"
+    /** What shows where the weather goes while no place is known, as on the N9. */
+    const val NO_DATA = "NO DATA"
+
+    /** Where the phone was, handed over by the setup wizard (the user turned weather for their place on there). */
+    fun setFix(ctx: Context, lat: Double, lon: Double) {
+        Prefs.of(ctx).edit().remove(Prefs.WEATHER_CITY).remove(Prefs.WEATHER_PLACE).remove(Prefs.WEATHER_PLACE + "_name")
+            .remove(Prefs.WEATHER_PLACE + "_detail").putString(LAST_FIX, "$lat,$lon").commit()
+        current = null; fetchedAt = 0
+        val app = ctx.applicationContext
+        refresh(app) { BelleWeatherWidget.updateAll(app); BelleWeatherClassicWidget.updateAll(app) }
+    }
     @Volatile var current: Now? = null
         private set
     private var fetchedAt = 0L

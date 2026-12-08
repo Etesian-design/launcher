@@ -211,7 +211,7 @@ class SettingsActivity : AppCompatActivity() {
             super.onResume()
             if (arguments?.getString(EXTRA_SECTION) == "sidesense") fillBreeze()
             // Back from the place page: the place picked.
-            findPreference<Preference>(WEATHER_LOCATION_ROW)?.summary = Prefs.weatherCity(requireContext()).ifBlank { "Your location" }
+            findPreference<Preference>(WEATHER_LOCATION_ROW)?.summary = Prefs.weatherCity(requireContext()).ifBlank { if (Weather.place(requireContext()) == null) "Not chosen: the weather shows NO DATA" else "Your location (found once)" }
             // Back from a Feeds connection dialog (or its sign-in, still going): what is connected now.
             if (arguments?.getString(EXTRA_SECTION) == "feeds") { describeFeedConnections(); view?.postDelayed({ describeFeedConnections() }, 2500) }
             if (arguments?.getString(EXTRA_SECTION) != null) return
@@ -634,13 +634,13 @@ class SettingsActivity : AppCompatActivity() {
             val events = category("Events view")
             link(events, "Feeds", "RSS and Atom feeds shown under Feed (the Feeds app)",
                 Feeds.openApp())
-            switch(events, Prefs.WEATHER, "Weather", "Current weather next to the date (Open-Meteo, uses your approximate location)", true)
+            switch(events, Prefs.WEATHER, "Weather", "Current weather next to the date (Open-Meteo), for the place chosen below", true)
             // Owner 2026-12-04: the place page Glance's weather uses (search, pick, or the phone's own location), not
             // Android's text dialog. Glance built into the ROM can follow this place.
             Preference(ctx).apply {
                 key = WEATHER_LOCATION_ROW
                 title = "Weather location"
-                summary = Prefs.weatherCity(ctx).ifBlank { "Your location" }
+                summary = Prefs.weatherCity(ctx).ifBlank { if (Weather.place(ctx) == null) "Not chosen: the weather shows NO DATA" else "Your location (found once)" }
                 intent = android.content.Intent(ctx, WeatherPlaceActivity::class.java)
                 isIconSpaceReserved = false
                 events.addPreference(this)

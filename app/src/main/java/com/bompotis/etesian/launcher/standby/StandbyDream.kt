@@ -10,6 +10,8 @@ import android.os.Looper
 import android.service.dreams.DreamService
 import android.util.Log
 import android.view.Display
+import android.view.GestureDetector
+import android.view.MotionEvent
 import com.bompotis.etesian.launcher.EventItem
 import com.bompotis.etesian.launcher.EventsStore
 import kotlin.random.Random
@@ -117,6 +119,26 @@ class StandbyDream : DreamService() {
     /** Everything but the clock, as last read, and when (the user's interval keeps the device asleep in between). */
     private var data: Map<String, String> = emptyMap()
     private var dataAt = 0L
+
+    /**
+     * Double tap to wake. While the standby screen shows, the panel is on and the touch controller is not in its
+     * low-power gesture mode, so the controller's own double tap can't fire: the taps reach this window instead.
+     */
+    private val taps by lazy {
+        GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (android.provider.Settings.Secure.getInt(contentResolver, "double_tap_to_wake", 0) != 1) return false
+                runCatching {
+                    val pm = getSystemService(android.os.PowerManager::class.java)
+                    pm.javaClass.getMethod("wakeUp", Long::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java)
+                        .invoke(pm, android.os.SystemClock.uptimeMillis(), 4 /* WAKE_REASON_GESTURE */, "etesian:standby double tap")
+                }.onFailure { Log.w(TAG, "could not wake", it) }
+                return true
+            }
+        })
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean { taps.onTouchEvent(event); return true }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()

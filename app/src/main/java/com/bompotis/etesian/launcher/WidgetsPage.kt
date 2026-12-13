@@ -715,7 +715,11 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
                         val minRows = min(maxRows, cellsFor(info.minResizeHeight.takeIf { it > 0 } ?: info.minHeight, cellH))
                         val cols = if (horizontal) (cols0 + (sx * (e.rawX - x0) / cell).roundToInt()).coerceIn(min(minCols, cols0), COLUMNS) else item.cols
                         val rows = if (vertical) (rows0 + (sy * (e.rawY - y0) / cellH).roundToInt()).coerceIn(min(minRows, rows0), maxRows) else item.rows
-                        resize(item, cols, rows)
+                        if (cols != item.cols || rows != item.rows) {
+                            resize(item, cols, rows)
+                            // the widget lays itself out for each new cell count while the finger moves, not only on lift
+                            reportSize(this@WidgetFrame)
+                        }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         save()

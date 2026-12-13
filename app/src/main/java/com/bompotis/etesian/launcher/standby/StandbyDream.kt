@@ -33,6 +33,19 @@ class StandbyDream : DreamService() {
         getSystemService(android.os.PowerManager::class.java)
             .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "etesian:standby")
     }
+    // Phones whose panel goes dark when the CPU suspends: a video-mode panel needs the display controller streaming
+    // frames from memory. The Pro1-X's BOE sw43404 is one; the Xperia's and the OnePlus's panels refresh themselves,
+    // so those suspend between the minute updates. Held while the screen shows; covered or in night hours it is let go, and
+    // the minute alarms alone wake the phone. The Pro1-X calls itself QX1050 (ro.product.device).
+    private val holdAwake = android.os.Build.DEVICE in setOf("pro1x", "QX1050")
+    private val panel by lazy {
+        getSystemService(android.os.PowerManager::class.java)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "etesian:standby-panel")
+    }
+    private fun holdPanel() {
+        val want = holdAwake && dozing && !covered && !nightOff
+        if (want && !panel.isHeld) panel.acquire() else if (!want && panel.isHeld) panel.release()
+    }
     // Always rescheduled, even when the update fails, so it can never end the minute updates (2026-11-22: the clock
     // stuck); after the update, which decides whether a night with the screen off has begun or ended.
     private val tick = AlarmManager.OnAlarmListener {
@@ -103,6 +116,7 @@ class StandbyDream : DreamService() {
         if (!dozing) return
         runCatching { setDozeScreenState(if (covered || nightOff) Display.STATE_OFF else Display.STATE_DOZE) }
             .onFailure { Log.w(TAG, "doze state", it) }
+        holdPanel()
         if (!covered) runCatching { update(move = false) }
     }
 
@@ -162,6 +176,7 @@ class StandbyDream : DreamService() {
         running = false
         alarms?.cancel(tick)
         if (wake.isHeld) wake.release()
+        if (panel.isHeld) panel.release()
         EventsStore.removeListener(events)
         super.onDreamingStopped()
     }

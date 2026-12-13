@@ -101,6 +101,13 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
     private val frames = mutableMapOf<Int, WidgetFrame>()
     private var pendingId = -1
     private var editMode = false
+    /** The widget whose resize handles show (Belle: only the picked one; on every widget they crowd the gaps). */
+    private var picked: Int? = null
+
+    private fun pick(id: Int) {
+        picked = id
+        frames.forEach { (k, f) -> f.setPicked(k == id) }
+    }
 
     private val grid = WidgetGrid(context)
     private val scroll = Scroller(context).apply { clipToPadding = false; isVerticalScrollBarEnabled = false }
@@ -416,6 +423,7 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
         val frame = WidgetFrame(context, item, info, hostView)
         frames[item.id] = frame
         grid.addView(frame)
+        frame.setPicked(picked == item.id)
         if (editMode) frame.setEditing(true)
         grid.post { reportSize(frame) }
         return true
@@ -553,6 +561,7 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
 
         /** The page's hold started edit mode on this widget: it is held already. */
         fun pickUp() {
+            pick(item.id)
             longPressed = true
             hold.run()
         }
@@ -574,6 +583,7 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
         }
 
         private val resizable = info.resizeMode != AppWidgetProviderInfo.RESIZE_NONE
+        private var isPicked = false
         /**
          * Resize handles on every corner but the top right (the ✕): 44dp touch targets around a
          * 22dp dot. [sx]/[sy]: which way a drag grows the widget (left/top corners grow it outwards
@@ -581,7 +591,7 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
          */
         private fun handle(gravity: Int, sx: Int, sy: Int) = FrameLayout(context).apply {
             addView(View(context).apply {
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(N9.ACCENT); setStroke(dp(2f), N9.TEXT) }
+                background = SquircleDot()
             }, LayoutParams(dp(22f), dp(22f), gravity))
             visibility = GONE
             setOnTouchListener(ResizeTouch(sx, sy))
@@ -605,7 +615,16 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
         fun setEditing(on: Boolean) {
             editing = on
             close.visibility = if (on) VISIBLE else GONE
-            handles.forEach { it.visibility = if (on && resizable) VISIBLE else GONE }
+            showHandles()
+        }
+
+        fun setPicked(on: Boolean) {
+            isPicked = on
+            showHandles()
+        }
+
+        private fun showHandles() {
+            handles.forEach { it.visibility = if (editing && isPicked && resizable) VISIBLE else GONE }
             invalidate()
         }
 
@@ -680,6 +699,8 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     removeCallbacks(hold)
+                    // A tap picks the widget: its resize handles show, the others' hide.
+                    if (ev.actionMasked == MotionEvent.ACTION_UP && !dragging) pick(item.id)
                     if (held || dragging) {
                         animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(180).start()
                         if (dragging) save()
@@ -730,4 +751,27 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
             }
         }
     }
+}
+
+/** The resize handle's dot: an accent squircle with a white rim (no circles in the N9 shape rules). */
+private class SquircleDot : android.graphics.drawable.Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private fun path(x: Float, y: Float, size: Float) = android.graphics.Path().apply {
+        for (i in 0 until 64) {
+            val t = i / 64.0 * 2 * Math.PI
+            val cx = Math.cos(t); val sy = Math.sin(t)
+            val px = x + size / 2 + size / 2 * (Math.signum(cx) * Math.pow(Math.abs(cx), 0.5)).toFloat()
+            val py = y + size / 2 + size / 2 * (Math.signum(sy) * Math.pow(Math.abs(sy), 0.5)).toFloat()
+            if (i == 0) moveTo(px, py) else lineTo(px, py)
+        }
+        close()
+    }
+    override fun draw(c: Canvas) {
+        val b = bounds; val size = minOf(b.width(), b.height()).toFloat(); val rim = size / 11
+        paint.color = N9.TEXT; c.drawPath(path(b.left.toFloat(), b.top.toFloat(), size), paint)
+        paint.color = N9.ACCENT; c.drawPath(path(b.left + rim, b.top + rim, size - 2 * rim), paint)
+    }
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
+    @Deprecated("Deprecated in Java") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
 }

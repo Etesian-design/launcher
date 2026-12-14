@@ -177,6 +177,8 @@ class HomeActivity : ComponentActivity() {
             val ev = EventsPage(this).also { events = it }
             desktop = DesktopHome(this, ev, switcher, apps).also { d ->
                 d.onShownChanged = { on -> if (on) { RunningApps.sync(this); switcher.onShown(); apps.onShown() } }
+                // Back to the window that was in front, over the desktop.
+                d.onDismissed = { SystemTasks.recent(this, 1).firstOrNull()?.let { SystemTasks.start(it.id, null) } }
             }
             setContentView(desktop)
             ViewCompat.setOnApplyWindowInsetsListener(desktop!!) { _, insets ->
@@ -326,7 +328,8 @@ class HomeActivity : ComponentActivity() {
         super.onNewIntent(intent)
         desktop?.let { d ->
             // The dock's Overview button and Super toggle the Overview; Home shows the desktop.
-            d.show(intent.getBooleanExtra(EXTRA_OVERVIEW, false) && !d.shown)
+            if (intent.getBooleanExtra(EXTRA_OVERVIEW, false) && d.shown) d.dismiss()
+            else d.show(intent.getBooleanExtra(EXTRA_OVERVIEW, false))
             return
         }
         val wasEditing = pages.map { it.second.exitModes() }.any { it }

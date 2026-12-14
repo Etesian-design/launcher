@@ -31,6 +31,10 @@ class DesktopHome(context: Context, events: View?, windows: View, apps: View) : 
 
     /** Fires when the Overview opens or closes. */
     var onShownChanged: ((Boolean) -> Unit)? = null
+    /** The Overview was put away (Super, Esc) rather than left for an app: the windows come back as they were. */
+    var onDismissed: (() -> Unit)? = null
+
+    fun dismiss() { if (shown) { show(false); onDismissed?.invoke() } }
 
     private val overview = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -73,12 +77,12 @@ class DesktopHome(context: Context, events: View?, windows: View, apps: View) : 
         val isSuper = k == android.view.KeyEvent.KEYCODE_META_LEFT || k == android.view.KeyEvent.KEYCODE_META_RIGHT
         if (event.action == android.view.KeyEvent.ACTION_DOWN) superAlone = isSuper && event.repeatCount == 0 || (superAlone && isSuper)
         if (shown && isSuper) {
-            if (event.action == android.view.KeyEvent.ACTION_UP && superAlone) show(false)
+            if (event.action == android.view.KeyEvent.ACTION_UP && superAlone) dismiss()
             return true
         }
         // Esc closes the Overview, as Super does.
         if (shown && k == android.view.KeyEvent.KEYCODE_ESCAPE) {
-            if (event.action == android.view.KeyEvent.ACTION_UP) show(false)
+            if (event.action == android.view.KeyEvent.ACTION_UP) dismiss()
             return true
         }
         return false

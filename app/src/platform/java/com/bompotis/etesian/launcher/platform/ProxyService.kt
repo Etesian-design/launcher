@@ -81,7 +81,7 @@ class ProxyService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = proxy
 
-    private val proxy = object : ILauncherProxy.Stub() {
+    private val proxy = object : LauncherProxyBase() {
         override fun onInitialize(params: Bundle) {
             systemUi = ISystemUiProxy.Stub.asInterface(params.getBinder(ISystemUiProxy.DESCRIPTOR))
             recentTasks = IRecentTasks.Stub.asInterface(params.getBinder(IRecentTasks.DESCRIPTOR))

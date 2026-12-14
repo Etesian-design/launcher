@@ -8,6 +8,8 @@
         android:protectionLevel="signature" />
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Super and Super+Tab on a desktop: the recents app handles them -->
+    <uses-permission android:name="android.permission.MANAGE_KEY_GESTURES" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.MANAGE_NOTIFICATIONS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.STATUS_BAR_SERVICE" tools:ignore="ProtectedPermissions" />

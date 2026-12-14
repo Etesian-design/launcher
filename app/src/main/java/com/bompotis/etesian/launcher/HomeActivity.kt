@@ -20,6 +20,8 @@ class HomeActivity : ComponentActivity() {
         /** Glance's news (Settings → Views → News), furthest left. */
         const val PAGE_NEWS = 4
         const val EXTRA_PAGE = "etesian.page"
+        /** Desktop: open (or, when open, close) the Overview. */
+        const val EXTRA_OVERVIEW = "etesian.overview"
         /** Read by SystemUI (EtesianBubble): 1 while the Events view is on screen. */
         const val EVENTS_SHOWING = "etesian_events_showing"
 
@@ -104,6 +106,8 @@ class HomeActivity : ComponentActivity() {
     private lateinit var apps: AppsPage
     private lateinit var switcher: SwitcherPage
     private var events: EventsPage? = null
+    /** On a desktop display: the desktop, with the Overview's three columns instead of the swipe row. */
+    private var desktop: DesktopHome? = null
     private var news: NewsPage? = null
     /** One view per Widgets card, by its variant (2026-11-25: several Widgets cards, each with its own widgets). */
     private var widgets: Map<Int, WidgetsPage> = emptyMap()
@@ -168,6 +172,24 @@ class HomeActivity : ComponentActivity() {
             }
         })
 
+        if (DesktopHome.isDesktop(this)) {
+            // A desktop: no swipe row; home's views become the Overview's columns, over the desktop.
+            val ev = EventsPage(this).also { events = it }
+            desktop = DesktopHome(this, ev, switcher, apps).also { d ->
+                d.onShownChanged = { on -> if (on) { RunningApps.sync(this); switcher.onShown(); apps.onShown() } }
+            }
+            setContentView(desktop)
+            ViewCompat.setOnApplyWindowInsetsListener(desktop!!) { _, insets ->
+                bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                val top = bars.top + dp(16f)
+                desktop!!.setBars(bars.left, bars.right)
+                listOf<HomePage>(ev, switcher, apps).forEach { it.applyInsets(0, top, 0, bars.bottom) }
+                apps.setImeInset(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
+                insets
+            }
+            desktop!!.show(intent.getBooleanExtra(EXTRA_OVERVIEW, false))
+            return
+        }
         buildPages()
         // Started straight into a view (e.g. a minimise while home wasn't running yet).
         showPage(intent.getIntExtra(EXTRA_PAGE, PAGE_APPS), animate = false)
@@ -181,6 +203,7 @@ class HomeActivity : ComponentActivity() {
 
     /** (Re)creates the views from the gesture deck: the deck's cards in order, and the hooks' swipe-only views. */
     private fun buildPages() {
+        if (desktop != null) return
         val deck = Prefs.gestureDeck(this)
         val fixed = Prefs.widgetsFixed(this)
         val key = "${deck.serialise()}/$fixed"
@@ -296,8 +319,16 @@ class HomeActivity : ComponentActivity() {
         showPage(page, animate = false)
     }
 
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        desktop?.handleKey(event) == true || super.dispatchKeyEvent(event)
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        desktop?.let { d ->
+            // The dock's Overview button and Super toggle the Overview; Home shows the desktop.
+            d.show(intent.getBooleanExtra(EXTRA_OVERVIEW, false) && !d.shown)
+            return
+        }
         val wasEditing = pages.map { it.second.exitModes() }.any { it }
         RunningApps.sync(this)
         val requested = intent.getIntExtra(EXTRA_PAGE, -1)
@@ -584,6 +615,9 @@ class HomeActivity : ComponentActivity() {
         pages.getOrNull(pager.currentPage)?.first?.let { lastPage = it }
         resumed = false
         eventsShowing(false)
+        // An app came up over the Overview: it was opened from it, so it goes. Not at once: Android also pauses home
+        // for a moment to hand it a new intent (Super again, which closes it there).
+        desktop?.let { d -> d.postDelayed({ if (!resumed) d.show(false) }, 400) }
     }
 
     /**

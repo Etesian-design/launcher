@@ -140,7 +140,8 @@ class DesktopDock(base: Context, private val displayId: Int) {
     private fun onThisDisplay() = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
 
     private fun overview() = runCatching {
-        ctx.startActivity(Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), onThisDisplay())
+        ctx.startActivity(Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(HomeActivity.EXTRA_OVERVIEW, true), onThisDisplay())
     }
 
     private fun bin() = runCatching {

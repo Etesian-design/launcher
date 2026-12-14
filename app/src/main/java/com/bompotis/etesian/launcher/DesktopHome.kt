@@ -1,0 +1,86 @@
+package com.bompotis.etesian.launcher
+
+import android.app.Activity
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.view.Display
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+
+/**
+ * Home on a desktop display (a PC's screen, or a monitor a phone is plugged into): the desktop itself, with the
+ * Overview over it on request. The Overview is the shell's (etesian-design XShell): Events on the left, the open windows
+ * in the middle, the apps on the right, in the N9 home's order. Its columns are home's own views, so the phone and the
+ * desktop share one launcher and one set of views.
+ */
+class DesktopHome(context: Context, events: View?, windows: View, apps: View) : FrameLayout(context) {
+    companion object {
+        /** The shell's Overview side columns (XShell OV_SIDE). */
+        private const val SIDE_DP = 380f
+
+        /** True on a desktop display: the PC's own screen, or any display home is started on besides the phone's. */
+        fun isDesktop(activity: Activity): Boolean {
+            val id = activity.display?.displayId ?: Display.DEFAULT_DISPLAY
+            return id != Display.DEFAULT_DISPLAY || activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PC)
+        }
+    }
+
+    private fun dp(v: Float) = (v * resources.displayMetrics.density).toInt()
+
+    /** Fires when the Overview opens or closes. */
+    var onShownChanged: ((Boolean) -> Unit)? = null
+
+    private val overview = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setBackgroundColor(Color.BLACK)          // --hd-surface-home
+        visibility = View.GONE
+        isClickable = true
+        fun divider() = View(context).apply { setBackgroundColor(0x29FFFFFF) }   // --hd-c-divider on dark
+        events?.let { addView(it, LinearLayout.LayoutParams(dp(SIDE_DP), -1)); addView(divider(), LinearLayout.LayoutParams(1, -1)) }
+        addView(windows, LinearLayout.LayoutParams(0, -1, 1f))
+        addView(divider(), LinearLayout.LayoutParams(1, -1))
+        addView(apps, LinearLayout.LayoutParams(dp(SIDE_DP), -1))
+    }
+
+    init {
+        addView(overview, LayoutParams(-1, -1))
+    }
+
+    val shown get() = overview.visibility == View.VISIBLE
+
+    fun show(on: Boolean) {
+        if (on == shown) return
+        overview.visibility = if (on) View.VISIBLE else View.GONE
+        if (on) {
+            overview.alpha = 0f
+            overview.animate().alpha(1f).setDuration(150).start()
+        }
+        onShownChanged?.invoke(on)
+    }
+
+    /** Keeps the Overview clear of the dock and bars (the desktop behind still runs edge to edge). */
+    fun setBars(left: Int, right: Int) = overview.setPadding(left, 0, right, 0)
+
+    /** Super went down with no other key yet: released alone, it closes the Overview (while it has the focus, the key
+     *  comes here, not to the system's Super gesture). */
+    private var superAlone = false
+
+    /** Home's keys first (see HomeActivity.dispatchKeyEvent): true when the Overview took the key. */
+    fun handleKey(event: android.view.KeyEvent): Boolean {
+        val k = event.keyCode
+        val isSuper = k == android.view.KeyEvent.KEYCODE_META_LEFT || k == android.view.KeyEvent.KEYCODE_META_RIGHT
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) superAlone = isSuper && event.repeatCount == 0 || (superAlone && isSuper)
+        if (shown && isSuper) {
+            if (event.action == android.view.KeyEvent.ACTION_UP && superAlone) show(false)
+            return true
+        }
+        // Esc closes the Overview, as Super does.
+        if (shown && k == android.view.KeyEvent.KEYCODE_ESCAPE) {
+            if (event.action == android.view.KeyEvent.ACTION_UP) show(false)
+            return true
+        }
+        return false
+    }
+}

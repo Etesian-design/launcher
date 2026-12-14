@@ -36,6 +36,40 @@ class ProxyService : Service() {
         val want = DesktopDock.isDesktopDisplay(id)
         if (want && id !in docks) runCatching { DesktopDock(this, id).also { it.start() } }.getOrNull()?.let { docks[id] = it }
         if (!want) docks.remove(id)?.stop()
+        syncKeys()
+    }
+
+    /**
+     * Super tapped alone (All apps) and Super+Tab (Recents) come to the recents app, which this launcher is. While a
+     * desktop is shown they open its Overview on the display the key was pressed on; a phone alone keeps Android's.
+     */
+    private val keys = android.hardware.input.InputManager.KeyGestureEventHandler { event, _ ->
+        if (event.action == android.hardware.input.KeyGestureEvent.ACTION_GESTURE_COMPLETE) {
+            val d = event.displayId.takeIf { it in docks } ?: docks.keys.firstOrNull()
+            if (d != null) main.post { toggleOverview(d) }
+        }
+    }
+    private var keysOn = false
+
+    private fun syncKeys() {
+        val im = getSystemService(android.hardware.input.InputManager::class.java) ?: return
+        val want = docks.isNotEmpty()
+        if (want == keysOn) return
+        runCatching {
+            if (want) im.registerKeyGestureEventHandler(listOf(
+                android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_ALL_APPS,
+                android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_RECENT_APPS), keys)
+            else im.unregisterKeyGestureEventHandler(keys)
+            keysOn = want
+        }.onFailure { android.util.Log.w("EtesianDock", "key gestures", it) }
+    }
+
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun toggleOverview(displayId: Int) = runCatching {
+        startActivity(Intent(this, com.bompotis.etesian.launcher.HomeActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(com.bompotis.etesian.launcher.HomeActivity.EXTRA_OVERVIEW, true),
+            android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
     }
 
     private val displays = object : android.hardware.display.DisplayManager.DisplayListener {
@@ -75,7 +109,10 @@ class ProxyService : Service() {
             val cr = contentResolver
             if (android.provider.Settings.Secure.getInt(cr, "etesian_gestures", 0) != 1)
                 android.provider.Settings.Secure.putInt(cr, "etesian_gestures", 1)
-            if (android.provider.Settings.Secure.getString(cr, "etesian_bottom_bar") == null)
+            // A PC has no N9 back bar: windows have their own title bars, and the dock is the way around.
+            if (DesktopDock.isDesktopBuild())
+                android.provider.Settings.Secure.putInt(cr, "etesian_bottom_bar", 0)
+            else if (android.provider.Settings.Secure.getString(cr, "etesian_bottom_bar") == null)
                 android.provider.Settings.Secure.putInt(cr, "etesian_bottom_bar", 1)
         }
         // The bottom-hold peek needs the app list even before home is first shown.
@@ -95,6 +132,7 @@ class ProxyService : Service() {
         runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(displays) }
         docks.values.forEach { it.stop() }
         docks.clear()
+        syncKeys()
         gestures = null
         super.onDestroy()
     }
@@ -142,7 +180,8 @@ class ProxyService : Service() {
         override fun onNavButtonsDarkIntensityChanged(darkIntensity: Float) {}
         override fun onNavigationBarLumaSamplingEnabled(displayId: Int, enable: Boolean) {}
         override fun enterStageSplitFromRunningApp(displayId: Int, leftOrTop: Boolean) {}
-        override fun onTaskbarToggled() {}
+        // Super tapped alone: on a desktop, the Overview opens (or closes) on the display in front.
+        override fun onTaskbarToggled() { main.post { docks.keys.firstOrNull()?.let(::toggleOverview) } }
         override fun updateWallpaperVisibility(displayId: Int, visible: Boolean) {}
         override fun checkNavBarModes(displayId: Int) {}
         override fun finishBarAnimations(displayId: Int) {}

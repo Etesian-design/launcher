@@ -31,11 +31,13 @@ class ProxyService : Service() {
 
     private var gestures: EdgeGestures? = null
     private val docks = mutableMapOf<Int, DesktopDock>()
+    private val bars = mutableMapOf<Int, MenuBar>()
 
     private fun syncDock(id: Int) {
         val want = DesktopDock.isDesktopDisplay(id)
         if (want && id !in docks) runCatching { DesktopDock(this, id).also { it.start() } }.getOrNull()?.let { docks[id] = it }
-        if (!want) docks.remove(id)?.stop()
+        if (want && id !in bars) runCatching { MenuBar(this, id) { toggleOverview(id) }.also { it.start() } }.getOrNull()?.let { bars[id] = it }
+        if (!want) { docks.remove(id)?.stop(); bars.remove(id)?.stop() }
         syncKeys()
     }
 
@@ -75,7 +77,7 @@ class ProxyService : Service() {
     private val displays = object : android.hardware.display.DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) = syncDock(id)
         override fun onDisplayChanged(id: Int) = syncDock(id)
-        override fun onDisplayRemoved(id: Int) { docks.remove(id)?.stop() }
+        override fun onDisplayRemoved(id: Int) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); syncKeys() }
     }
     private val unlockAnimation by lazy { UnlockAnimation(this) }
 
@@ -119,7 +121,8 @@ class ProxyService : Service() {
         if (com.bompotis.etesian.launcher.AppRepository.apps.isEmpty()) {
             com.bompotis.etesian.launcher.AppRepository.loadAsync(this) {}
         }
-        gestures = EdgeGestures(this).also { it.start() }
+        // The phone's edge swipes (Events, status menu, minimise) have no place on a PC: the dock and menu bar do that.
+        if (!DesktopDock.isDesktopBuild()) gestures = EdgeGestures(this).also { it.start() }
         // Desktops: a dock on every display that is one (a PC's screen, a monitor plugged into a phone).
         val dm = getSystemService(android.hardware.display.DisplayManager::class.java)
         dm.displays.forEach { syncDock(it.displayId) }
@@ -132,6 +135,8 @@ class ProxyService : Service() {
         runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(displays) }
         docks.values.forEach { it.stop() }
         docks.clear()
+        bars.values.forEach { it.stop() }
+        bars.clear()
         syncKeys()
         gestures = null
         super.onDestroy()

@@ -11,4 +11,9 @@
     <string name="belle_feeds_desc">Latest items from your feeds</string>
     <string name="belle_music_desc">Now playing, with playback controls</string>
     <string name="single_hand">Single hand mode</string>
+    <!-- The desktop (PC builds, or a phone on a monitor) -->
+    <string name="desktop_name">Desktop</string>
+    <string name="desktop_close_window">Close window</string>
+    <string name="desktop_show_desktop">Show the desktop</string>
+    <string name="desktop_overview">Overview</string>
 </resources>

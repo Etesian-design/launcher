@@ -30,6 +30,7 @@ class ProxyService : Service() {
     }
 
     private var gestures: EdgeGestures? = null
+    private var dock: DesktopDock? = null
     private val unlockAnimation by lazy { UnlockAnimation(this) }
 
     /** Starts once the user's storage is unlocked; settings and the app list live there. */
@@ -70,11 +71,15 @@ class ProxyService : Service() {
             com.bompotis.etesian.launcher.AppRepository.loadAsync(this) {}
         }
         gestures = EdgeGestures(this).also { it.start() }
+        // PC builds: the desktop's dock.
+        if (DesktopDock.isDesktop()) dock = DesktopDock(this).also { it.start() }
     }
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(unlocked) }
         gestures?.stop()
+        dock?.stop()
+        dock = null
         gestures = null
         super.onDestroy()
     }

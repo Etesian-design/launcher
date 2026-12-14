@@ -46,12 +46,30 @@ class ProxyService : Service() {
      * desktop is shown they open its Overview on the display the key was pressed on; a phone alone keeps Android's.
      */
     private val keys = android.hardware.input.InputManager.KeyGestureEventHandler { event, _ ->
-        if (event.action == android.hardware.input.KeyGestureEvent.ACTION_GESTURE_COMPLETE) {
-            val d = event.displayId.takeIf { it in docks } ?: docks.keys.firstOrNull()
-            if (d != null) main.post { toggleOverview(d) }
+        val d = event.displayId.takeIf { it in docks } ?: docks.keys.firstOrNull()
+        val start = event.action == android.hardware.input.KeyGestureEvent.ACTION_GESTURE_START
+        val back = event.modifierState and android.view.KeyEvent.META_SHIFT_ON != 0
+        if (d != null) main.post {
+            val sw = switcher(d)
+            when (event.keyGestureType) {
+                // Super alone: the Overview; while the switcher is up it picks the card instead.
+                android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_ALL_APPS ->
+                    if (!start) { if (sw.isShown) sw.close(true) else toggleOverview(d) }
+                // Alt+Tab (and Super+Tab on Etesian's PC builds): starts on the first Tab, ends when the key is let go.
+                android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_RECENT_APPS_SWITCHER ->
+                    if (start) sw.step(back) else sw.close(true)
+                // Super+Tab where the system has no release for it: each one steps; Super, Enter or a click picks.
+                else -> if (!start) sw.step(back)
+            }
         }
     }
     private var keysOn = false
+
+    private val switchers = mutableMapOf<Int, ShellSwitcher>()
+    private fun switcher(displayId: Int) = switchers.getOrPut(displayId) {
+        ShellSwitcher(createWindowContext(getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(displayId),
+            android.view.WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL, null))
+    }
 
     private fun syncKeys() {
         val im = getSystemService(android.hardware.input.InputManager::class.java) ?: return
@@ -60,7 +78,8 @@ class ProxyService : Service() {
         runCatching {
             if (want) im.registerKeyGestureEventHandler(listOf(
                 android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_ALL_APPS,
-                android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_RECENT_APPS), keys)
+                android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_RECENT_APPS,
+                android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_RECENT_APPS_SWITCHER), keys)
             else im.unregisterKeyGestureEventHandler(keys)
             keysOn = want
         }.onFailure { android.util.Log.w("EtesianDock", "key gestures", it) }
@@ -77,7 +96,7 @@ class ProxyService : Service() {
     private val displays = object : android.hardware.display.DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) = syncDock(id)
         override fun onDisplayChanged(id: Int) = syncDock(id)
-        override fun onDisplayRemoved(id: Int) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); syncKeys() }
+        override fun onDisplayRemoved(id: Int) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); switchers.remove(id)?.close(false); syncKeys() }
     }
     private val unlockAnimation by lazy { UnlockAnimation(this) }
 

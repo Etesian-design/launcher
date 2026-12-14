@@ -38,7 +38,13 @@ import com.bompotis.etesian.launcher.SystemTasks
  * recycle bin. A system panel window, so it stays over the app windows; it reserves its strip of the screen, so a
  * maximised window stops at its edge.
  */
-class DesktopDock(private val ctx: Context) {
+class DesktopDock(base: Context, private val displayId: Int) {
+    /** The dock draws on, and opens apps on, its own display: the PC's screen, or a phone's external monitor. */
+    private val ctx: Context = base.createWindowContext(
+        base.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(displayId),
+        WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL, null,
+    )
+
     companion object {
         private const val TAG = "EtesianDock"
         private const val PREFS = "dock"
@@ -46,8 +52,18 @@ class DesktopDock(private val ctx: Context) {
         /** First start: these apps are pinned, by label, in this order, when installed. */
         private val DEFAULT_PINS = listOf("Browser", "Files", "Mail", "Feeds", "Music", "Gallery", "Settings")
 
-        /** LineageOS for PCs says so in ro.build.characteristics. */
-        fun isDesktop(): Boolean = SystemProperties.get("ro.build.characteristics").split(',').contains("desktop")
+        /** LineageOS for PCs says so in ro.build.characteristics: its own screen is a desktop. */
+        fun isDesktopBuild(): Boolean = SystemProperties.get("ro.build.characteristics").split(',').contains("desktop")
+
+        /**
+         * One launcher for phones and PCs: a display is a desktop when it is the PC's screen, or a monitor a phone is
+         * connected to that the system gives its own desktop (system decorations; DeX-style). The phone's screen stays
+         * the phone home.
+         */
+        fun isDesktopDisplay(displayId: Int): Boolean =
+            if (displayId == android.view.Display.DEFAULT_DISPLAY) isDesktopBuild()
+            else runCatching { android.view.WindowManagerGlobal.getWindowManagerService()?.shouldShowSystemDecors(displayId) == true }
+                .getOrDefault(false)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -101,7 +117,7 @@ class DesktopDock(private val ctx: Context) {
                 val icon = byPkg[pkg]?.icon ?: AppRepository.iconFor(ctx, pkg) ?: return@mapNotNull null
                 Item(pkg, byPkg[pkg]?.label ?: pkg, icon, newest[pkg] ?: -1)
             }
-        val top = runCatching { ActivityTaskManager.getService().getTasks(1, false, false, android.view.Display.DEFAULT_DISPLAY) }
+        val top = runCatching { ActivityTaskManager.getService().getTasks(1, false, false, displayId) }
             .getOrNull()?.firstOrNull()?.topActivity?.packageName
         view.set(items, top)
     }
@@ -118,17 +134,19 @@ class DesktopDock(private val ctx: Context) {
         if (item.taskId >= 0 && SystemTasks.start(item.taskId, null)) return
         val intent = ctx.packageManager.getLaunchIntentForPackage(item.pkg)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED) ?: return
-        runCatching { ctx.startActivity(intent) }
+        runCatching { ctx.startActivity(intent, onThisDisplay()) }
     }
 
+    private fun onThisDisplay() = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
+
     private fun overview() = runCatching {
-        ctx.startActivity(Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ctx.startActivity(Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), onThisDisplay())
     }
 
     private fun bin() = runCatching {
         // Files keeps the recycle bin.
         ctx.packageManager.getLaunchIntentForPackage("org.lineageos.pcfiles")?.let {
-            ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), onThisDisplay())
         }
     }
 

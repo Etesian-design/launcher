@@ -30,7 +30,19 @@ class ProxyService : Service() {
     }
 
     private var gestures: EdgeGestures? = null
-    private var dock: DesktopDock? = null
+    private val docks = mutableMapOf<Int, DesktopDock>()
+
+    private fun syncDock(id: Int) {
+        val want = DesktopDock.isDesktopDisplay(id)
+        if (want && id !in docks) runCatching { DesktopDock(this, id).also { it.start() } }.getOrNull()?.let { docks[id] = it }
+        if (!want) docks.remove(id)?.stop()
+    }
+
+    private val displays = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) = syncDock(id)
+        override fun onDisplayChanged(id: Int) = syncDock(id)
+        override fun onDisplayRemoved(id: Int) { docks.remove(id)?.stop() }
+    }
     private val unlockAnimation by lazy { UnlockAnimation(this) }
 
     /** Starts once the user's storage is unlocked; settings and the app list live there. */
@@ -71,15 +83,18 @@ class ProxyService : Service() {
             com.bompotis.etesian.launcher.AppRepository.loadAsync(this) {}
         }
         gestures = EdgeGestures(this).also { it.start() }
-        // PC builds: the desktop's dock.
-        if (DesktopDock.isDesktop()) dock = DesktopDock(this).also { it.start() }
+        // Desktops: a dock on every display that is one (a PC's screen, a monitor plugged into a phone).
+        val dm = getSystemService(android.hardware.display.DisplayManager::class.java)
+        dm.displays.forEach { syncDock(it.displayId) }
+        dm.registerDisplayListener(displays, android.os.Handler(mainLooper))
     }
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(unlocked) }
         gestures?.stop()
-        dock?.stop()
-        dock = null
+        runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(displays) }
+        docks.values.forEach { it.stop() }
+        docks.clear()
         gestures = null
         super.onDestroy()
     }

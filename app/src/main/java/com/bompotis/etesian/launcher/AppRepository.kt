@@ -21,6 +21,8 @@ class AppInfo(
 
 object AppRepository {
     private const val PREFS = "apps"
+    /** LineageOS for PCs: the Linux-app bridge, whose launcher activities are empty slots. */
+    private const val PC_LINUX_APPS = "org.lineageos.pcwayland"
     private const val KEY_ORDER = "order"
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -52,6 +54,8 @@ object AppRepository {
         val all = la.getActivityList(null, user)
             // Hide the launcher itself, but keep its "Etesian settings" entry.
             .filter { it.componentName.className != HomeActivity::class.java.name }
+            // PC builds: PcWayland's launcher activities only hold its Linux apps' shortcuts.
+            .filter { it.componentName.packageName != PC_LINUX_APPS }
             .map {
                 AppInfo(
                     it.componentName,

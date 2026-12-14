@@ -559,6 +559,16 @@ class HomeActivity : ComponentActivity() {
 
     /** Home is a black screen: black on the N9, or the user's black-screen wallpaper. */
     private fun applyBackground() {
+        if (desktop != null) {
+            // A desktop shows the wallpaper behind its windows (the Overview draws its own black).
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            // The dock's strip is the navigation bar's place: the wallpaper runs under it too.
+            @Suppress("DEPRECATION") window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            @Suppress("DEPRECATION") window.statusBarColor = android.graphics.Color.TRANSPARENT
+            window.isNavigationBarContrastEnforced = false
+            return
+        }
         val cr = contentResolver
         val wall = android.provider.Settings.Secure.getInt(cr, Backgrounds.SETTING_DARK, 0) == 1
         val mode = Backgrounds.homeMode(this)

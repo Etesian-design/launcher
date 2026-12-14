@@ -74,11 +74,17 @@ class DesktopDock(base: Context, private val displayId: Int) {
     private var shown = false
 
     /** One item of the strip. [taskId] is the newest task of a running app, or -1. */
-    private class Item(val pkg: String, val label: String, val icon: Bitmap, val taskId: Int)
+    private class Item(val pkg: String, val label: String, val icon: Bitmap, val taskId: Int,
+        val component: android.content.ComponentName?, val pinned: Boolean)
 
     private val tasks = object : TaskStackListener() {
-        override fun onTaskStackChanged() { main.post { refresh() } }
+        override fun onTaskStackChanged() {
+            // Again a moment later: a task is listed before its app's process counts as running.
+            main.post { refresh() }
+            main.removeCallbacks(again); main.postDelayed(again, 800)
+        }
     }
+    private val again = Runnable { refresh() }
 
     fun start() {
         if (shown) return
@@ -94,6 +100,8 @@ class DesktopDock(base: Context, private val displayId: Int) {
         shown = false
         runCatching { ActivityTaskManager.getService().unregisterTaskStackListener(tasks) }
         RunningApps.removeListener(::refreshItems)
+        main.removeCallbacks(again)
+        view.dispose()
         runCatching { wm.removeView(view) }
     }
 
@@ -112,10 +120,10 @@ class DesktopDock(base: Context, private val displayId: Int) {
         val newest = running.groupBy { it.pkg }.mapValues { (_, e) -> e.first().taskId }
         val pinned = pins(apps).mapNotNull { byComponent[it] }
         val pinnedPkgs = pinned.map { it.component.packageName }.toSet()
-        val items = pinned.map { Item(it.component.packageName, it.label, it.icon, newest[it.component.packageName] ?: -1) } +
+        val items = pinned.map { Item(it.component.packageName, it.label, it.icon, newest[it.component.packageName] ?: -1, it.component, true) } +
             running.map { it.pkg }.distinct().filter { it !in pinnedPkgs }.mapNotNull { pkg ->
                 val icon = byPkg[pkg]?.icon ?: AppRepository.iconFor(ctx, pkg) ?: return@mapNotNull null
-                Item(pkg, byPkg[pkg]?.label ?: pkg, icon, newest[pkg] ?: -1)
+                Item(pkg, byPkg[pkg]?.label ?: pkg, icon, newest[pkg] ?: -1, byPkg[pkg]?.component, false)
             }
         val top = runCatching { ActivityTaskManager.getService().getTasks(1, false, false, displayId) }
             .getOrNull()?.firstOrNull()?.topActivity?.packageName
@@ -132,9 +140,58 @@ class DesktopDock(base: Context, private val displayId: Int) {
 
     private fun open(item: Item) {
         if (item.taskId >= 0 && SystemTasks.start(item.taskId, null)) return
-        val intent = ctx.packageManager.getLaunchIntentForPackage(item.pkg)
-            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED) ?: return
+        launch(item, 0)
+    }
+
+    /** Starts the item's own launcher entry (Files and Trash are one app with two). */
+    private fun launch(item: Item, extraFlags: Int) {
+        val intent = (item.component?.let { Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(it) }
+            ?: ctx.packageManager.getLaunchIntentForPackage(item.pkg))
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or extraFlags) ?: return
         runCatching { ctx.startActivity(intent, onThisDisplay()) }
+    }
+
+    private fun setPinned(item: Item, pin: Boolean) {
+        val c = item.component?.flattenToString() ?: return
+        val now = pins(AppRepository.apps).toMutableList()
+        if (pin && c !in now) now += c
+        if (!pin) now.remove(c)
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_PINS, now.joinToString("\n")).apply()
+        refreshItems()
+    }
+
+    /** Closes every window of the app on this display. */
+    private fun closeAll(item: Item) =
+        RunningApps.entries.filter { it.pkg == item.pkg }.forEach { SystemTasks.remove(it.taskId) }
+
+    /** Right-click on a slot: its menu, beside the dock at [x], [y] (screen pixels). */
+    private fun menu(slot: Int, items: List<Item>, x: Float, y: Float) {
+        fun d(id: Int) = ctx.getDrawable(id)
+        val list = when (slot) {
+            -1 -> listOf(
+                ShellMenu.Item(ctx.getString(R.string.desktop_overview), d(R.drawable.ic_hd_grid)) { overview() },
+                ShellMenu.Item(ctx.getString(R.string.desktop_show_desktop), d(R.drawable.ic_hd_home)) { home() })
+            items.size -> listOf(ShellMenu.Item(ctx.getString(R.string.dock_open_bin), d(R.drawable.ic_hd_delete)) { bin() })
+            else -> {
+                val it = items[slot]
+                val running = it.taskId >= 0
+                buildList {
+                    add(ShellMenu.Item(it.label, null, enabled = false) {})
+                    add(ShellMenu.Item(ctx.getString(if (running) R.string.dock_new_window else R.string.dock_open), d(R.drawable.ic_hd_window), divider = true) {
+                        launch(it, if (running) Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT else 0)
+                    })
+                    if (it.component != null) add(ShellMenu.Item(ctx.getString(if (it.pinned) R.string.dock_unpin else R.string.dock_pin), d(R.drawable.ic_hd_pin)) {
+                        setPinned(it, !it.pinned)
+                    })
+                    if (running) add(ShellMenu.Item(ctx.getString(R.string.dock_close), d(R.drawable.ic_hd_close), destructive = true, divider = true) { closeAll(it) })
+                }
+            }
+        }
+        ShellMenu.show(ctx, x, y, list)
+    }
+
+    private fun home() = runCatching {
+        ctx.startActivity(Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), onThisDisplay())
     }
 
     private fun onThisDisplay() = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
@@ -215,8 +272,10 @@ class DesktopDock(base: Context, private val displayId: Int) {
         }
 
         fun set(items: List<Item>, active: String?) {
+            val resize = items.size != this.items.size
             this.items = items; this.active = active
-            requestLayout(); invalidate()
+            if (resize) requestLayout()
+            invalidate()
         }
 
         /** Slots from the top: -1 Overview, 0..n-1 items, n the bin; with their top edges. */
@@ -311,12 +370,36 @@ class DesktopDock(base: Context, private val displayId: Int) {
 
         override fun onHoverEvent(e: android.view.MotionEvent): Boolean {
             val s = if (e.actionMasked == android.view.MotionEvent.ACTION_HOVER_EXIT) NONE else slotAt(e.y) ?: NONE
-            if (s != pressed) { pressed = s; invalidate() }
+            if (s != pressed) {
+                pressed = s; invalidate()
+                // The item's name beside it, after a moment's rest (the shell's tooltips).
+                if (s == NONE) tip.hide() else {
+                    val loc = IntArray(2).also { getLocationOnScreen(it) }
+                    val top = slots().first { it.first == s }.second
+                    val label = when (s) { -1 -> ctx.getString(R.string.desktop_overview); items.size -> ctx.getString(R.string.dock_bin); else -> items[s].label }
+                    tip.show(label, loc[0] + stripRect.right + dp(8f), loc[1] + top + icon / 2)
+                }
+            }
             return true
         }
 
+        fun dispose() { tip.hide(); ShellMenu.dismiss() }
+
+        private var secondary = false
+        private val tip = ShellTooltip(ctx)
+
         override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
             if (!stripRect.contains(e.x, e.y)) return false
+            tip.hide()
+            if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN && e.isButtonPressed(android.view.MotionEvent.BUTTON_SECONDARY)) {
+                val s = slotAt(e.y) ?: return true
+                val loc = IntArray(2).also { getLocationOnScreen(it) }
+                val top = slots().first { it.first == s }.second
+                menu(s, items, loc[0] + stripRect.right + dp(8f), loc[1] + top)
+                secondary = true
+                return true
+            }
+            if (secondary) { if (e.actionMasked == android.view.MotionEvent.ACTION_UP) secondary = false; return true }
             if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
                 when (val s = slotAt(e.y)) {
                     null -> {}

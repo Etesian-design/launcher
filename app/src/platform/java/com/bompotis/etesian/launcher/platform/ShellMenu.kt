@@ -28,8 +28,11 @@ class ShellMenu private constructor(private val ctx: Context, private val items:
         private var open: ShellMenu? = null
 
         /** Opens a menu with its top-left corner at ([x], [y]) on [ctx]'s display (pixels), closing any other. */
+        val isOpen get() = open != null
+
         fun show(ctx: Context, x: Float, y: Float, items: List<Item>) {
             open?.close()
+            ShellTooltip.hideAll()
             if (items.isEmpty()) return
             open = ShellMenu(ctx, items, x, y).also { it.add() }
         }

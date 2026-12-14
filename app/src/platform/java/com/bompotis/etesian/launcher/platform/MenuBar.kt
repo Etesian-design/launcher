@@ -147,7 +147,10 @@ class MenuBar(base: Context, private val displayId: Int, private val onOverview:
     private fun height(): Int {
         val top = runCatching { wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top }
             .getOrDefault(0)
-        return if (top > 0) top else dp(30f).toInt()
+        if (top > 0) return top
+        // Before SystemUI's bar is up: its height from the framework, as SystemUI sizes it.
+        val id = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id != 0) ctx.resources.getDimensionPixelSize(id) else dp(30f).toInt()
     }
 
     private fun layoutParams() = WindowManager.LayoutParams(

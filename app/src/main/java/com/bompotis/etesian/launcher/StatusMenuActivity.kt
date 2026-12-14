@@ -74,6 +74,22 @@ class StatusMenuActivity : Activity() {
             // Tapping the dimmed area closes the menu.
             setOnClickListener { close() }
         }
+        if (intent.getBooleanExtra(EXTRA_DESKTOP, false)) {
+            // The desktop's status menu (etesian-design XStatusPanel): a card dropping from the menu bar's status icons
+            // at the top right, over the windows, not dimming them.
+            root.setBackgroundColor(0)
+            @Suppress("DEPRECATION") window.navigationBarColor = 0
+            window.isNavigationBarContrastEnforced = false
+            val bar = resources.getDimensionPixelSize(resources.getIdentifier("status_bar_height", "dimen", "android"))
+            panel.background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xF7141414.toInt()); cornerRadius = dp(8f).toFloat(); setStroke(1, 0x29FFFFFF)
+            }
+            panel.elevation = dp(16f).toFloat()
+            panel.setPadding(mp(5f), mp(8f), mp(5f), mp(6f))
+            panel.layoutParams = FrameLayout.LayoutParams(dp(380f), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+                topMargin = bar + dp(4f); rightMargin = dp(8f)
+            }
+        }
         setContentView(root)
         build()
         torchId = runCatching {
@@ -94,6 +110,9 @@ class StatusMenuActivity : Activity() {
                     pendingRelease?.let { pendingRelease = null; release(it) }
                 }
             })
+        } else if (intent.getBooleanExtra(EXTRA_DESKTOP, false)) {
+            panel.alpha = 0f; panel.translationY = -dp(8f).toFloat()
+            panel.animate().alpha(1f).translationY(0f).setDuration(150).start()
         } else {
             panel.translationY = -dp(400f).toFloat()
             panel.animate().translationY(0f).setDuration(220).start()
@@ -196,7 +215,7 @@ class StatusMenuActivity : Activity() {
     private fun build() {
         panel.removeAllViews(); rows.clear()
         // Edit mode: a solid page down to the edit bar, so nothing behind shows between the blocks and Done / Add item.
-        (panel.parent as? FrameLayout)?.setBackgroundColor(if (editing) N9.BACKGROUND else DIM)
+        (panel.parent as? FrameLayout)?.setBackgroundColor(if (editing) N9.BACKGROUND else if (intent.getBooleanExtra(EXTRA_DESKTOP, false)) 0 else DIM)
         panel.layoutParams?.height = if (editing) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
         if (editing) panel.setPadding(panel.paddingLeft, panel.paddingTop, panel.paddingRight, dp(64f) + bottomInset() + dp(16f))
         else panel.setPadding(panel.paddingLeft, panel.paddingTop, panel.paddingRight, dp(6f))
@@ -213,7 +232,16 @@ class StatusMenuActivity : Activity() {
         if (Extras.on(this, Extras.PRIVACY)) privacyRow()?.let { panel.addView(it) }
         recordingRow()?.let { panel.addView(it) }
         ongoingRows().forEach { panel.addView(it) }
-        listOf("wifi", "data", "bt", "flight", "rotate").forEach { addRow(it) }
+        // Only what the device has: no Mobile data without a modem, no Auto-rotate on a desktop's monitor.
+        val pm = packageManager
+        listOf("wifi", "data", "bt", "flight", "rotate").filter {
+            when (it) {
+                "data" -> pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY_DATA)
+                "rotate" -> !intent.getBooleanExtra(EXTRA_DESKTOP, false)
+                "bt" -> pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_BLUETOOTH)
+                else -> true
+            }
+        }.forEach { addRow(it) }
         panel.addView(BrightnessBar(this))
         // No Settings button: the N9 status menu never had one (Settings is an app).
     }
@@ -474,6 +502,8 @@ class StatusMenuActivity : Activity() {
 
     companion object {
         const val EXTRA_DRAG = "drag"
+        /** Open as the desktop's dropdown under the menu bar. */
+        const val EXTRA_DESKTOP = "desktop"
         private var live: java.lang.ref.WeakReference<StatusMenuActivity>? = null
         private var fingerY = 0f
         private var pendingRelease: Float? = null

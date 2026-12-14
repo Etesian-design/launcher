@@ -336,6 +336,15 @@
                 <action android:name="com.bompotis.etesian.launcher.SHADE" />
             </intent-filter>
         </receiver>
+        <!-- The desktop's Events panel, dropped from the menu bar's clock. -->
+        <activity
+            android:name=".EventsPanelActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="com.bompotis.etesian.launcher.eventspanel"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name=".StatusMenuActivity"
             android:exported="false"

@@ -1,7 +1,6 @@
 package com.bompotis.etesian.launcher.platform
 
 import android.app.ActivityTaskManager
-import android.app.StatusBarManager
 import android.app.TaskStackListener
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
@@ -183,8 +182,17 @@ class MenuBar(base: Context, private val displayId: Int, private val onOverview:
         ShellMenu.show(ctx, x, y, items)
     }
 
+    /** The clock and the Events count drop the Events panel. */
+    private fun eventsPanel() = runCatching {
+        ctx.startActivity(Intent(ctx, com.bompotis.etesian.launcher.EventsPanelActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
+    }
+
+    /** The status icons open Etesian's status menu, dropped from them as a card. */
     private fun statusMenu() = runCatching {
-        ctx.getSystemService(StatusBarManager::class.java).expandSettingsPanel()
+        ctx.startActivity(Intent(ctx, com.bompotis.etesian.launcher.StatusMenuActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(com.bompotis.etesian.launcher.StatusMenuActivity.EXTRA_DESKTOP, true),
+            android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
     }
 
     // ---------- the view ----------
@@ -273,7 +281,7 @@ class MenuBar(base: Context, private val displayId: Int, private val onOverview:
             when (boxAt(e.x, e.y)) {
                 appBox -> appMenu(appBox.left, height.toFloat())
                 statusBox -> statusMenu()
-                clockBox -> onOverview()
+                clockBox -> eventsPanel()
             }
             return true
         }

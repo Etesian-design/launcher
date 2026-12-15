@@ -15,7 +15,7 @@ import android.widget.LinearLayout
  * in the middle, the apps on the right, in the N9 home's order. Its columns are home's own views, so the phone and the
  * desktop share one launcher and one set of views.
  */
-class DesktopHome(context: Context, events: View?, windows: View, apps: View, widgets: View? = null) : FrameLayout(context) {
+class DesktopHome(context: Context, panes: List<View>, widgets: View? = null) : FrameLayout(context) {
     companion object {
         /** The shell's Overview side columns (XShell OV_SIDE). */
         private const val SIDE_DP = 380f
@@ -41,11 +41,16 @@ class DesktopHome(context: Context, events: View?, windows: View, apps: View, wi
         setBackgroundColor(Color.BLACK)          // --hd-surface-home
         visibility = View.GONE
         isClickable = true
-        fun divider() = View(context).apply { setBackgroundColor(0x29FFFFFF) }   // --hd-c-divider on dark
-        events?.let { addView(it, LinearLayout.LayoutParams(dp(SIDE_DP), -1)); addView(divider(), LinearLayout.LayoutParams(1, -1)) }
-        addView(windows, LinearLayout.LayoutParams(0, -1, 1f))
-        addView(divider(), LinearLayout.LayoutParams(1, -1))
-        addView(apps, LinearLayout.LayoutParams(dp(SIDE_DP), -1))
+    }
+
+    /** The panes in the user's order (Settings → Desktop); Open windows ([windows]) takes the room the others leave. */
+    fun setPanes(panes: List<View>, windows: View) {
+        overview.removeAllViews()
+        panes.forEachIndexed { i, v ->
+            (v.parent as? android.view.ViewGroup)?.removeView(v)
+            if (i > 0) overview.addView(View(context).apply { setBackgroundColor(0x29FFFFFF) }, LinearLayout.LayoutParams(1, -1))   // --hd-c-divider on dark
+            overview.addView(v, if (v === windows) LinearLayout.LayoutParams(0, -1, 1f) else LinearLayout.LayoutParams(dp(SIDE_DP), -1))
+        }
     }
 
     /** A right-click on the desktop itself (not the Overview). */

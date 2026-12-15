@@ -41,6 +41,7 @@ class SettingsActivity : AppCompatActivity() {
         val SECTIONS = listOf(
             // Home screen and gestures are one page (2026-11-27, owner): the home views' options sit with the deck.
             Section("gestures", "Home screen and gestures", "Views, edge swipes, swipes with two and three fingers", R.drawable.ic_set_home),
+            Section("desktop", "Desktop", "The desktop menu's panes: order, add, remove", R.drawable.ic_set_open),
             Section("apps", "Applications", "Grid, icons, search, private space", R.drawable.ic_set_apps),
             Section("events", "Events and notifications", "Feeds, weather, notifications", R.drawable.ic_set_events),
             Section("status", "Status menu", "Toggles, sliders, music, modes", R.drawable.ic_set_status),
@@ -473,7 +474,7 @@ class SettingsActivity : AppCompatActivity() {
                     }
                 }.apply { key = "quick_brightness"; layoutResource = R.layout.pref_quick_brightness; isSelectable = false })
                 // Then one row per sub page, N9 style (icon, title, what's inside).
-                SECTIONS.filter { it.main && (it.key !in setOf("singlehand", "lock", "toolbar") || SystemTasks.available(ctx)) }.forEach { sec ->
+                SECTIONS.filter { it.main && (it.key !in setOf("singlehand", "lock", "toolbar", "desktop") || SystemTasks.available(ctx)) }.forEach { sec ->
                     screen.addPreference(Preference(ctx).apply {
                         key = "section_${sec.key}"
                         title = sec.title; summary = sec.summary
@@ -498,7 +499,7 @@ class SettingsActivity : AppCompatActivity() {
                 "Medical details" to "emergency", "Emergency contacts" to "emergency", "Share sheet" to "sharing",
                 "Networks" to "sharing", "Priority people" to "priority", "Dismissed notifications" to "dismissed",
                 "Feeds" to "feeds", "Feeds shown in Events" to "feeds", "Notifications shown as feeds" to "feeds",
-                "Connections" to "feeds")
+                "Connections" to "feeds", "Desktop menu" to "desktop")
             val hidden = preferenceManager.createPreferenceScreen(ctx)
             fun category(title: String) = PreferenceCategory(ctx).apply {
                 this.title = title
@@ -680,6 +681,9 @@ class SettingsActivity : AppCompatActivity() {
             if (Glance.installed(ctx)) switch(search, Prefs.SEARCH_EVERYTHING, "Search everything",
                 "Below the applications: contacts, messages, notifications, shortcuts, files, settings, news and the web, from Glance",
                 true).also { if (section == "apps") it.dependency = Prefs.SEARCH_ENABLED }
+
+            // Desktop: the desktop menu's panes, as the home screen's deck (owner 2026-12-15).
+            category("Desktop menu").also { if (section == "desktop") it.title = null }.addPreference(DesktopPanesView.Row(ctx))
 
             // Built into the ROM, Etesian owns the system gestures.
             if (SystemTasks.available(ctx)) {

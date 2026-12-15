@@ -191,18 +191,17 @@ open class HomeActivity : ComponentActivity() {
             dw.onWidgetMenu = { x, y, remove ->
                 Platform.shellMenu?.invoke(this, x, y, listOf(Platform.MenuRow(getString(R.string.desktop_remove_widget), R.drawable.ic_hd_delete, true, remove)))
             }
-            desktop = DesktopHome(this, ev, switcher, apps, dw).also { d ->
-                d.onShownChanged = { on -> if (on) { RunningApps.sync(this); switcher.onShown(); apps.onShown() } }
+            desktop = DesktopHome(this, emptyList(), dw).also { d ->
+                d.onShownChanged = { on -> if (on) { RunningApps.sync(this); deskPanes().forEach { it.onShown() } } }
                 d.onContextMenu = { x, y -> Platform.desktopMenu?.invoke(this, x, y) { dw.add(x, y) } }
                 // Back to the window that was in front, over the desktop.
                 d.onDismissed = { SystemTasks.recent(this, 1).firstOrNull()?.let { SystemTasks.start(it.id, DeskMotion.still(this)) } }
             }
+            syncDeskPanes()
             setContentView(desktop)
             ViewCompat.setOnApplyWindowInsetsListener(desktop!!) { _, insets ->
                 bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-                val top = bars.top + dp(16f)
-                desktop!!.setBars(bars.left, bars.right)
-                listOf<HomePage>(ev, switcher, apps).forEach { it.applyInsets(0, top, 0, bars.bottom) }
+                deskInsets()
                 apps.setImeInset(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
                 insets
             }
@@ -221,6 +220,34 @@ open class HomeActivity : ComponentActivity() {
     }
 
     /** (Re)creates the views from the gesture deck: the deck's cards in order, and the hooks' swipe-only views. */
+    /** The desktop menu's panes as last set up, by id (Settings → Desktop). */
+    private var deskOrder: List<String> = emptyList()
+
+    private fun deskPane(id: String): HomePage? = when (id) {
+        DesktopPanes.EVENTS -> events; DesktopPanes.WINDOWS -> switcher; DesktopPanes.APPS -> apps
+        DesktopPanes.GLANCE -> news ?: NewsPage(this).also { news = it }
+        else -> null
+    }
+
+    private fun deskPanes() = deskOrder.mapNotNull { deskPane(it) }
+
+    /** Lays the desktop menu out in the user's order; again whenever it changes. */
+    private fun syncDeskPanes() {
+        val d = desktop ?: return
+        val order = DesktopPanes.order(this)
+        if (order == deskOrder) return
+        deskOrder = order
+        d.setPanes(deskPanes().map { it as View }, switcher)
+        deskInsets()
+    }
+
+    private fun deskInsets() {
+        val d = desktop ?: return
+        val top = bars.top + dp(16f)
+        d.setBars(bars.left, bars.right)
+        deskPanes().forEach { it.applyInsets(0, top, 0, bars.bottom) }
+    }
+
     private fun buildPages() {
         if (desktop != null) return
         val deck = Prefs.gestureDeck(this)
@@ -626,6 +653,7 @@ open class HomeActivity : ComponentActivity() {
         resumed = true
         if (Extras.on(this, Extras.GLANCE)) Thread { Agenda.publishGlance(applicationContext) }.start()
         buildPages()
+        syncDeskPanes()
         applyBackground()
         apps.reloadSettings()
         RunningApps.prune(this)

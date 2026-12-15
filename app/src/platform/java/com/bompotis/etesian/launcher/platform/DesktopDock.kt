@@ -153,9 +153,17 @@ class DesktopDock(base: Context, private val displayId: Int) {
     }
 
     private fun open(item: Item) {
+        // A monitor's dock brings the app's window to the monitor, even when it was last open on the phone.
+        if (item.taskId >= 0 && displayId != android.view.Display.DEFAULT_DISPLAY) bringHere(item.taskId)
         if (item.taskId >= 0 && SystemTasks.start(item.taskId, null)) return
         launch(item, 0)
     }
+
+    private fun bringHere(taskId: Int) = runCatching {
+        val atm = android.app.ActivityTaskManager.getService()
+        val elsewhere = atm.getAllRootTaskInfosOnDisplay(android.view.Display.DEFAULT_DISPLAY).any { it.taskId == taskId }
+        if (elsewhere) atm.moveRootTaskToDisplay(taskId, displayId)
+    }.onFailure { android.util.Log.w("EtesianDock", "move to display", it) }
 
     /** Starts the item's own launcher entry (Files and Trash are one app with two). */
     private fun launch(item: Item, extraFlags: Int) {

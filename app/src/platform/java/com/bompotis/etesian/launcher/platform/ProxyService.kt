@@ -25,6 +25,8 @@ class ProxyService : Service() {
 
     companion object {
         private const val TAG = "EtesianProxy"
+        private const val TOUCHPAD_CHANNEL = "etesian_monitor"
+        private const val TOUCHPAD_NOTE = 0x7e7a
         @Volatile var systemUi: ISystemUiProxy? = null
         @Volatile var splitScreen: ISplitScreen? = null
         @Volatile var recentTasks: IRecentTasks? = null
@@ -74,7 +76,27 @@ class ProxyService : Service() {
             onSide = { previousWindow() }).also { it.start() }
         if (!want) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); pads.remove(id)?.stop() }
         syncKeys()
+        syncTouchpadNote()
     }
+
+    /** A phone with a monitor's desktop offers its own screen as the touchpad (a PC has a mouse). */
+    private fun syncTouchpadNote() = runCatching {
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        val monitor = docks.keys.firstOrNull { it != android.view.Display.DEFAULT_DISPLAY }
+        if (monitor == null || DesktopDock.isDesktopBuild()) { nm.cancel(TOUCHPAD_NOTE); return@runCatching }
+        nm.createNotificationChannel(android.app.NotificationChannel(TOUCHPAD_CHANNEL, getString(R.string.touchpad_channel),
+            android.app.NotificationManager.IMPORTANCE_LOW))
+        val tap = android.app.PendingIntent.getActivity(this, 0, PhoneTouchpad.intent(this, monitor),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify(TOUCHPAD_NOTE, android.app.Notification.Builder(this, TOUCHPAD_CHANNEL)
+            .setSmallIcon(R.drawable.ic_hd_window)
+            .setContentTitle(getString(R.string.touchpad_notify_title))
+            .setContentText(getString(R.string.touchpad_notify_text))
+            .setContentIntent(tap)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .build())
+    }.onFailure { Log.w(TAG, "touchpad note", it) }
 
     /**
      * Super tapped alone (All apps) and Super+Tab (Recents) come to the recents app, which this launcher is. While a
@@ -134,7 +156,7 @@ class ProxyService : Service() {
             if (id !in docks) listOf(500L, 1500L, 4000L).forEach { later.postDelayed({ syncDock(id) }, it) }
         }
         override fun onDisplayChanged(id: Int) = syncDock(id)
-        override fun onDisplayRemoved(id: Int) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); switchers.remove(id)?.close(false); pads.remove(id)?.stop(); syncKeys() }
+        override fun onDisplayRemoved(id: Int) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); switchers.remove(id)?.close(false); pads.remove(id)?.stop(); syncKeys(); syncTouchpadNote() }
     }
     private val unlockAnimation by lazy { UnlockAnimation(this) }
 
@@ -221,6 +243,7 @@ class ProxyService : Service() {
         pads.values.forEach { it.stop() }
         pads.clear()
         syncKeys()
+        runCatching { getSystemService(android.app.NotificationManager::class.java).cancel(TOUCHPAD_NOTE) }
         gestures = null
         super.onDestroy()
     }

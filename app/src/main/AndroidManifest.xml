@@ -333,6 +333,18 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- ROM only (app/src/platform): the phone's screen as a touchpad for a plugged-in monitor's desktop. -->
+        <activity
+            android:name=".platform.PhoneTouchpad"
+            android:exported="false"
+            android:label="@string/touchpad_title"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.bompotis.etesian.launcher.touchpad"
+            android:excludeFromRecents="true"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            tools:ignore="MissingClass" />
+
         <!-- ROM only (app/src/platform): SystemUI binds this as the Recents provider. -->
         <service
             android:name=".platform.ProxyService"

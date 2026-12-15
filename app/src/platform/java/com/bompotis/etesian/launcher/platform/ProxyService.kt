@@ -86,8 +86,10 @@ class ProxyService : Service() {
         if (monitor == null || DesktopDock.isDesktopBuild()) { nm.cancel(TOUCHPAD_NOTE); return@runCatching }
         nm.createNotificationChannel(android.app.NotificationChannel(TOUCHPAD_CHANNEL, getString(R.string.touchpad_channel),
             android.app.NotificationManager.IMPORTANCE_LOW))
+        // On the phone's own screen, whichever display had the focus.
         val tap = android.app.PendingIntent.getActivity(this, 0, PhoneTouchpad.intent(this, monitor),
-            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+            android.app.ActivityOptions.makeBasic().setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY).toBundle())
         nm.notify(TOUCHPAD_NOTE, android.app.Notification.Builder(this, TOUCHPAD_CHANNEL)
             .setSmallIcon(R.drawable.ic_hd_window)
             .setContentTitle(getString(R.string.touchpad_notify_title))

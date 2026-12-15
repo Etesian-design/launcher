@@ -320,6 +320,10 @@ class PhoneTouchpad : Activity() {
     private var scrollX = 0f
     private var scrollY = 0f
     private var swipeY = 0f
+    private var swipeX = 0f
+    private var span = 0f         // distance between two fingers, for pinching
+    private var pinch = 0f
+    private var twoFinger = 0     // 0 undecided, 1 scrolling, 2 pinching
     private var held = 0          // mouse buttons down on the monitor
     private var pressAt = 0L
     private val pendingClick = Runnable { click(MotionEvent.BUTTON_PRIMARY) }
@@ -335,13 +339,14 @@ class PhoneTouchpad : Activity() {
             MotionEvent.ACTION_DOWN -> {
                 downAt = e.eventTime; fingers = 1; moved = false
                 startX = e.x; startY = e.y; lastX = e.x; lastY = e.y; lastT = e.eventTime
-                scrollX = 0f; scrollY = 0f; swipeY = 0f
+                scrollX = 0f; scrollY = 0f; swipeY = 0f; swipeX = 0f; twoFinger = 0; pinch = 0f
                 // A finger back down just after a tap: a double click, or a drag if it moves.
                 secondTap = taps && held == 0 && e.eventTime - lastTapAt < DOUBLE_MS
                 if (secondTap) main.removeCallbacks(pendingClick)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 fingers = maxOf(fingers, e.pointerCount)
+                if (e.pointerCount == 2) { span = spread(e); twoFinger = 0 }
                 lastX = cx(e); lastY = cy(e); lastT = e.eventTime
                 if (secondTap && !dragging) { click(MotionEvent.BUTTON_PRIMARY); secondTap = false }
             }
@@ -367,8 +372,8 @@ class PhoneTouchpad : Activity() {
                         // A held button (here or on the soft keys) makes it a drag.
                         if (held != 0) inject(MotionEvent.ACTION_MOVE, held) else inject(MotionEvent.ACTION_HOVER_MOVE, 0)
                     }
-                    2 -> scroll(dx, dy)
-                    else -> swipeY += dy
+                    2 -> twoFingers(e, dx, dy, slop)
+                    else -> { swipeY += dy; swipeX += dx }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -378,7 +383,8 @@ class PhoneTouchpad : Activity() {
                     e.actionMasked == MotionEvent.ACTION_CANCEL -> {}
                     fingers >= 3 -> {
                         val far = 60 * resources.displayMetrics.density
-                        if (swipeY < -far) open(overview = true) else if (swipeY > far) open(overview = false)
+                        if (abs(swipeX) > abs(swipeY)) { if (abs(swipeX) > far) previousWindow() }
+                        else if (swipeY < -far) open(overview = true) else if (swipeY > far) open(overview = false)
                     }
                     held != 0 -> {}
                     fingers == 2 && quick && on(RIGHT_TAP_KEY) -> click(MotionEvent.BUTTON_SECONDARY)
@@ -399,10 +405,44 @@ class PhoneTouchpad : Activity() {
         return (cursor?.density ?: phone) / phone * (1.4f + min(speed * 1.6f, 3f)) * user
     }
 
+    private fun spread(e: MotionEvent) = hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1))
+
+    /** Two fingers either scroll or pinch, decided by the first clear movement and kept for the gesture. */
+    private fun twoFingers(e: MotionEvent, dx: Float, dy: Float, slop: Float) {
+        val now = spread(e)
+        val ds = now - span
+        span = now
+        if (twoFinger == 0) {
+            pinch += ds; scrollX += dx; scrollY += dy
+            val pan = hypot(scrollX, scrollY)
+            if (abs(pinch) > slop * 2 && abs(pinch) > pan * 1.5f) { twoFinger = 2; scrollX = 0f; scrollY = 0f; pinch = 0f }
+            else if (pan > slop) { twoFinger = 1; pinch = 0f }
+            return
+        }
+        if (twoFinger == 1) { scroll(dx, dy); return }
+        // Pinch to zoom: Ctrl and the wheel, as desktop browsers and viewers zoom.
+        pinch += ds
+        val step = 40 * resources.displayMetrics.density
+        if (abs(pinch) < step) return
+        val notches = pinch / step
+        pinch = 0f
+        inject(MotionEvent.ACTION_SCROLL, held, v = notches, meta = android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_CTRL_LEFT_ON)
+    }
+
+    /** Three fingers to the side: the window before the one in front on this monitor. */
+    private fun previousWindow() = runCatching {
+        val atm = android.app.ActivityTaskManager.getService()
+        val tasks = atm.getTasks(20, false, false, target)
+            .filter { it.displayId == target && it.topActivity?.packageName != packageName }
+        tasks.getOrNull(if (tasks.firstOrNull()?.isVisible == true) 1 else 0)?.let {
+            com.bompotis.etesian.launcher.SystemTasks.start(it.taskId, null)
+        }
+    }.onFailure { android.util.Log.w("EtesianTouchpad", "previous window", it) }
+
     private fun scroll(dx: Float, dy: Float) {
         // Natural: the content follows the fingers, as on the phone; traditional: as a mouse wheel.
         val sign = if (on(NATURAL_KEY)) 1f else -1f
-        val step = 24 * resources.displayMetrics.density / (0.4f + setting(SCROLL_KEY, 5).coerceIn(1, 10) * 0.12f)
+        val step = 40 * resources.displayMetrics.density / (0.4f + setting(SCROLL_KEY, 5).coerceIn(1, 10) * 0.12f)
         scrollY += dy; scrollX += dx
         val v = sign * scrollY / step; val h = -sign * scrollX / step
         if (abs(v) < 0.1f && abs(h) < 0.1f) return
@@ -449,7 +489,7 @@ class PhoneTouchpad : Activity() {
 
     private fun click(button: Int) { press(button); release(button) }
 
-    private fun inject(kind: Int, buttons: Int, action: Int = 0, v: Float = 0f, h: Float = 0f) {
+    private fun inject(kind: Int, buttons: Int, action: Int = 0, v: Float = 0f, h: Float = 0f, meta: Int = 0) {
         val c = cursor ?: return
         val now = SystemClock.uptimeMillis()
         val props = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }
@@ -460,7 +500,7 @@ class PhoneTouchpad : Activity() {
         }
         val down = if (kind == MotionEvent.ACTION_DOWN || kind == MotionEvent.ACTION_MOVE || kind == MotionEvent.ACTION_UP ||
             kind == MotionEvent.ACTION_BUTTON_PRESS || kind == MotionEvent.ACTION_BUTTON_RELEASE) pressAt else now
-        val ev = MotionEvent.obtain(down, now, kind, 1, arrayOf(props), arrayOf(coords), 0, buttons, 1f, 1f,
+        val ev = MotionEvent.obtain(down, now, kind, 1, arrayOf(props), arrayOf(coords), meta, buttons, 1f, 1f,
             0, 0, android.view.InputDevice.SOURCE_MOUSE, 0)
         if (action != 0) ev.actionButton = action
         ev.displayId = target

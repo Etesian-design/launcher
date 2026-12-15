@@ -26,7 +26,7 @@
     <string name="dock_settings_bottom">Bottom</string>
     <string name="dock_settings_right">Right</string>
     <string name="touchpad_title">Touchpad</string>
-    <string name="touchpad_hint">Tap to click, tap twice and hold to drag. Two fingers scroll or right-click; three fingers swipe up for the Overview.</string>
+    <string name="touchpad_hint">Tap to click, tap twice and hold to drag. Two fingers scroll or right-click; pinch to zoom. Three fingers: up for the Overview, down for the desktop, sideways for the last window.</string>
     <string name="touchpad_settings">Touchpad settings</string>
     <string name="touchpad_left">Left</string>
     <string name="touchpad_right">Right</string>

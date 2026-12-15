@@ -59,13 +59,11 @@ object N9Defaults {
         }.isSuccess
     }
 
-    /** A plugged-in monitor gets the windowed desktop (Etesian's desktop home, dock and menu bar) unless the user
-     *  already chose otherwise in developer options. */
-    private fun applyDesktop(ctx: Context): Boolean {
-        val cr = ctx.contentResolver
-        val key = "force_desktop_mode_on_external_displays"
-        return runCatching { if (Settings.Global.getString(cr, key) == null) Settings.Global.putInt(cr, key, 1) }.isSuccess
-    }
+    /** A plugged-in monitor gets the windowed desktop (Etesian's desktop home, dock and menu bar). Set once: the
+     *  system already stores it as 0, and turning it off later in developer options sticks. */
+    private fun applyDesktop(ctx: Context): Boolean = runCatching {
+        Settings.Global.putInt(ctx.contentResolver, "force_desktop_mode_on_external_displays", 1)
+    }.isSuccess
 
     private fun find(ctx: Context, file: String) = runCatching {
         ctx.contentResolver.query(MediaStore.Audio.Media.INTERNAL_CONTENT_URI, arrayOf(MediaStore.Audio.Media._ID),

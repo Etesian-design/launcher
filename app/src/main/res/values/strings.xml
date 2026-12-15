@@ -18,6 +18,8 @@
     <string name="desktop_maximise_window">Maximise</string>
     <string name="desktop_restore_window">Restore</string>
     <string name="desktop_exit_full_screen">Exit full screen</string>
+    <string name="desktop_window_menu">Window</string>
+    <string name="desktop_full_screen">Full screen</string>
     <string name="desktop_show_desktop">Show the desktop</string>
     <string name="desktop_overview">Overview</string>
     <string name="desktop_add_widget">Add a widget</string>

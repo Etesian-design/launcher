@@ -18,7 +18,7 @@ import android.widget.LinearLayout
 class DesktopHome(context: Context, panes: List<View>, widgets: View? = null) : FrameLayout(context) {
     companion object {
         /** The shell's Overview side columns (XShell OV_SIDE). */
-        private const val SIDE_DP = 380f
+        const val SIDE_DP = 380f
 
         /** True on a desktop display: the PC's own screen, or any display home is started on besides the phone's. */
         fun isDesktop(activity: Activity): Boolean {

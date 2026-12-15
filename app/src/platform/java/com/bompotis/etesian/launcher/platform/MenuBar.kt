@@ -214,6 +214,15 @@ class MenuBar(base: Context, private val displayId: Int, private val onFullScree
      * screen from its title bar's menu has no title bar left, so this is the way back (Mac-like: the menu bar stays).
      */
     private fun appMenu(x: Float, y: Float) {
+        val items = listOf(
+            ShellMenu.Item(ctx.getString(R.string.desktop_show_desktop), ctx.getDrawable(R.drawable.ic_hd_home)) { home() },
+            ShellMenu.Item(ctx.getString(R.string.desktop_overview), ctx.getDrawable(R.drawable.ic_hd_grid)) { onOverview() },
+        )
+        ShellMenu.show(ctx, x, y, items)
+    }
+
+    /** Window: the window's commands, as its title bar's; a full screen window has no title bar, so this is its way out. */
+    private fun windowMenu(x: Float, y: Float) {
         // The focused root can be the desk holding the windows: the window is its top task of the app shown.
         val info = if (topTask >= 0) runCatching { ActivityTaskManager.getService().getTasks(30, false, false, displayId) }
             .getOrNull()?.firstOrNull { it.taskId == topTask || (it.isVisible && it.topActivity?.packageName == topPkg) } else null
@@ -231,21 +240,29 @@ class MenuBar(base: Context, private val displayId: Int, private val onFullScree
                 val full = b.width() >= screen.width() * 0.9f && b.height() >= screen.height() - height() - dp(8f)
                 items += ShellMenu.Item(ctx.getString(if (full) R.string.desktop_restore_window else R.string.desktop_maximise_window),
                     ctx.getDrawable(R.drawable.ic_hd_maximize)) { toggleMaximise(task, b, full) }
+                items += ShellMenu.Item(ctx.getString(R.string.desktop_full_screen), ctx.getDrawable(R.drawable.ic_hd_fullscreen)) { fullScreen(task) }
             } else {
-                items += ShellMenu.Item(ctx.getString(R.string.desktop_exit_full_screen), ctx.getDrawable(R.drawable.ic_hd_maximize)) {
+                items += ShellMenu.Item(ctx.getString(R.string.desktop_exit_full_screen), ctx.getDrawable(R.drawable.ic_hd_fullscreen_exit)) {
                     runCatching {
                         ProxyService.desktopMode!!.moveToDesktop(task,
                             com.android.wm.shell.shared.desktopmode.DesktopModeTransitionSource.KEYBOARD_SHORTCUT, null, null)
                     }.onFailure { Log.w(TAG, "exit full screen", it) }
                 }
             }
-            items += ShellMenu.Item(ctx.getString(R.string.desktop_close_window), ctx.getDrawable(R.drawable.ic_hd_close)) {
+            items += ShellMenu.Item(ctx.getString(R.string.desktop_close_window), ctx.getDrawable(R.drawable.ic_hd_close), divider = true) {
                 SystemTasks.remove(task)
             }
         }
-        items += ShellMenu.Item(ctx.getString(R.string.desktop_show_desktop), ctx.getDrawable(R.drawable.ic_hd_home), divider = info != null) { home() }
-        items += ShellMenu.Item(ctx.getString(R.string.desktop_overview), ctx.getDrawable(R.drawable.ic_hd_grid)) { onOverview() }
         ShellMenu.show(ctx, x, y, items)
+    }
+
+    /** Full screen: the window gets the whole monitor (Super+F). */
+    fun fullScreen(task: Int = topTask) {
+        if (task < 0) return
+        runCatching {
+            ProxyService.desktopMode!!.moveToFullscreen(task,
+                com.android.wm.shell.shared.desktopmode.DesktopModeTransitionSource.KEYBOARD_SHORTCUT, null)
+        }.onFailure { Log.w(TAG, "full screen", it) }
     }
 
     /** Window sizes before Maximise, for Restore. */
@@ -291,7 +308,7 @@ class MenuBar(base: Context, private val displayId: Int, private val onFullScree
         )
 
         /** Hit areas laid out by the last draw: app name, status icons, events + clock. */
-        private val appBox = RectF(); private val statusBox = RectF(); private val clockBox = RectF()
+        private val appBox = RectF(); private val windowBox = RectF(); private val statusBox = RectF(); private val clockBox = RectF()
         private var hover: RectF? = null
 
         init { setBackgroundColor(Color.BLACK) }
@@ -308,6 +325,13 @@ class MenuBar(base: Context, private val displayId: Int, private val onFullScree
             val appW = bold.measureText(app)
             appBox.set(x - dp(8f), h / 2 - dp(12f), x + appW + dp(8f), h / 2 + dp(12f))
             c.drawText(app, x, base, bold)
+            // Then Window: the window's own commands (etesian-design idea-fullscreen), when a window is in front.
+            if (topTask >= 0) {
+                val label = ctx.getString(R.string.desktop_window_menu)
+                val wx = appBox.right + dp(10f)
+                windowBox.set(wx - dp(8f), h / 2 - dp(12f), wx + text.measureText(label) + dp(8f), h / 2 + dp(12f))
+                c.drawText(label, wx, base, text)
+            } else windowBox.setEmpty()
 
             // Right, from the edge in: time, date, status icons, events count.
             x = width - dp(14f)
@@ -348,7 +372,7 @@ class MenuBar(base: Context, private val displayId: Int, private val onFullScree
             statusBox.set(x + dp(2f), h / 2 - dp(12f), right, h / 2 + dp(12f))
         }
 
-        private fun boxAt(x: Float, y: Float) = listOf(appBox, statusBox, clockBox).firstOrNull { it.contains(x, it.centerY()) }
+        private fun boxAt(x: Float, y: Float) = listOf(appBox, windowBox, statusBox, clockBox).firstOrNull { !it.isEmpty && it.contains(x, it.centerY()) }
 
         override fun onHoverEvent(e: MotionEvent): Boolean {
             if (fullScreen) {
@@ -364,6 +388,7 @@ class MenuBar(base: Context, private val displayId: Int, private val onFullScree
             if (fullScreen) { if (translationY < 0f) reveal(true); later(3000) }
             when (boxAt(e.x, e.y)) {
                 appBox -> appMenu(appBox.left, height.toFloat())
+                windowBox -> windowMenu(windowBox.left, height.toFloat())
                 statusBox -> statusMenu()
                 clockBox -> eventsPanel()
             }

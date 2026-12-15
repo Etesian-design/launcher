@@ -142,6 +142,7 @@ open class HomeActivity : ComponentActivity() {
         // The phone's own home; a monitor's desktop (DesktopHomeActivity) never takes its gestures.
         if (this !is DesktopHomeActivity) live = java.lang.ref.WeakReference(this)
         super.onCreate(savedInstanceState)
+        N9Sheet.watch(this)
         ShareActivity.sync(this)
         // Follow the switch even when it is set from outside the settings page.
         Extras.observe(applicationContext, Extras.SHARE) { ShareActivity.sync(applicationContext) }

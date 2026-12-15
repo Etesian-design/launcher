@@ -65,6 +65,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        N9Sheet.watch(this)
         // The Home screen page is now Home screen and gestures: old pins and links to it land there.
         if (intent.getStringExtra(EXTRA_SECTION) == "home") intent.putExtra(EXTRA_SECTION, "gestures")
         // Opened from the launcher's own grid, Android treats this as an in-app screen and uses

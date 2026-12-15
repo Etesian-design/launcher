@@ -43,11 +43,27 @@ class ProxyService : Service() {
         }
     }
 
+    private val pads = mutableMapOf<Int, TouchpadGestures>()
+
+    private fun showDesktop(displayId: Int) = runCatching {
+        startActivity(Intent(this, com.bompotis.etesian.launcher.HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
+    }
+
+    /** The window before the one in front (a quick Alt+Tab); with the desktop in front, the last window. */
+    private fun previousWindow() {
+        val front = runCatching { android.app.ActivityTaskManager.getService().focusedRootTaskInfo?.topActivity?.packageName }.getOrNull()
+        com.bompotis.etesian.launcher.SystemTasks.recent(this, 3).filter { it.pkg != packageName }
+            .getOrNull(if (front == packageName) 0 else 1)?.let { com.bompotis.etesian.launcher.SystemTasks.start(it.id, null) }
+    }
+
     private fun syncDock(id: Int) {
         val want = DesktopDock.isDesktopDisplay(id)
         if (want && id !in docks) runCatching { DesktopDock(this, id).also { it.start() } }.getOrNull()?.let { docks[id] = it }
         if (want && id !in bars) runCatching { MenuBar(this, id) { toggleOverview(id) }.also { it.start() } }.getOrNull()?.let { bars[id] = it }
-        if (!want) { docks.remove(id)?.stop(); bars.remove(id)?.stop() }
+        if (want && id !in pads) pads[id] = TouchpadGestures(this, id, onUp = { toggleOverview(id) }, onDown = { showDesktop(id) },
+            onSide = { previousWindow() }).also { it.start() }
+        if (!want) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); pads.remove(id)?.stop() }
         syncKeys()
     }
 
@@ -106,7 +122,7 @@ class ProxyService : Service() {
     private val displays = object : android.hardware.display.DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) = syncDock(id)
         override fun onDisplayChanged(id: Int) = syncDock(id)
-        override fun onDisplayRemoved(id: Int) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); switchers.remove(id)?.close(false); syncKeys() }
+        override fun onDisplayRemoved(id: Int) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); switchers.remove(id)?.close(false); pads.remove(id)?.stop(); syncKeys() }
     }
     private val unlockAnimation by lazy { UnlockAnimation(this) }
 
@@ -188,6 +204,8 @@ class ProxyService : Service() {
         docks.clear()
         bars.values.forEach { it.stop() }
         bars.clear()
+        pads.values.forEach { it.stop() }
+        pads.clear()
         syncKeys()
         gestures = null
         super.onDestroy()

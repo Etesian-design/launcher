@@ -29,6 +29,9 @@ object DeskTransition {
     fun options(displayId: Int?, fadeNew: Boolean): Bundle =
         ActivityOptions.makeRemoteTransition(RemoteTransition(Runner(fadeNew), "EtesianDesk")).apply {
             displayId?.let { setLaunchDisplayId(it) }
+            // A new app is a window. While the Overview is up the desk is put away, and Android would otherwise
+            // open the app full screen, with no title bar.
+            if (fadeNew) launchWindowingMode = android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
         }.toBundle()
 
     private class Runner(private val fadeNew: Boolean) : IRemoteTransition.Stub() {

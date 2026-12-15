@@ -23,19 +23,39 @@ object SystemTasks {
         val am = ctx.getSystemService(ActivityManager::class.java)
         // Android keeps tasks of killed apps as history; like MeeGo, only list apps with a live process.
         val alive = am.runningAppProcesses.orEmpty().flatMap { it.pkgList.orEmpty().toList() }.toSet()
+        fun isHome(intent: Intent, pkg: String, base: android.content.ComponentName?) =
+            intent.hasCategory(Intent.CATEGORY_HOME) || intent.hasCategory(Intent.CATEGORY_SECONDARY_HOME) ||
+                (pkg == ctx.packageName && base?.className in HOMES)
         @Suppress("DEPRECATION")
-        return am.getRecentTasks(max * 2, ActivityManager.RECENT_IGNORE_UNAVAILABLE)
+        val recents = am.getRecentTasks(max * 2, ActivityManager.RECENT_IGNORE_UNAVAILABLE)
             .mapNotNull { t ->
                 val pkg = t.baseActivity?.packageName ?: t.baseIntent.component?.packageName ?: return@mapNotNull null
                 val base = t.baseActivity ?: t.baseIntent.component
                 // Home itself, not the launcher's own applications (Etesian settings has a task of its own).
-                val home = t.baseIntent.hasCategory(Intent.CATEGORY_HOME) ||
-                    (pkg == ctx.packageName && base?.className == HomeActivity::class.java.name)
                 // Like the N9, only applications that are still open; emptied tasks linger in recents.
-                if (home || !t.isRunning || pkg !in alive) null else Task(t.taskId, pkg, base)
+                if (isHome(t.baseIntent, pkg, base) || !t.isRunning || pkg !in alive) null else Task(t.taskId, pkg, base)
             }
-            .take(max)
+        // Android's recents leave out other displays (a monitor's windows), so those come from the running tasks,
+        // which hold every display's, newest first; the order is theirs.
+        @Suppress("DEPRECATION")
+        val running = runCatching { am.getRunningTasks(max * 2) }.getOrNull().orEmpty()
+        val byId = recents.associateBy { it.id }
+        val elsewhere = running.mapNotNull { t ->
+            if (t.taskId in byId || displayOf(t) == android.view.Display.DEFAULT_DISPLAY) return@mapNotNull null
+            val base = t.baseActivity ?: t.baseIntent.component ?: return@mapNotNull null
+            if (isHome(t.baseIntent, base.packageName, base)) null else Task(t.taskId, base.packageName, base)
+        }
+        if (elsewhere.isEmpty()) return recents.take(max)
+        val extra = elsewhere.associateBy { it.id }
+        val ordered = running.mapNotNull { byId[it.taskId] ?: extra[it.taskId] }
+        return (ordered + recents.filter { r -> ordered.none { it.id == r.id } }).take(max)
     }
+
+    private val HOMES = setOf(HomeActivity::class.java.name, DesktopHomeActivity::class.java.name)
+
+    /** The display a task is on (TaskInfo.displayId, hidden from the SDK). */
+    private fun displayOf(t: ActivityManager.RunningTaskInfo): Int =
+        runCatching { android.app.TaskInfo::class.java.getField("displayId").getInt(t) }.getOrDefault(android.view.Display.DEFAULT_DISPLAY)
 
     /** The system's own snapshot of the task, scaled to [width] pixels wide. */
     fun snapshot(taskId: Int, width: Int, displayRotation: Int = 0): Bitmap? = runCatching {

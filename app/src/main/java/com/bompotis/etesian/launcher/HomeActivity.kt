@@ -10,7 +10,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
-class HomeActivity : ComponentActivity() {
+open class HomeActivity : ComponentActivity() {
 
     companion object {
         const val PAGE_EVENTS = 0
@@ -24,6 +24,16 @@ class HomeActivity : ComponentActivity() {
         const val EXTRA_OVERVIEW = "etesian.overview"
         /** Read by SystemUI (EtesianBubble): 1 while the Events view is on screen. */
         const val EVENTS_SHOWING = "etesian_events_showing"
+
+        /**
+         * Home on [displayId]: the phone's or PC's own screen has HomeActivity, one task for good; every other display
+         * (a monitor a phone is plugged into) gets its own desktop, a DesktopHomeActivity. [overview] opens the
+         * Overview, or closes it when open.
+         */
+        fun homeIntent(ctx: android.content.Context, displayId: Int, overview: Boolean = false): Intent =
+            Intent(ctx, if (displayId == android.view.Display.DEFAULT_DISPLAY) HomeActivity::class.java else DesktopHomeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .apply { if (overview) putExtra(EXTRA_OVERVIEW, true) }
 
         /** Home, showing Open applications; where minimised applications go. */
         fun switcherIntent(ctx: android.content.Context): Intent =
@@ -129,7 +139,8 @@ class HomeActivity : ComponentActivity() {
     private var resumed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        live = java.lang.ref.WeakReference(this)
+        // The phone's own home; a monitor's desktop (DesktopHomeActivity) never takes its gestures.
+        if (this !is DesktopHomeActivity) live = java.lang.ref.WeakReference(this)
         super.onCreate(savedInstanceState)
         ShareActivity.sync(this)
         // Follow the switch even when it is set from outside the settings page.
@@ -639,6 +650,18 @@ class HomeActivity : ComponentActivity() {
         // An app came up over the Overview: it was opened from it, so it goes. Not at once: Android also pauses home
         // for a moment to hand it a new intent (Super again, which closes it there).
         desktop?.let { d -> d.postDelayed({ if (!resumed) d.show(false) }, 400) }
+    }
+
+    private var topResumed = true
+
+    /**
+     * A monitor's desktop is never paused for an app on its display (every display keeps an activity resumed), so an app
+     * coming up from its Overview is seen here instead: the Overview goes, as in [onPause].
+     */
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        topResumed = isTopResumedActivity
+        if (!isTopResumedActivity) desktop?.let { d -> d.postDelayed({ if (!topResumed) d.show(false) }, 400) }
     }
 
     /**

@@ -133,6 +133,23 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/home_shortcuts" />
         </activity>
 
+        <!-- A monitor's desktop (Android's secondary home): one per display, its own tasks, never the phone's. -->
+        <activity
+            android:name=".DesktopHomeActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity="com.bompotis.etesian.launcher.desktop"
+            android:stateNotNeeded="true"
+            android:resumeWhilePausing="true"
+            android:windowSoftInputMode="adjustNothing"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.SECONDARY_HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- The Single hand mode app shortcut: toggles it and closes. -->
         <activity
             android:name=".SingleHandActivity"

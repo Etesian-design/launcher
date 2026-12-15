@@ -46,7 +46,7 @@ class ProxyService : Service() {
     private val pads = mutableMapOf<Int, TouchpadGestures>()
 
     private fun showDesktop(displayId: Int) = runCatching {
-        startActivity(Intent(this, com.bompotis.etesian.launcher.HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        startActivity(com.bompotis.etesian.launcher.HomeActivity.homeIntent(this, displayId),
             android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
     }
 
@@ -57,9 +57,18 @@ class ProxyService : Service() {
             .getOrNull(if (front == packageName) 0 else 1)?.let { com.bompotis.etesian.launcher.SystemTasks.start(it.id, null) }
     }
 
+    private val later = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun hasHome(displayId: Int): Boolean = runCatching {
+        android.app.ActivityTaskManager.getService().getAllRootTaskInfosOnDisplay(displayId)
+            .any { it.configuration.windowConfiguration.activityType == android.app.WindowConfiguration.ACTIVITY_TYPE_HOME && it.isVisible }
+    }.getOrDefault(true)
+
     private fun syncDock(id: Int) {
         val want = DesktopDock.isDesktopDisplay(id)
         if (want && id !in docks) runCatching { DesktopDock(this, id).also { it.start() } }.getOrNull()?.let { docks[id] = it }
+        // A monitor whose desktop went (the launcher restarted, say) gets it back; Android only starts it on connect.
+        if (want && id != android.view.Display.DEFAULT_DISPLAY && !hasHome(id)) showDesktop(id)
         if (want && id !in bars) runCatching { MenuBar(this, id) { toggleOverview(id) }.also { it.start() } }.getOrNull()?.let { bars[id] = it }
         if (want && id !in pads) pads[id] = TouchpadGestures(this, id, onUp = { toggleOverview(id) }, onDown = { showDesktop(id) },
             onSide = { previousWindow() }).also { it.start() }
@@ -114,13 +123,16 @@ class ProxyService : Service() {
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     private fun toggleOverview(displayId: Int) = runCatching {
-        startActivity(Intent(this, com.bompotis.etesian.launcher.HomeActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(com.bompotis.etesian.launcher.HomeActivity.EXTRA_OVERVIEW, true),
+        startActivity(com.bompotis.etesian.launcher.HomeActivity.homeIntent(this, displayId, overview = true),
             android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
     }
 
     private val displays = object : android.hardware.display.DisplayManager.DisplayListener {
-        override fun onDisplayAdded(id: Int) = syncDock(id)
+        override fun onDisplayAdded(id: Int) {
+            syncDock(id)
+            // A monitor is announced before the system gives it decorations: look again while that settles.
+            if (id !in docks) listOf(500L, 1500L, 4000L).forEach { later.postDelayed({ syncDock(id) }, it) }
+        }
         override fun onDisplayChanged(id: Int) = syncDock(id)
         override fun onDisplayRemoved(id: Int) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); switchers.remove(id)?.close(false); pads.remove(id)?.stop(); syncKeys() }
     }
@@ -198,6 +210,7 @@ class ProxyService : Service() {
     }
 
     override fun onDestroy() {
+        later.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(unlocked) }
         gestures?.stop()
         runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(displays) }

@@ -169,7 +169,7 @@ class MenuBar(base: Context, private val displayId: Int, private val onOverview:
     // ---------- actions ----------
 
     private fun home() = runCatching {
-        ctx.startActivity(Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ctx.startActivity(HomeActivity.homeIntent(ctx, displayId),
             android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
     }
 

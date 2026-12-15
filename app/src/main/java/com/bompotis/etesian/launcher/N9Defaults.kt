@@ -24,6 +24,7 @@ object N9Defaults {
         if (!prefs.getBoolean("font", false) && applyFont(ctx)) prefs.edit().putBoolean("font", true).apply()
         if (!prefs.getBoolean("sounds", false) && applySounds(ctx)) prefs.edit().putBoolean("sounds", true).apply()
         if (!prefs.getBoolean("look", false) && applyLook(ctx)) prefs.edit().putBoolean("look", true).apply()
+        if (!prefs.getBoolean("desktop", false) && applyDesktop(ctx)) prefs.edit().putBoolean("desktop", true).apply()
     }
 
     private fun applyTones(ctx: Context): Boolean {
@@ -56,6 +57,14 @@ object N9Defaults {
             Settings.Global.putString(cr, "wireless_charging_started_sound", dir + "accessory_connected.wav")
             Settings.Global.putString(cr, "low_battery_sound", dir + "battery_low.wav")
         }.isSuccess
+    }
+
+    /** A plugged-in monitor gets the windowed desktop (Etesian's desktop home, dock and menu bar) unless the user
+     *  already chose otherwise in developer options. */
+    private fun applyDesktop(ctx: Context): Boolean {
+        val cr = ctx.contentResolver
+        val key = "force_desktop_mode_on_external_displays"
+        return runCatching { if (Settings.Global.getString(cr, key) == null) Settings.Global.putInt(cr, key, 1) }.isSuccess
     }
 
     private fun find(ctx: Context, file: String) = runCatching {

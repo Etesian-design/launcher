@@ -72,7 +72,7 @@ class ProxyService : Service() {
         if (want && id !in docks) runCatching { DesktopDock(this, id).also { it.start() } }.getOrNull()?.let { docks[id] = it }
         // A monitor whose desktop went (the launcher restarted, say) gets it back; Android only starts it on connect.
         if (want && id != android.view.Display.DEFAULT_DISPLAY && !hasHome(id)) showDesktop(id)
-        if (want && id !in bars) runCatching { MenuBar(this, id) { toggleOverview(id) }.also { it.start() } }.getOrNull()?.let { bars[id] = it }
+        if (want && id !in bars) runCatching { MenuBar(this, id, onFullScreen = { docks[id]?.setAway(it) }) { toggleOverview(id) }.also { it.start() } }.getOrNull()?.let { bars[id] = it }
         if (want && id !in pads) pads[id] = TouchpadGestures(this, id, onUp = { toggleOverview(id) }, onDown = { showDesktop(id) },
             onSide = { previousWindow() }).also { it.start() }
         if (!want) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); pads.remove(id)?.stop() }

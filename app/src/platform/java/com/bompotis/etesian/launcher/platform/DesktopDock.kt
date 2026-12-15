@@ -109,6 +109,15 @@ class DesktopDock(base: Context, private val displayId: Int) {
         if (AppRepository.apps.isEmpty()) AppRepository.loadAsync(ctx) { refresh() } else refresh()
     }
 
+    /** Full screen: a window that has the whole monitor, a space of its own; the dock steps away and reserves nothing. */
+    private var away = false
+    fun setAway(on: Boolean) {
+        if (on == away || !shown) return
+        away = on
+        // Out of the window manager altogether, so it neither draws nor reserves its edge.
+        runCatching { if (on) wm.removeView(view) else wm.addView(view, layoutParams()) }.onFailure { Log.w(TAG, "away", it) }
+    }
+
     fun stop() {
         if (!shown) return
         shown = false
@@ -116,7 +125,7 @@ class DesktopDock(base: Context, private val displayId: Int) {
         RunningApps.removeListener(::refreshItems)
         main.removeCallbacks(again)
         view.dispose()
-        runCatching { wm.removeView(view) }
+        if (!away) runCatching { wm.removeView(view) }
     }
 
     private fun refresh() {
@@ -276,7 +285,7 @@ class DesktopDock(base: Context, private val displayId: Int) {
             BOTTOM -> Insets.of(0, 0, 0, reserve)
             else -> Insets.of(reserve, 0, 0, 0)
         }
-        if (!autoHide) providedInsets = arrayOf(
+        if (!autoHide && !away) providedInsets = arrayOf(
             InsetsFrameProvider(this@DesktopDock, 0, WindowInsets.Type.navigationBars())
                 .setSource(InsetsFrameProvider.SOURCE_DISPLAY).setInsetsSize(insets),
             InsetsFrameProvider(this@DesktopDock, 0, WindowInsets.Type.tappableElement())

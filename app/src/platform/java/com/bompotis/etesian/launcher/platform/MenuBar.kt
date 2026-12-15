@@ -38,7 +38,7 @@ import java.util.Date
  * menu on the left; the Events count, the status icons and the clock at the far right. Drawn by one view in a system
  * panel window over SystemUI's status bar, at its height, so the insets stay the system's.
  */
-class MenuBar(base: Context, private val displayId: Int, private val onOverview: () -> Unit) {
+class MenuBar(base: Context, private val displayId: Int, private val onFullScreen: (Boolean) -> Unit = {}, private val onOverview: () -> Unit) {
     companion object { private const val TAG = "EtesianMenuBar" }
 
     private val ctx: Context = base.createWindowContext(
@@ -144,7 +144,28 @@ class MenuBar(base: Context, private val displayId: Int, private val onOverview:
             else -> runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }
                 .getOrDefault(pkg)
         }
+        val full = topTask >= 0 && top?.configuration?.windowConfiguration?.windowingMode ==
+            android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
+        if (full != fullScreen) {
+            Log.i(TAG, "display $displayId full screen: $full (task $topTask)")
+            fullScreen = full
+            onFullScreen(full)
+            reveal(!full)
+            if (shown) runCatching { wm.updateViewLayout(view, layoutParams()) }.onFailure { Log.w(TAG, "insets", it) }
+        }
         view.invalidate()
+    }
+
+    /**
+     * Full screen: the window covers the monitor, the bar slides up out of the way and comes back while the pointer
+     * is at the top edge (Mac-like), with Exit full screen in the app's menu.
+     */
+    private var fullScreen = false
+    private val hideBar = Runnable { if (fullScreen && !ShellMenu.isOpen) reveal(false) else if (fullScreen) later() }
+    private fun later(ms: Long = 900) { main.removeCallbacks(hideBar); main.postDelayed(hideBar, ms) }
+    private fun reveal(show: Boolean) {
+        view.animate().cancel()
+        view.animate().translationY(if (show) 0f else -(view.height - dp(2f))).setDuration(160).start()
     }
 
     private fun height(): Int {
@@ -156,8 +177,10 @@ class MenuBar(base: Context, private val displayId: Int, private val onOverview:
         return if (id != 0) ctx.resources.getDimensionPixelSize(id) else dp(30f).toInt()
     }
 
+    private val barHeight by lazy { height() }
+
     private fun layoutParams() = WindowManager.LayoutParams(
-        WindowManager.LayoutParams.MATCH_PARENT, height(),
+        WindowManager.LayoutParams.MATCH_PARENT, barHeight,
         WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -165,6 +188,16 @@ class MenuBar(base: Context, private val displayId: Int, private val onOverview:
     ).apply {
         gravity = Gravity.TOP or Gravity.START
         title = "EtesianMenuBar"
+        // A monitor has no status bar of its own (SystemUI leaves it to this bar): windows stay below it, except a full
+        // screen one, which has the whole monitor.
+        if (displayId != android.view.Display.DEFAULT_DISPLAY && !fullScreen) providedInsets = arrayOf(
+            android.view.InsetsFrameProvider(this@MenuBar, 0, WindowInsets.Type.statusBars())
+                .setSource(android.view.InsetsFrameProvider.SOURCE_DISPLAY)
+                .setInsetsSize(android.graphics.Insets.of(0, barHeight, 0, 0)),
+            android.view.InsetsFrameProvider(this@MenuBar, 0, WindowInsets.Type.tappableElement())
+                .setSource(android.view.InsetsFrameProvider.SOURCE_DISPLAY)
+                .setInsetsSize(android.graphics.Insets.of(0, barHeight, 0, 0)),
+        )
         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         setFitInsetsTypes(0)
     }
@@ -318,6 +351,9 @@ class MenuBar(base: Context, private val displayId: Int, private val onOverview:
         private fun boxAt(x: Float, y: Float) = listOf(appBox, statusBox, clockBox).firstOrNull { it.contains(x, it.centerY()) }
 
         override fun onHoverEvent(e: MotionEvent): Boolean {
+            if (fullScreen) {
+                if (e.actionMasked == MotionEvent.ACTION_HOVER_EXIT) later() else { main.removeCallbacks(hideBar); if (translationY < 0f) reveal(true) }
+            }
             val b = if (e.actionMasked == MotionEvent.ACTION_HOVER_EXIT) null else boxAt(e.x, e.y)
             if (b !== hover) { hover = b; invalidate() }
             return true
@@ -325,6 +361,7 @@ class MenuBar(base: Context, private val displayId: Int, private val onOverview:
 
         override fun onTouchEvent(e: MotionEvent): Boolean {
             if (e.actionMasked != MotionEvent.ACTION_UP) return true
+            if (fullScreen) { if (translationY < 0f) reveal(true); later(3000) }
             when (boxAt(e.x, e.y)) {
                 appBox -> appMenu(appBox.left, height.toFloat())
                 statusBox -> statusMenu()

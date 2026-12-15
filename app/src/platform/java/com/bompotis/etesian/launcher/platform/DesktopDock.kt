@@ -45,8 +45,14 @@ class DesktopDock(base: Context, private val displayId: Int) {
         WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL, null,
     )
 
+    /** The icons' size, chosen from the dock's menu (etesian_dock_icon, in dp): small 36, medium 44, large 56. */
+    private val iconDp = android.provider.Settings.Secure.getInt(ctx.contentResolver, SIZE_KEY, 44).coerceIn(28, 72)
+    /** Auto-hide (etesian_dock_autohide): the dock waits off screen, reserves no room, and slides in at the left edge. */
+    private val autoHide = android.provider.Settings.Secure.getInt(ctx.contentResolver, HIDE_KEY, 0) == 1
+
     companion object {
         const val SIZE_KEY = "etesian_dock_icon"
+        const val HIDE_KEY = "etesian_dock_autohide"
         private const val TAG = "EtesianDock"
         private const val PREFS = "dock"
         private const val KEY_PINS = "pinned"
@@ -178,7 +184,10 @@ class DesktopDock(base: Context, private val displayId: Int) {
             -1 -> listOf(
                 ShellMenu.Item(ctx.getString(R.string.desktop_overview), d(R.drawable.ic_hd_grid)) { overview() },
                 ShellMenu.Item(ctx.getString(R.string.desktop_show_desktop), d(R.drawable.ic_hd_home)) { home() },
-                sizeItem(R.string.dock_small, 36, divider = true), sizeItem(R.string.dock_medium, 44), sizeItem(R.string.dock_large, 56))
+                sizeItem(R.string.dock_small, 36, divider = true), sizeItem(R.string.dock_medium, 44), sizeItem(R.string.dock_large, 56),
+                ShellMenu.Item(ctx.getString(if (autoHide) R.string.dock_keep_shown else R.string.dock_auto_hide), null, divider = true) {
+                    android.provider.Settings.Secure.putInt(ctx.contentResolver, HIDE_KEY, if (autoHide) 0 else 1)
+                })
             items.size -> listOf(ShellMenu.Item(ctx.getString(R.string.dock_open_bin), d(R.drawable.ic_hd_delete)) { bin() })
             else -> {
                 val it = items[slot]
@@ -217,8 +226,6 @@ class DesktopDock(base: Context, private val displayId: Int) {
 
     /* ---------- the window ---------- */
 
-    /** The icons' size, chosen from the dock's menu (etesian_dock_icon, in dp): small 36, medium 44, large 56. */
-    private val iconDp = android.provider.Settings.Secure.getInt(ctx.contentResolver, SIZE_KEY, 44).coerceIn(28, 72)
     private val icon get() = dp(iconDp.toFloat())
     private val pad get() = dp(6f)
     private val edge get() = dp(8f)          // from the screen edge
@@ -228,7 +235,9 @@ class DesktopDock(base: Context, private val displayId: Int) {
         WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            // Its shadow margin hangs off the screen's edge, so the strip sits [edge] from it.
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
         PixelFormat.TRANSLUCENT,
     ).apply {
         title = "EtesianDock"
@@ -237,7 +246,7 @@ class DesktopDock(base: Context, private val displayId: Int) {
         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         // The strip from the screen edge to the dock's far side, the full height: maximised windows stop there.
         val reserve = (edge * 2 + icon + pad * 2).toInt()
-        providedInsets = arrayOf(
+        if (!autoHide) providedInsets = arrayOf(
             InsetsFrameProvider(this@DesktopDock, 0, WindowInsets.Type.navigationBars())
                 .setSource(InsetsFrameProvider.SOURCE_DISPLAY).setInsetsSize(Insets.of(reserve, 0, 0, 0)),
             InsetsFrameProvider(this@DesktopDock, 0, WindowInsets.Type.tappableElement())
@@ -276,7 +285,9 @@ class DesktopDock(base: Context, private val displayId: Int) {
             viewTreeObserver.addOnComputeInternalInsetsListener { info ->
                 info.setTouchableInsets(android.view.ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
                 val r = stripRect
-                info.touchableRegion.set(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
+                // Hidden: only a sliver at the screen's edge, to bring it back.
+                if (hidden) info.touchableRegion.set(0, r.top.toInt(), (shadow - edge + dp(4f)).toInt(), r.bottom.toInt())
+                else info.touchableRegion.set(if (autoHide) 0 else r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
             }
         }
 
@@ -377,7 +388,28 @@ class DesktopDock(base: Context, private val displayId: Int) {
 
         private fun slotAt(y: Float): Int? = slots().firstOrNull { (_, top) -> y >= top && y < top + icon }?.first
 
+        var hidden = autoHide
+        private val away = -(edge + icon + pad * 2 + dp(4f))
+        // Slides away a moment after the pointer leaves, but not while one of its menus is open.
+        private val hideLater: Runnable = object : Runnable {
+            override fun run() { if (ShellMenu.isOpen) postDelayed(this, 500) else slide(true) }
+        }
+        init { if (autoHide) translationX = away }
+
+        private fun slide(hide: Boolean) {
+            if (hide == hidden) return
+            hidden = hide
+            animate().translationX(if (hide) away else 0f).setDuration(160).start()
+            // The touchable region follows.
+            requestLayout(); invalidate()
+        }
+
         override fun onHoverEvent(e: android.view.MotionEvent): Boolean {
+            if (autoHide) {
+                removeCallbacks(hideLater)
+                if (e.actionMasked == android.view.MotionEvent.ACTION_HOVER_EXIT) postDelayed(hideLater, 600)
+                else if (hidden) { slide(false); return true }
+            }
             val s = if (e.actionMasked == android.view.MotionEvent.ACTION_HOVER_EXIT) NONE else slotAt(e.y) ?: NONE
             if (s != pressed) {
                 pressed = s; invalidate()

@@ -19,6 +19,8 @@
     <string name="dock_small">Small dock</string>
     <string name="dock_medium">Medium dock</string>
     <string name="dock_large">Large dock</string>
+    <string name="dock_auto_hide">Hide the dock automatically</string>
+    <string name="dock_keep_shown">Keep the dock shown</string>
     <string name="desktop_wallpaper">Change wallpaper</string>
     <string name="desktop_display_settings">Display settings</string>
     <string name="dock_bin">Recycle bin</string>

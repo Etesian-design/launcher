@@ -123,6 +123,7 @@ class ProxyService : Service() {
         Platform.splitTasks = { first, second -> MultiWindow.split(first, second) }
         Platform.popupTask = { taskId -> MultiWindow.popup(this, taskId) }
         contentResolver.registerContentObserver(android.provider.Settings.Secure.getUriFor(DesktopDock.SIZE_KEY), false, dockSize)
+        contentResolver.registerContentObserver(android.provider.Settings.Secure.getUriFor(DesktopDock.HIDE_KEY), false, dockSize)
         Platform.desktopMenu = { activity, x, y ->
             val d = { id: Int -> activity.getDrawable(id) }
             val here = { android.app.ActivityOptions.makeBasic().setLaunchDisplayId(activity.display?.displayId ?: 0).toBundle() }

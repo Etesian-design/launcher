@@ -46,6 +46,7 @@ class DesktopDock(base: Context, private val displayId: Int) {
     )
 
     companion object {
+        const val SIZE_KEY = "etesian_dock_icon"
         private const val TAG = "EtesianDock"
         private const val PREFS = "dock"
         private const val KEY_PINS = "pinned"
@@ -164,13 +165,20 @@ class DesktopDock(base: Context, private val displayId: Int) {
     private fun closeAll(item: Item) =
         RunningApps.entries.filter { it.pkg == item.pkg }.forEach { SystemTasks.remove(it.taskId) }
 
+    /** A size row: the one in use is shown greyed. The service rebuilds the docks when it changes. */
+    private fun sizeItem(label: Int, size: Int, divider: Boolean = false) =
+        ShellMenu.Item(ctx.getString(label), null, divider = divider, enabled = size != iconDp) {
+            android.provider.Settings.Secure.putInt(ctx.contentResolver, SIZE_KEY, size)
+        }
+
     /** Right-click on a slot: its menu, beside the dock at [x], [y] (screen pixels). */
     private fun menu(slot: Int, items: List<Item>, x: Float, y: Float) {
         fun d(id: Int) = ctx.getDrawable(id)
         val list = when (slot) {
             -1 -> listOf(
                 ShellMenu.Item(ctx.getString(R.string.desktop_overview), d(R.drawable.ic_hd_grid)) { overview() },
-                ShellMenu.Item(ctx.getString(R.string.desktop_show_desktop), d(R.drawable.ic_hd_home)) { home() })
+                ShellMenu.Item(ctx.getString(R.string.desktop_show_desktop), d(R.drawable.ic_hd_home)) { home() },
+                sizeItem(R.string.dock_small, 36, divider = true), sizeItem(R.string.dock_medium, 44), sizeItem(R.string.dock_large, 56))
             items.size -> listOf(ShellMenu.Item(ctx.getString(R.string.dock_open_bin), d(R.drawable.ic_hd_delete)) { bin() })
             else -> {
                 val it = items[slot]
@@ -209,7 +217,9 @@ class DesktopDock(base: Context, private val displayId: Int) {
 
     /* ---------- the window ---------- */
 
-    private val icon get() = dp(44f)
+    /** The icons' size, chosen from the dock's menu (etesian_dock_icon, in dp): small 36, medium 44, large 56. */
+    private val iconDp = android.provider.Settings.Secure.getInt(ctx.contentResolver, SIZE_KEY, 44).coerceIn(28, 72)
+    private val icon get() = dp(iconDp.toFloat())
     private val pad get() = dp(6f)
     private val edge get() = dp(8f)          // from the screen edge
     private val shadow get() = dp(32f)        // room for the drop shadow around the strip

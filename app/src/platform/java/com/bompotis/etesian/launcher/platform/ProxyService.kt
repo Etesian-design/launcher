@@ -34,6 +34,15 @@ class ProxyService : Service() {
     private val docks = mutableMapOf<Int, DesktopDock>()
     private val bars = mutableMapOf<Int, MenuBar>()
 
+    /** The dock's icon size changed: each dock is built again at the new size. */
+    private val dockSize by lazy {
+        object : android.database.ContentObserver(main) {
+            override fun onChange(selfChange: Boolean) {
+                docks.keys.toList().forEach { id -> docks.remove(id)?.stop(); syncDock(id) }
+            }
+        }
+    }
+
     private fun syncDock(id: Int) {
         val want = DesktopDock.isDesktopDisplay(id)
         if (want && id !in docks) runCatching { DesktopDock(this, id).also { it.start() } }.getOrNull()?.let { docks[id] = it }
@@ -113,6 +122,7 @@ class ProxyService : Service() {
         Platform.launchOptions = { onReady -> RestoreTransition.launchOptions(onReady) }
         Platform.splitTasks = { first, second -> MultiWindow.split(first, second) }
         Platform.popupTask = { taskId -> MultiWindow.popup(this, taskId) }
+        contentResolver.registerContentObserver(android.provider.Settings.Secure.getUriFor(DesktopDock.SIZE_KEY), false, dockSize)
         Platform.desktopMenu = { activity, x, y ->
             val d = { id: Int -> activity.getDrawable(id) }
             val here = { android.app.ActivityOptions.makeBasic().setLaunchDisplayId(activity.display?.displayId ?: 0).toBundle() }

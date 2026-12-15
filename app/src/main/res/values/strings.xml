@@ -16,6 +16,9 @@
     <string name="desktop_close_window">Close window</string>
     <string name="desktop_show_desktop">Show the desktop</string>
     <string name="desktop_overview">Overview</string>
+    <string name="dock_small">Small dock</string>
+    <string name="dock_medium">Medium dock</string>
+    <string name="dock_large">Large dock</string>
     <string name="desktop_wallpaper">Change wallpaper</string>
     <string name="desktop_display_settings">Display settings</string>
     <string name="dock_bin">Recycle bin</string>

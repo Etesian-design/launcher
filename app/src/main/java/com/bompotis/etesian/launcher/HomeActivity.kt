@@ -108,6 +108,7 @@ class HomeActivity : ComponentActivity() {
     private var events: EventsPage? = null
     /** On a desktop display: the desktop, with the Overview's three columns instead of the swipe row. */
     private var desktop: DesktopHome? = null
+    private var deskWidgets: DesktopWidgets? = null
     private var news: NewsPage? = null
     /** One view per Widgets card, by its variant (2026-11-25: several Widgets cards, each with its own widgets). */
     private var widgets: Map<Int, WidgetsPage> = emptyMap()
@@ -175,10 +176,14 @@ class HomeActivity : ComponentActivity() {
         if (DesktopHome.isDesktop(this)) {
             // A desktop: no swipe row; home's views become the Overview's columns, over the desktop.
             val ev = EventsPage(this).also { events = it }
-            desktop = DesktopHome(this, ev, switcher, apps).also { d ->
+            val dw = DesktopWidgets(this).also { deskWidgets = it }
+            dw.onWidgetMenu = { x, y, remove ->
+                Platform.shellMenu?.invoke(this, x, y, listOf(Platform.MenuRow(getString(R.string.desktop_remove_widget), R.drawable.ic_hd_delete, true, remove)))
+            }
+            desktop = DesktopHome(this, ev, switcher, apps, dw).also { d ->
                 d.onShownChanged = { on -> if (on) { RunningApps.sync(this); switcher.onShown(); apps.onShown() } }
+                d.onContextMenu = { x, y -> Platform.desktopMenu?.invoke(this, x, y) { dw.add(x, y) } }
                 // Back to the window that was in front, over the desktop.
-                d.onContextMenu = { x, y -> Platform.desktopMenu?.invoke(this, x, y) }
                 d.onDismissed = { SystemTasks.recent(this, 1).firstOrNull()?.let { SystemTasks.start(it.id, null) } }
             }
             setContentView(desktop)
@@ -548,6 +553,7 @@ class HomeActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         widgets.values.forEach { it.startListening() }
+        deskWidgets?.startListening()
     }
 
     override fun onStop() {
@@ -555,6 +561,7 @@ class HomeActivity : ComponentActivity() {
         // back in, through pageAfterLeaving).
         closeSheet(animate = false)
         widgets.values.forEach { it.stopListening() }
+        deskWidgets?.stopListening()
         super.onStop()
     }
 
@@ -648,5 +655,6 @@ class HomeActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         widgets.values.forEach { it.onActivityResult(requestCode, resultCode) }
+        deskWidgets?.onActivityResult(requestCode, resultCode)
     }
 }

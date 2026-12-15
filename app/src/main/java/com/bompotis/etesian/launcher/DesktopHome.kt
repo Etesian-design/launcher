@@ -15,7 +15,7 @@ import android.widget.LinearLayout
  * in the middle, the apps on the right, in the N9 home's order. Its columns are home's own views, so the phone and the
  * desktop share one launcher and one set of views.
  */
-class DesktopHome(context: Context, events: View?, windows: View, apps: View) : FrameLayout(context) {
+class DesktopHome(context: Context, events: View?, windows: View, apps: View, widgets: View? = null) : FrameLayout(context) {
     companion object {
         /** The shell's Overview side columns (XShell OV_SIDE). */
         private const val SIDE_DP = 380f
@@ -52,6 +52,8 @@ class DesktopHome(context: Context, events: View?, windows: View, apps: View) : 
     var onContextMenu: ((x: Float, y: Float) -> Unit)? = null
 
     init {
+        // The widgets lie on the wallpaper, under the Overview.
+        widgets?.let { addView(it, LayoutParams(-1, -1)) }
         addView(overview, LayoutParams(-1, -1))
     }
 

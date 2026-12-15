@@ -124,7 +124,12 @@ class ProxyService : Service() {
         Platform.popupTask = { taskId -> MultiWindow.popup(this, taskId) }
         contentResolver.registerContentObserver(android.provider.Settings.Secure.getUriFor(DesktopDock.SIZE_KEY), false, dockSize)
         contentResolver.registerContentObserver(android.provider.Settings.Secure.getUriFor(DesktopDock.HIDE_KEY), false, dockSize)
-        Platform.desktopMenu = { activity, x, y ->
+        Platform.shellMenu = { activity, x, y, rows ->
+            ShellMenu.show(activity, x, y, rows.map { r ->
+                ShellMenu.Item(r.label, if (r.icon != 0) activity.getDrawable(r.icon) else null, destructive = r.destructive) { r.action() }
+            })
+        }
+        Platform.desktopMenu = { activity, x, y, addWidget ->
             val d = { id: Int -> activity.getDrawable(id) }
             val here = { android.app.ActivityOptions.makeBasic().setLaunchDisplayId(activity.display?.displayId ?: 0).toBundle() }
             fun open(i: Intent) = runCatching { activity.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), here()) }
@@ -132,7 +137,8 @@ class ProxyService : Service() {
                 ShellMenu.Item(getString(R.string.desktop_overview), d(R.drawable.ic_hd_grid)) {
                     open(Intent(activity, com.bompotis.etesian.launcher.HomeActivity::class.java)
                         .putExtra(com.bompotis.etesian.launcher.HomeActivity.EXTRA_OVERVIEW, true)) },
-                ShellMenu.Item(getString(R.string.desktop_wallpaper), d(R.drawable.ic_hd_window), divider = true) {
+                ShellMenu.Item(getString(R.string.desktop_add_widget), null, divider = true) { addWidget() },
+                ShellMenu.Item(getString(R.string.desktop_wallpaper), d(R.drawable.ic_hd_window)) {
                     open(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null)) },
                 ShellMenu.Item(getString(R.string.desktop_display_settings), d(R.drawable.ic_hd_settings)) {
                     open(Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)) },

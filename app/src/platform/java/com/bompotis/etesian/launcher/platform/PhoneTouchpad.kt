@@ -62,6 +62,7 @@ class PhoneTouchpad : Activity() {
         const val NATURAL_KEY = "etesian_touchpad_natural"        // content follows the fingers, on
         const val SWAP_KEY = "etesian_touchpad_swap"              // right button is the primary one, off
         const val WHEEL_KEY = "etesian_touchpad_wheel"            // the wheel strip, on
+        const val TAP_DRAG_KEY = "etesian_touchpad_tap_drag"      // tap twice and slide to drag, off (the buttons drag)
 
         fun intent(ctx: Context, displayId: Int) = Intent(ctx, PhoneTouchpad::class.java)
             .putExtra(EXTRA_DISPLAY, displayId)
@@ -75,7 +76,7 @@ class PhoneTouchpad : Activity() {
     private val cr by lazy { contentResolver }
     private fun dp(v: Float) = (v * resources.displayMetrics.density).toInt()
     private fun setting(key: String, def: Int) = Settings.Secure.getInt(cr, key, def)
-    private fun on(key: String) = setting(key, 1) == 1
+    private fun on(key: String, def: Int = 1) = setting(key, def) == 1
 
     private val displays = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
@@ -88,7 +89,8 @@ class PhoneTouchpad : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // The pad never takes the focus from the monitor: a text field there keeps its keyboard while the pad is used.
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
         // The system bars' insets go on an outer frame so the pad keeps its own margins.
@@ -148,6 +150,13 @@ class PhoneTouchpad : Activity() {
         // Title and the settings gear.
         val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8f), 0, 0, 0) }
         top.addView(text(getString(R.string.touchpad_title), 22f, light = true), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(keys, LinearLayout.LayoutParams(1, 1))
+        top.addView(text(getString(R.string.touchpad_keyboard), 14f, 0xCCFFFFFF.toInt()).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(16f), 0, dp(16f), 0)
+            background = GradientDrawable().apply { cornerRadius = dp(18f).toFloat(); setStroke(dp(1f), 0x40FFFFFF) }
+            setOnClickListener { toggleKeyboard() }
+        }, LinearLayout.LayoutParams(-2, dp(36f)).apply { marginEnd = dp(4f) })
         top.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_hd_settings)
             imageTintList = ColorStateList.valueOf(0xCCFFFFFF.toInt())
@@ -195,7 +204,7 @@ class PhoneTouchpad : Activity() {
                 val which = if (left xor (setting(SWAP_KEY, 0) == 1)) MotionEvent.BUTTON_PRIMARY else MotionEvent.BUTTON_SECONDARY
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        bg.setColor(down); performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        awaken(); bg.setColor(down); performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         main.removeCallbacks(pendingClick); press(which)
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -209,6 +218,104 @@ class PhoneTouchpad : Activity() {
             contentDescription = getString(if (left) R.string.touchpad_left else R.string.touchpad_right)
             addView(text(getString(if (left) R.string.touchpad_left else R.string.touchpad_right), 13f, 0x66FFFFFF),
                 FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        }
+    }
+
+    // ---- the keyboard: the phone's own, typing on the monitor ----
+
+    /**
+     * Text from the phone's keyboard, sent as key presses to whatever has the focus on the monitor. Each display
+     * keeps its own focus on Etesian (config_perDisplayFocusEnabled), so the pad can hold the keyboard while the
+     * monitor's window keeps the focus that the keys go to.
+     */
+    private val keys by lazy { object : View(this) {
+        init { isFocusable = true; isFocusableInTouchMode = true }
+        override fun onCheckIsTextEditor() = true
+        // Keys that come as keys (a keyboard's Enter, arrows; a hardware keyboard) go on to the monitor too.
+        override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
+            if (e.keyCode == android.view.KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e)
+            sendKey(e); return true
+        }
+        override fun onCreateInputConnection(out: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection {
+            out.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            out.imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
+            return Typing(this)
+        }
+    } }
+
+    private inner class Typing(v: View) : android.view.inputmethod.BaseInputConnection(v, false) {
+        private var composing = ""
+
+        /** The keyboard's word in progress: only what changed is typed or rubbed out. */
+        private fun compose(now: String) {
+            val same = composing.commonPrefixWith(now).length
+            repeat(composing.length - same) { key(android.view.KeyEvent.KEYCODE_DEL) }
+            type(now.substring(same))
+            composing = now
+        }
+
+        override fun setComposingText(text: CharSequence?, pos: Int): Boolean { compose(text?.toString() ?: ""); return true }
+        override fun finishComposingText(): Boolean { composing = ""; return true }
+        override fun commitText(text: CharSequence?, pos: Int): Boolean { compose(text?.toString() ?: ""); composing = ""; return true }
+        override fun deleteSurroundingText(before: Int, after: Int): Boolean {
+            if (composing.isNotEmpty()) { compose(""); return true }
+            repeat(before) { key(android.view.KeyEvent.KEYCODE_DEL) }
+            repeat(after) { key(android.view.KeyEvent.KEYCODE_FORWARD_DEL) }
+            return true
+        }
+        override fun sendKeyEvent(event: android.view.KeyEvent): Boolean { sendKey(event); return true }
+        override fun performEditorAction(action: Int): Boolean { key(android.view.KeyEvent.KEYCODE_ENTER); return true }
+        // Nothing is kept here: the text lives in the app on the monitor.
+        override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence = composing
+        override fun getTextAfterCursor(n: Int, flags: Int): CharSequence = ""
+    }
+
+    private val keyMap by lazy { android.view.KeyCharacterMap.load(android.view.KeyCharacterMap.VIRTUAL_KEYBOARD) }
+
+    private fun type(text: String) {
+        if (text.isEmpty()) return
+        awaken()
+        val events = keyMap.getEvents(text.toCharArray())
+        if (events != null) { events.forEach { sendKey(it) }; return }
+        // Letters the key map doesn't have (Greek, emoji…): through the clipboard and Ctrl+V.
+        runCatching {
+            getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("", text))
+            val now = SystemClock.uptimeMillis()
+            val meta = android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_CTRL_LEFT_ON
+            sendKey(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_V, 0, meta))
+            sendKey(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_V, 0, meta))
+        }
+    }
+
+    private fun key(code: Int) {
+        val now = SystemClock.uptimeMillis()
+        sendKey(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, code, 0))
+        sendKey(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, code, 0))
+    }
+
+    private fun sendKey(e: android.view.KeyEvent) {
+        val ev = android.view.KeyEvent(e.downTime, e.eventTime, e.action, e.keyCode, e.repeatCount, e.metaState,
+            android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, e.flags, android.view.InputDevice.SOURCE_KEYBOARD)
+        ev.displayId = target
+        runCatching { InputManagerGlobal.getInstance().injectInputEvent(ev, InputManager.INJECT_INPUT_EVENT_MODE_ASYNC) }
+            .onFailure { android.util.Log.w("EtesianTouchpad", "key", it) }
+    }
+
+    private var typing = false
+
+    /** The pad takes the focus only while its keyboard is up; otherwise the monitor's own text fields keep theirs. */
+    private fun toggleKeyboard() {
+        val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+        if (typing) {
+            imm.hideSoftInputFromWindow(keys.windowToken, 0); keys.clearFocus()
+            window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            typing = false
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            typing = true
+            // Once the window has the focus.
+            main.postDelayed({ keys.requestFocus(); imm.restartInput(keys); imm.showSoftInput(keys, 0) }, 100)
         }
     }
 
@@ -271,6 +378,7 @@ class PhoneTouchpad : Activity() {
         card.addView(header(getString(R.string.touchpad_scroll_speed)))
         card.addView(slider(SCROLL_KEY), LinearLayout.LayoutParams(-1, dp(40f)))
         toggle(R.string.touchpad_tap, TAP_KEY, 1, R.string.touchpad_on, R.string.touchpad_off, card)
+        toggle(R.string.touchpad_tap_drag, TAP_DRAG_KEY, 0, R.string.touchpad_on, R.string.touchpad_off, card)
         toggle(R.string.touchpad_two_finger_tap, RIGHT_TAP_KEY, 1, R.string.touchpad_on, R.string.touchpad_off, card)
         toggle(R.string.touchpad_scroll_direction, NATURAL_KEY, 1, R.string.touchpad_natural, R.string.touchpad_traditional, card)
         card.addView(header(getString(R.string.touchpad_primary)))
@@ -333,6 +441,7 @@ class PhoneTouchpad : Activity() {
 
     private fun touch(e: MotionEvent) {
         val c = cursor ?: return
+        awaken()
         val slop = 8 * resources.displayMetrics.density
         val taps = on(TAP_KEY)
         when (e.actionMasked) {
@@ -340,15 +449,17 @@ class PhoneTouchpad : Activity() {
                 downAt = e.eventTime; fingers = 1; moved = false
                 startX = e.x; startY = e.y; lastX = e.x; lastY = e.y; lastT = e.eventTime
                 scrollX = 0f; scrollY = 0f; swipeY = 0f; swipeX = 0f; twoFinger = 0; pinch = 0f
-                // A finger back down just after a tap: a double click, or a drag if it moves.
+                // A finger back down just after a tap: a double click if it lifts again, a drag if it moves and tap
+                // to drag is on. Otherwise moving drops the tap: a finger landing and sliding is pointing, and the
+                // screen sometimes reports a landing finger as a quick tap first.
                 secondTap = taps && held == 0 && e.eventTime - lastTapAt < DOUBLE_MS
-                if (secondTap) main.removeCallbacks(pendingClick)
+                if (secondTap && on(TAP_DRAG_KEY, 0)) main.removeCallbacks(pendingClick)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 fingers = maxOf(fingers, e.pointerCount)
                 if (e.pointerCount == 2) { span = spread(e); twoFinger = 0 }
                 lastX = cx(e); lastY = cy(e); lastT = e.eventTime
-                if (secondTap && !dragging) { click(MotionEvent.BUTTON_PRIMARY); secondTap = false }
+                if (secondTap && !dragging) { main.removeCallbacks(pendingClick); secondTap = false }
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 // Centre of the fingers that stay, so the cursor doesn't jump.
@@ -361,7 +472,10 @@ class PhoneTouchpad : Activity() {
                 val dx = x - lastX; val dy = y - lastY
                 val dt = (e.eventTime - lastT).coerceAtLeast(1)
                 lastX = x; lastY = y; lastT = e.eventTime
-                if (!moved && hypot(e.x - startX, e.y - startY) > slop) moved = true
+                if (!moved && hypot(e.x - startX, e.y - startY) > slop) {
+                    moved = true
+                    if (secondTap && !on(TAP_DRAG_KEY, 0)) { main.removeCallbacks(pendingClick); secondTap = false }
+                }
                 if (!moved && e.pointerCount == 1) return
                 moved = true
                 when (e.pointerCount) {
@@ -388,7 +502,8 @@ class PhoneTouchpad : Activity() {
                     }
                     held != 0 -> {}
                     fingers == 2 && quick && on(RIGHT_TAP_KEY) -> click(MotionEvent.BUTTON_SECONDARY)
-                    fingers == 1 && quick && taps && secondTap -> { click(MotionEvent.BUTTON_PRIMARY); click(MotionEvent.BUTTON_PRIMARY) }
+                    fingers == 1 && quick && taps && secondTap -> {
+                        main.removeCallbacks(pendingClick); click(MotionEvent.BUTTON_PRIMARY); click(MotionEvent.BUTTON_PRIMARY) }
                     fingers == 1 && quick && taps -> { lastTapAt = e.eventTime; main.postDelayed(pendingClick, DOUBLE_MS); secondTap = false; return }
                 }
                 lastTapAt = 0L
@@ -455,6 +570,7 @@ class PhoneTouchpad : Activity() {
 
     /** The wheel strip: up and down scroll, with a tick felt each notch. */
     private fun wheelTouch(v: View, e: MotionEvent) {
+        awaken()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { wheelY = e.y; wheelTick = 0f }
             MotionEvent.ACTION_MOVE -> {
@@ -466,6 +582,22 @@ class PhoneTouchpad : Activity() {
         }
     }
 
+    private var pokedAt = 0L
+
+    /** Touching the pad is using the monitor: it wakes it if it slept and keeps it on, on the phone's own timeout. */
+    private fun awaken() {
+        val now = SystemClock.uptimeMillis()
+        if (now - pokedAt < 1000) return
+        pokedAt = now
+        runCatching {
+            val pm = getSystemService(android.os.PowerManager::class.java)
+            if (dm.getDisplay(target)?.state != Display.STATE_ON)
+                pm.wakeUp(now, android.os.PowerManager.WAKE_REASON_APPLICATION, "etesian:touchpad", target)
+            android.os.IPowerManager.Stub.asInterface(android.os.ServiceManager.getService(Context.POWER_SERVICE))
+                .userActivity(target, now, android.os.PowerManager.USER_ACTIVITY_EVENT_TOUCH, 0)
+        }.onFailure { android.util.Log.w("EtesianTouchpad", "wake monitor", it) }
+    }
+
     private fun open(overview: Boolean) = runCatching {
         startActivity(HomeActivity.homeIntent(this, target, overview),
             ActivityOptions.makeBasic().setLaunchDisplayId(target).toBundle())
@@ -473,8 +605,32 @@ class PhoneTouchpad : Activity() {
 
     // ---- mouse events on the monitor ----
 
+    /**
+     * What a real click does and an injected one doesn't: the window under the cursor (or the desktop) takes the
+     * focus, which also makes the monitor the focused display, so its text fields get the keyboard.
+     */
+    private fun focusUnderCursor() = runCatching {
+        val c = cursor ?: return@runCatching
+        val x = c.x.toInt(); val y = c.y.toInt()
+        val atm = android.app.ActivityTaskManager.getService()
+        // Root tasks come top first; a desk's windows come bottom first.
+        var hit = -1
+        for (root in atm.getAllRootTaskInfosOnDisplay(target)) {
+            if (!root.visible) continue
+            val kids = root.childTaskIds
+            if (kids != null && kids.size > 1) {
+                for (i in kids.indices.reversed()) if (root.childTaskBounds[i].contains(x, y)) { hit = kids[i]; break }
+            } else if (root.bounds.contains(x, y)) hit = kids?.firstOrNull() ?: root.taskId
+            if (hit != -1) break
+        }
+        if (hit == -1) { atm.focusTopTask(target); return@runCatching }
+        val focused = atm.focusedRootTaskInfo
+        if (focused?.displayId != target || (focused.taskId != hit && focused.childTaskIds?.lastOrNull() != hit)) atm.setFocusedTask(hit)
+    }.onFailure { android.util.Log.w("EtesianTouchpad", "focus", it) }
+
     private fun press(button: Int) {
         if (held and button != 0) return
+        if (held == 0) focusUnderCursor()
         if (held == 0) { pressAt = SystemClock.uptimeMillis(); held = button; inject(MotionEvent.ACTION_DOWN, held) }
         else held = held or button
         inject(MotionEvent.ACTION_BUTTON_PRESS, held, action = button)

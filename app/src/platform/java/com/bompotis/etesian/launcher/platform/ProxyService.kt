@@ -79,6 +79,18 @@ class ProxyService : Service() {
         syncTouchpadNote()
     }
 
+    /** The phone's screen coming on wakes its monitors too: one press of the power button for both. */
+    private val screenOn = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            val pm = getSystemService(android.os.PowerManager::class.java)
+            docks.keys.filter { it != android.view.Display.DEFAULT_DISPLAY }.forEach { id ->
+                runCatching { pm.wakeUp(android.os.SystemClock.uptimeMillis(), android.os.PowerManager.WAKE_REASON_POWER_BUTTON, "etesian:phone on", id) }
+                    .onFailure { Log.w(TAG, "wake monitor", it) }
+            }
+        }
+    }
+    private var screenOnRegistered = false
+
     /** A phone with a monitor's desktop offers its own screen as the touchpad (a PC has a mouse). */
     private fun syncTouchpadNote() = runCatching {
         val nm = getSystemService(android.app.NotificationManager::class.java)
@@ -231,11 +243,16 @@ class ProxyService : Service() {
         val dm = getSystemService(android.hardware.display.DisplayManager::class.java)
         dm.displays.forEach { syncDock(it.displayId) }
         dm.registerDisplayListener(displays, android.os.Handler(mainLooper))
+        if (!DesktopDock.isDesktopBuild()) {
+            registerReceiver(screenOn, android.content.IntentFilter(Intent.ACTION_SCREEN_ON))
+            screenOnRegistered = true
+        }
     }
 
     override fun onDestroy() {
         later.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(unlocked) }
+        if (screenOnRegistered) runCatching { unregisterReceiver(screenOn) }
         gestures?.stop()
         runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(displays) }
         docks.values.forEach { it.stop() }

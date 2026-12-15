@@ -51,7 +51,9 @@ object SystemTasks {
         return (ordered + recents.filter { r -> ordered.none { it.id == r.id } }).take(max)
     }
 
-    private val HOMES = setOf(HomeActivity::class.java.name, DesktopHomeActivity::class.java.name)
+    // The launcher's own screens that are never windows to switch to: the homes and the phone's touchpad.
+    private val HOMES = setOf(HomeActivity::class.java.name, DesktopHomeActivity::class.java.name,
+        "com.bompotis.etesian.launcher.platform.PhoneTouchpad")
 
     /** The display a task is on (TaskInfo.displayId, hidden from the SDK). */
     private fun displayOf(t: ActivityManager.RunningTaskInfo): Int =

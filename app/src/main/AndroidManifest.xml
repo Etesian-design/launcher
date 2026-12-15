@@ -340,6 +340,7 @@
             android:label="@string/touchpad_title"
             android:launchMode="singleTask"
             android:taskAffinity="com.bompotis.etesian.launcher.touchpad"
+            android:windowSoftInputMode="adjustResize|stateHidden"
             android:excludeFromRecents="true"
             android:screenOrientation="portrait"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar"

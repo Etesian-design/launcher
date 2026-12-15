@@ -14,6 +14,7 @@ import com.android.systemui.shared.system.smartspace.ISysuiUnlockAnimationContro
 import com.android.wm.shell.recents.IRecentTasks
 import com.android.wm.shell.splitscreen.ISplitScreen
 import com.bompotis.etesian.launcher.Platform
+import com.bompotis.etesian.launcher.R
 
 /**
  * Etesian's side of the Recents connection: SystemUI binds this (as it binds Launcher3's
@@ -112,6 +113,20 @@ class ProxyService : Service() {
         Platform.launchOptions = { onReady -> RestoreTransition.launchOptions(onReady) }
         Platform.splitTasks = { first, second -> MultiWindow.split(first, second) }
         Platform.popupTask = { taskId -> MultiWindow.popup(this, taskId) }
+        Platform.desktopMenu = { activity, x, y ->
+            val d = { id: Int -> activity.getDrawable(id) }
+            val here = { android.app.ActivityOptions.makeBasic().setLaunchDisplayId(activity.display?.displayId ?: 0).toBundle() }
+            fun open(i: Intent) = runCatching { activity.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), here()) }
+            ShellMenu.show(activity, x, y, listOf(
+                ShellMenu.Item(getString(R.string.desktop_overview), d(R.drawable.ic_hd_grid)) {
+                    open(Intent(activity, com.bompotis.etesian.launcher.HomeActivity::class.java)
+                        .putExtra(com.bompotis.etesian.launcher.HomeActivity.EXTRA_OVERVIEW, true)) },
+                ShellMenu.Item(getString(R.string.desktop_wallpaper), d(R.drawable.ic_hd_window), divider = true) {
+                    open(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null)) },
+                ShellMenu.Item(getString(R.string.desktop_display_settings), d(R.drawable.ic_hd_settings)) {
+                    open(Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)) },
+            ))
+        }
         Platform.splitPair = { MultiWindow.pair() }
         Platform.unsplit = { top -> MultiWindow.unsplit(top) }
         // SystemUI binds us before the user unlocks (hence directBootAware); wait for the unlock.

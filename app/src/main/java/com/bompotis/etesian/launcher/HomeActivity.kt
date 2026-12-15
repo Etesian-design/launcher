@@ -178,6 +178,7 @@ class HomeActivity : ComponentActivity() {
             desktop = DesktopHome(this, ev, switcher, apps).also { d ->
                 d.onShownChanged = { on -> if (on) { RunningApps.sync(this); switcher.onShown(); apps.onShown() } }
                 // Back to the window that was in front, over the desktop.
+                d.onContextMenu = { x, y -> Platform.desktopMenu?.invoke(this, x, y) }
                 d.onDismissed = { SystemTasks.recent(this, 1).firstOrNull()?.let { SystemTasks.start(it.id, null) } }
             }
             setContentView(desktop)

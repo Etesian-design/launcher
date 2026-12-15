@@ -48,8 +48,23 @@ class DesktopHome(context: Context, events: View?, windows: View, apps: View) : 
         addView(apps, LinearLayout.LayoutParams(dp(SIDE_DP), -1))
     }
 
+    /** A right-click on the desktop itself (not the Overview). */
+    var onContextMenu: ((x: Float, y: Float) -> Unit)? = null
+
     init {
         addView(overview, LayoutParams(-1, -1))
+    }
+
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (!shown && e.actionMasked == android.view.MotionEvent.ACTION_DOWN &&
+            e.isButtonPressed(android.view.MotionEvent.BUTTON_SECONDARY)) { onContextMenu?.invoke(e.rawX, e.rawY); return true }
+        return super.onTouchEvent(e)
+    }
+
+    override fun onGenericMotionEvent(e: android.view.MotionEvent): Boolean {
+        if (!shown && e.actionMasked == android.view.MotionEvent.ACTION_BUTTON_PRESS &&
+            e.actionButton == android.view.MotionEvent.BUTTON_SECONDARY) { onContextMenu?.invoke(e.rawX, e.rawY); return true }
+        return super.onGenericMotionEvent(e)
     }
 
     val shown get() = overview.visibility == View.VISIBLE

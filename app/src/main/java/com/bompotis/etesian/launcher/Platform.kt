@@ -38,4 +38,6 @@ object Platform {
 
     /** Brings a task back as a floating window over whatever is showing. */
     @Volatile var popupTask: ((taskId: Int) -> Boolean)? = null
+    /** A right-click on the empty desktop: the shell's menu at (x, y) on the activity's display. */
+    @Volatile var desktopMenu: ((activity: android.app.Activity, x: Float, y: Float) -> Unit)? = null
 }

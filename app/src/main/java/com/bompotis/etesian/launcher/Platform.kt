@@ -11,6 +11,9 @@ object Platform {
      * Launch options for starting an application the N9 way: no splash, and [onReady] is called
      * when the application has drawn and starts sliding in.
      */
+    /** Desktop launch options run by the platform: (display or null to keep it, fade a new window in). */
+    @Volatile var deskOptions: ((Int?, Boolean) -> Bundle)? = null
+
     @Volatile var launchOptions: ((onReady: () -> Unit) -> Bundle)? = null
 
     /** Launch options that restore a task with the N9 slide-in. */

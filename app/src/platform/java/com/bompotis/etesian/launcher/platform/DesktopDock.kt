@@ -155,7 +155,7 @@ class DesktopDock(base: Context, private val displayId: Int) {
     private fun open(item: Item) {
         // A monitor's dock brings the app's window to the monitor, even when it was last open on the phone.
         if (item.taskId >= 0 && displayId != android.view.Display.DEFAULT_DISPLAY) bringHere(item.taskId)
-        if (item.taskId >= 0 && SystemTasks.start(item.taskId, null)) return
+        if (item.taskId >= 0 && SystemTasks.start(item.taskId, com.bompotis.etesian.launcher.DeskMotion.still(ctx))) return
         launch(item, 0)
     }
 
@@ -170,7 +170,7 @@ class DesktopDock(base: Context, private val displayId: Int) {
         val intent = (item.component?.let { Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(it) }
             ?: ctx.packageManager.getLaunchIntentForPackage(item.pkg))
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or extraFlags) ?: return
-        runCatching { ctx.startActivity(intent, onThisDisplay()) }
+        runCatching { ctx.startActivity(intent, com.bompotis.etesian.launcher.DeskMotion.open(ctx, displayId)) }
     }
 
     private fun setPinned(item: Item, pin: Boolean) {
@@ -230,7 +230,8 @@ class DesktopDock(base: Context, private val displayId: Int) {
         ctx.startActivity(HomeActivity.homeIntent(ctx, displayId), onThisDisplay())
     }
 
-    private fun onThisDisplay() = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
+    /** The desktop and the Overview come and go without motion. */
+    private fun onThisDisplay() = com.bompotis.etesian.launcher.DeskMotion.still(ctx, displayId)
 
     private fun overview() = runCatching {
         ctx.startActivity(HomeActivity.homeIntent(ctx, displayId, overview = true), onThisDisplay())

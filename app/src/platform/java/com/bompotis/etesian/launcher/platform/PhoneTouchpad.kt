@@ -1,7 +1,6 @@
 package com.bompotis.etesian.launcher.platform
 
 import android.app.Activity
-import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -550,7 +549,7 @@ class PhoneTouchpad : Activity() {
         val tasks = atm.getTasks(20, false, false, target)
             .filter { it.displayId == target && it.topActivity?.packageName != packageName }
         tasks.getOrNull(if (tasks.firstOrNull()?.isVisible == true) 1 else 0)?.let {
-            com.bompotis.etesian.launcher.SystemTasks.start(it.taskId, null)
+            com.bompotis.etesian.launcher.SystemTasks.start(it.taskId, com.bompotis.etesian.launcher.DeskMotion.still(this))
         }
     }.onFailure { android.util.Log.w("EtesianTouchpad", "previous window", it) }
 
@@ -599,8 +598,7 @@ class PhoneTouchpad : Activity() {
     }
 
     private fun open(overview: Boolean) = runCatching {
-        startActivity(HomeActivity.homeIntent(this, target, overview),
-            ActivityOptions.makeBasic().setLaunchDisplayId(target).toBundle())
+        startActivity(HomeActivity.homeIntent(this, target, overview), com.bompotis.etesian.launcher.DeskMotion.still(this, target))
     }
 
     // ---- mouse events on the monitor ----

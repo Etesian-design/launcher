@@ -25,7 +25,9 @@ object SystemTasks {
         val alive = am.runningAppProcesses.orEmpty().flatMap { it.pkgList.orEmpty().toList() }.toSet()
         fun isHome(intent: Intent, pkg: String, base: android.content.ComponentName?) =
             intent.hasCategory(Intent.CATEGORY_HOME) || intent.hasCategory(Intent.CATEGORY_SECONDARY_HOME) ||
-                (pkg == ctx.packageName && base?.className in HOMES)
+                (pkg == ctx.packageName && base?.className in HOMES) ||
+                // Android's own backdrop behind a monitor's windows, not a window of its own.
+                base?.className?.endsWith(".DesktopWallpaperActivity") == true
         @Suppress("DEPRECATION")
         val recents = am.getRecentTasks(max * 2, ActivityManager.RECENT_IGNORE_UNAVAILABLE)
             .mapNotNull { t ->

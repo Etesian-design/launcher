@@ -704,8 +704,9 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         val bounds = Rect(loc[0], loc[1], loc[0] + icon.width, loc[1] + icon.height)
         // N9: the icon shows the loading ring while the application starts, and the
         // application only slides in once it's ready (no splash screen).
-        val ring = Platform.launchOptions?.let { LoadingRing.start(icon) }
-        val opts = Platform.launchOptions?.invoke { ring?.stop() }
+        val desk = DeskMotion.isDesk(context)
+        val ring = Platform.launchOptions?.takeUnless { desk }?.let { LoadingRing.start(icon) }
+        val opts = if (desk) DeskMotion.open(context) else Platform.launchOptions?.invoke { ring?.stop() }
             ?: ActivityOptions.makeScaleUpAnimation(icon, 0, 0, icon.width, icon.height).toBundle()
         runCatching { launcherApps.startMainActivity(app.component, app.user, bounds, opts) }
             .onSuccess { RunningApps.touch(context, app.component.packageName) }

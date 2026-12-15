@@ -390,17 +390,19 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
     private fun growInto(e: RunningApps.Entry, from: View) {
         val at = IntArray(2).also { from.getLocationOnScreen(it) }
         val r = android.graphics.Rect(at[0], at[1], at[0] + from.width, at[1] + from.height)
+        if (DeskMotion.isDesk(context)) { launch(e); return }
         val zoom = Platform.zoomOptions
         if (zoom == null || e.taskId < 0 || !SystemTasks.start(e.taskId, zoom(r))) launch(e)
     }
 
     private fun launch(e: RunningApps.Entry) {
-        val opts = ActivityOptions.makeCustomAnimation(context, R.anim.n9_task_enter, R.anim.n9_hold)
-        val restore = Platform.restoreOptions?.invoke() ?: opts.toBundle()
+        val desk = DeskMotion.isDesk(context)
+        val opts = ActivityOptions.makeCustomAnimation(context, R.anim.n9_task_enter, R.anim.n9_hold).toBundle()
+        val restore = if (desk) DeskMotion.still(context) else Platform.restoreOptions?.invoke() ?: opts
         if (e.taskId >= 0 && SystemTasks.start(e.taskId, restore)) return
         val intent = context.packageManager.getLaunchIntentForPackage(e.pkg)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED) ?: return
-        runCatching { context.startActivity(intent, opts.toBundle()) }
+        runCatching { context.startActivity(intent, if (desk) DeskMotion.open(context) else opts) }
         RunningApps.touch(context, e.pkg)
     }
 

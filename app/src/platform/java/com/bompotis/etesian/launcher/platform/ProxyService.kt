@@ -49,14 +49,14 @@ class ProxyService : Service() {
 
     private fun showDesktop(displayId: Int) = runCatching {
         startActivity(com.bompotis.etesian.launcher.HomeActivity.homeIntent(this, displayId),
-            android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
+            com.bompotis.etesian.launcher.DeskMotion.still(this, displayId))
     }
 
     /** The window before the one in front (a quick Alt+Tab); with the desktop in front, the last window. */
     private fun previousWindow() {
         val front = runCatching { android.app.ActivityTaskManager.getService().focusedRootTaskInfo?.topActivity?.packageName }.getOrNull()
         com.bompotis.etesian.launcher.SystemTasks.recent(this, 3).filter { it.pkg != packageName }
-            .getOrNull(if (front == packageName) 0 else 1)?.let { com.bompotis.etesian.launcher.SystemTasks.start(it.id, null) }
+            .getOrNull(if (front == packageName) 0 else 1)?.let { com.bompotis.etesian.launcher.SystemTasks.start(it.id, com.bompotis.etesian.launcher.DeskMotion.still(this)) }
     }
 
     private val later = android.os.Handler(android.os.Looper.getMainLooper())
@@ -160,7 +160,7 @@ class ProxyService : Service() {
 
     private fun toggleOverview(displayId: Int) = runCatching {
         startActivity(com.bompotis.etesian.launcher.HomeActivity.homeIntent(this, displayId, overview = true),
-            android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
+            com.bompotis.etesian.launcher.DeskMotion.still(this, displayId))
     }
 
     private val displays = object : android.hardware.display.DisplayManager.DisplayListener {
@@ -182,6 +182,7 @@ class ProxyService : Service() {
     override fun onCreate() {
         super.onCreate()
         Platform.restoreOptions = { RestoreTransition.options() }
+        Platform.deskOptions = { display, fade -> DeskTransition.options(display, fade) }
         Platform.zoomOptions = { r -> RestoreTransition.zoomOptions(r) }
         Platform.launchOptions = { onReady -> RestoreTransition.launchOptions(onReady) }
         Platform.splitTasks = { first, second -> MultiWindow.split(first, second) }
@@ -196,7 +197,7 @@ class ProxyService : Service() {
         }
         Platform.desktopMenu = { activity, x, y, addWidget ->
             val d = { id: Int -> activity.getDrawable(id) }
-            val here = { android.app.ActivityOptions.makeBasic().setLaunchDisplayId(activity.display?.displayId ?: 0).toBundle() }
+            val here = { com.bompotis.etesian.launcher.DeskMotion.open(activity) }
             fun open(i: Intent) = runCatching { activity.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), here()) }
             ShellMenu.show(activity, x, y, listOf(
                 ShellMenu.Item(getString(R.string.desktop_overview), d(R.drawable.ic_hd_grid)) {

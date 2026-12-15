@@ -202,10 +202,9 @@ class DesktopDock(base: Context, private val displayId: Int) {
     }
 
     private fun bin() = runCatching {
-        // Files keeps the recycle bin.
-        ctx.packageManager.getLaunchIntentForPackage("org.lineageos.pcfiles")?.let {
-            ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), onThisDisplay())
-        }
+        // Files keeps the recycle bin: its Trash entry opens the window on it.
+        ctx.startActivity(Intent(Intent.ACTION_MAIN).setClassName("org.lineageos.pcfiles", "org.lineageos.pcfiles.TrashActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), onThisDisplay())
     }
 
     /* ---------- the window ---------- */

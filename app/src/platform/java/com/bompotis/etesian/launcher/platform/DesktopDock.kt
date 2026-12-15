@@ -171,11 +171,10 @@ class DesktopDock(base: Context, private val displayId: Int) {
     private fun closeAll(item: Item) =
         RunningApps.entries.filter { it.pkg == item.pkg }.forEach { SystemTasks.remove(it.taskId) }
 
-    /** A size row: the one in use is shown greyed. The service rebuilds the docks when it changes. */
-    private fun sizeItem(label: Int, size: Int, divider: Boolean = false) =
-        ShellMenu.Item(ctx.getString(label), null, divider = divider, enabled = size != iconDp) {
-            android.provider.Settings.Secure.putInt(ctx.contentResolver, SIZE_KEY, size)
-        }
+    /** "Edit dock…": the dock's settings card beside it. */
+    private fun editDock(x: Float, y: Float) = ShellMenu.Item(ctx.getString(R.string.dock_edit), ctx.getDrawable(R.drawable.ic_hd_settings), divider = true) {
+        DockSettings.show(ctx, x.toInt(), y.toInt())
+    }
 
     /** Right-click on a slot: its menu, beside the dock at [x], [y] (screen pixels). */
     private fun menu(slot: Int, items: List<Item>, x: Float, y: Float) {
@@ -184,11 +183,8 @@ class DesktopDock(base: Context, private val displayId: Int) {
             -1 -> listOf(
                 ShellMenu.Item(ctx.getString(R.string.desktop_overview), d(R.drawable.ic_hd_grid)) { overview() },
                 ShellMenu.Item(ctx.getString(R.string.desktop_show_desktop), d(R.drawable.ic_hd_home)) { home() },
-                sizeItem(R.string.dock_small, 36, divider = true), sizeItem(R.string.dock_medium, 44), sizeItem(R.string.dock_large, 56),
-                ShellMenu.Item(ctx.getString(if (autoHide) R.string.dock_keep_shown else R.string.dock_auto_hide), null, divider = true) {
-                    android.provider.Settings.Secure.putInt(ctx.contentResolver, HIDE_KEY, if (autoHide) 0 else 1)
-                })
-            items.size -> listOf(ShellMenu.Item(ctx.getString(R.string.dock_open_bin), d(R.drawable.ic_hd_delete)) { bin() })
+                editDock(x, y))
+            items.size -> listOf(ShellMenu.Item(ctx.getString(R.string.dock_open_bin), d(R.drawable.ic_hd_delete)) { bin() }, editDock(x, y))
             else -> {
                 val it = items[slot]
                 val running = it.taskId >= 0
@@ -201,6 +197,7 @@ class DesktopDock(base: Context, private val displayId: Int) {
                         setPinned(it, !it.pinned)
                     })
                     if (running) add(ShellMenu.Item(ctx.getString(R.string.dock_close), d(R.drawable.ic_hd_close), destructive = true, divider = true) { closeAll(it) })
+                    add(editDock(x, y))
                 }
             }
         }

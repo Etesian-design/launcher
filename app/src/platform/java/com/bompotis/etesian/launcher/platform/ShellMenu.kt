@@ -19,7 +19,11 @@ import com.bompotis.etesian.launcher.N9
  * The desktop's menus (etesian-design XContextMenu): a dark card of 32 dp rows with an icon, a label and dividers, for
  * the menu bar, the dock and right-clicks. A full-screen window of its own over the shell, so a click outside closes it.
  */
-class ShellMenu private constructor(private val ctx: Context, private val items: List<Item>, private val atX: Float, private val atY: Float) {
+class ShellMenu private constructor(private val ctx: Context, private val items: List<Item>, private val atX: Float, private val atY: Float,
+    private val anchor: Anchor = Anchor.TOP_START) {
+    /** Which corner of the menu sits at the point it is opened at. */
+    enum class Anchor { TOP_START, TOP_END, BOTTOM_START }
+
     /** One row; [divider] draws a line above it. */
     class Item(val label: String, val icon: Drawable? = null, val destructive: Boolean = false, val divider: Boolean = false,
         val enabled: Boolean = true, val action: () -> Unit)
@@ -30,11 +34,11 @@ class ShellMenu private constructor(private val ctx: Context, private val items:
         /** Opens a menu with its top-left corner at ([x], [y]) on [ctx]'s display (pixels), closing any other. */
         val isOpen get() = open != null
 
-        fun show(ctx: Context, x: Float, y: Float, items: List<Item>) {
+        fun show(ctx: Context, x: Float, y: Float, items: List<Item>, anchor: Anchor = Anchor.TOP_START) {
             open?.close()
             ShellTooltip.hideAll()
             if (items.isEmpty()) return
-            open = ShellMenu(ctx, items, x, y).also { it.add() }
+            open = ShellMenu(ctx, items, x, y, anchor).also { it.add() }
         }
 
         fun dismiss() { open?.close() }
@@ -86,8 +90,10 @@ class ShellMenu private constructor(private val ctx: Context, private val items:
             items.forEachIndexed { i, it -> if (it.divider && i > 0) y += divGap; tops[i] = y; y += row }
             val h = y + pad
             val dm = ctx.resources.displayMetrics
-            val x = atX.coerceAtMost(dm.widthPixels - w - dp(4f)).coerceAtLeast(dp(4f))
-            val top = atY.coerceAtMost(dm.heightPixels - h - dp(4f)).coerceAtLeast(0f)
+            val ax = if (anchor == Anchor.TOP_END) atX - w else atX
+            val ay = if (anchor == Anchor.BOTTOM_START) atY - h else atY
+            val x = ax.coerceAtMost(dm.widthPixels - w - dp(4f)).coerceAtLeast(dp(4f))
+            val top = ay.coerceAtMost(dm.heightPixels - h - dp(4f)).coerceAtLeast(0f)
             box.set(x, top, x + w, top + h)
         }
 

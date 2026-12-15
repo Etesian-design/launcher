@@ -23,15 +23,16 @@ import com.bompotis.etesian.launcher.R
  * dock stays shown or hides itself. Changes are saved as the Secure settings the docks watch, so every dock follows.
  * The design's position, style and widget rows wait for a dock that can do them.
  */
-class DockSettings private constructor(private val ctx: Context, private val atX: Int, private val atY: Int) {
+class DockSettings private constructor(private val ctx: Context, private val atX: Int, private val atY: Int, private val anchor: ShellMenu.Anchor) {
     companion object {
         private var open: DockSettings? = null
         private const val ACCENT = 0xFF3B82F6.toInt()
 
-        fun show(ctx: Context, x: Int, y: Int) {
+        /** Opens the card with its [anchor] corner at ([x], [y]), the side away from the dock. */
+        fun show(ctx: Context, x: Int, y: Int, anchor: ShellMenu.Anchor = ShellMenu.Anchor.TOP_START) {
             ShellMenu.dismiss(); ShellTooltip.hideAll()
             open?.close()
-            open = DockSettings(ctx, x, y).also { it.add() }
+            open = DockSettings(ctx, x, y, anchor).also { it.add() }
         }
     }
 
@@ -84,6 +85,7 @@ class DockSettings private constructor(private val ctx: Context, private val atX
     private fun add() {
         val size = Settings.Secure.getInt(cr, DesktopDock.SIZE_KEY, 44)
         val hide = Settings.Secure.getInt(cr, DesktopDock.HIDE_KEY, 0) == 1
+        val pos = Settings.Secure.getInt(cr, DesktopDock.POS_KEY, DesktopDock.LEFT)
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20f), dp(18f), dp(20f), dp(14f))
@@ -105,6 +107,11 @@ class DockSettings private constructor(private val ctx: Context, private val atX
                 override fun onStopTrackingTouch(s: SeekBar) { Settings.Secure.putInt(cr, DesktopDock.SIZE_KEY, 32 + s.progress * 4) }
             })
         }, LinearLayout.LayoutParams(-1, -2))
+        // The order the edges sit on screen; the values are DesktopDock's.
+        card.addView(header(ctx.getString(R.string.dock_settings_position)))
+        card.addView(segmented(listOf(ctx.getString(R.string.dock_settings_left), ctx.getString(R.string.dock_settings_bottom), ctx.getString(R.string.dock_settings_right)), pos) {
+            Settings.Secure.putInt(cr, DesktopDock.POS_KEY, it)
+        }, LinearLayout.LayoutParams(-1, -2))
         card.addView(header(ctx.getString(R.string.dock_settings_visibility)))
         card.addView(segmented(listOf(ctx.getString(R.string.dock_settings_always), ctx.getString(R.string.dock_settings_autohide)), if (hide) 1 else 0) {
             Settings.Secure.putInt(cr, DesktopDock.HIDE_KEY, it)
@@ -117,7 +124,9 @@ class DockSettings private constructor(private val ctx: Context, private val atX
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF6FA2F8.toInt(), ACCENT)).apply { cornerRadius = dp(6f).toFloat() }
             setOnClickListener { close() }
         }, LinearLayout.LayoutParams(-2, dp(32f)).apply { gravity = Gravity.END; topMargin = dp(12f) })
-        root.addView(card, FrameLayout.LayoutParams(dp(380f), -2).apply { leftMargin = atX; topMargin = atY })
+        root.addView(card, FrameLayout.LayoutParams(dp(380f), -2).apply {
+            leftMargin = if (anchor == ShellMenu.Anchor.TOP_END) atX - dp(380f) else atX; topMargin = atY
+        })
         root.isFocusableInTouchMode = true
         runCatching {
             wm.addView(root, WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
@@ -127,11 +136,23 @@ class DockSettings private constructor(private val ctx: Context, private val atX
             root.requestFocus()
         }.onFailure { open = null }
         // Keep it on screen once its height is known.
-        card.post {
-            val lp = card.layoutParams as FrameLayout.LayoutParams
-            val maxTop = root.height - card.height - dp(8f)
-            if (lp.topMargin > maxTop) { lp.topMargin = maxOf(0, maxTop); card.requestLayout() }
-        }
+        // Placed once its size is known: away from the dock and on screen.
+        card.visibility = View.INVISIBLE
+        card.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                if (root.height == 0) return
+                card.removeOnLayoutChangeListener(this)
+                // Its full height: laid out at its anchor it only got the room below that.
+                card.measure(View.MeasureSpec.makeMeasureSpec(dp(380f), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                val h = card.measuredHeight
+                val lp = card.layoutParams as FrameLayout.LayoutParams
+                if (anchor == ShellMenu.Anchor.BOTTOM_START) lp.topMargin = atY - h
+                lp.leftMargin = lp.leftMargin.coerceIn(dp(8f), maxOf(dp(8f), root.width - dp(380f) - dp(8f)))
+                lp.topMargin = lp.topMargin.coerceIn(0, maxOf(0, root.height - h - dp(8f)))
+                // A new layout asked for during this one would be dropped.
+                card.post { card.layoutParams = lp; card.visibility = View.VISIBLE }
+            }
+        })
     }
 
     private fun close() {

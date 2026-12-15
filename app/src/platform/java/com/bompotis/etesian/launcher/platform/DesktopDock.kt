@@ -47,12 +47,19 @@ class DesktopDock(base: Context, private val displayId: Int) {
 
     /** The icons' size, chosen from the dock's menu (etesian_dock_icon, in dp): small 36, medium 44, large 56. */
     private val iconDp = android.provider.Settings.Secure.getInt(ctx.contentResolver, SIZE_KEY, 44).coerceIn(28, 72)
-    /** Auto-hide (etesian_dock_autohide): the dock waits off screen, reserves no room, and slides in at the left edge. */
+    /** Auto-hide (etesian_dock_autohide): the dock waits off screen, reserves no room, and slides in from its screen edge. */
     private val autoHide = android.provider.Settings.Secure.getInt(ctx.contentResolver, HIDE_KEY, 0) == 1
+    /** Which screen edge it keeps to (etesian_dock_position): 0 left, 1 bottom, 2 right. */
+    private val side = android.provider.Settings.Secure.getInt(ctx.contentResolver, POS_KEY, LEFT).coerceIn(LEFT, RIGHT)
+    private val horizontal get() = side == BOTTOM
 
     companion object {
         const val SIZE_KEY = "etesian_dock_icon"
         const val HIDE_KEY = "etesian_dock_autohide"
+        const val POS_KEY = "etesian_dock_position"
+        const val LEFT = 0
+        const val BOTTOM = 1
+        const val RIGHT = 2
         private const val TAG = "EtesianDock"
         private const val PREFS = "dock"
         private const val KEY_PINS = "pinned"
@@ -173,7 +180,7 @@ class DesktopDock(base: Context, private val displayId: Int) {
 
     /** "Edit dock…": the dock's settings card beside it. */
     private fun editDock(x: Float, y: Float) = ShellMenu.Item(ctx.getString(R.string.dock_edit), ctx.getDrawable(R.drawable.ic_hd_settings), divider = true) {
-        DockSettings.show(ctx, x.toInt(), y.toInt())
+        DockSettings.show(ctx, x.toInt(), y.toInt(), anchor())
     }
 
     /** Right-click on a slot: its menu, beside the dock at [x], [y] (screen pixels). */
@@ -201,7 +208,14 @@ class DesktopDock(base: Context, private val displayId: Int) {
                 }
             }
         }
-        ShellMenu.show(ctx, x, y, list)
+        ShellMenu.show(ctx, x, y, list, anchor())
+    }
+
+    /** Menus open away from the dock's edge. */
+    private fun anchor() = when (side) {
+        RIGHT -> ShellMenu.Anchor.TOP_END
+        BOTTOM -> ShellMenu.Anchor.BOTTOM_START
+        else -> ShellMenu.Anchor.TOP_START
     }
 
     private fun home() = runCatching {
@@ -238,16 +252,25 @@ class DesktopDock(base: Context, private val displayId: Int) {
         PixelFormat.TRANSLUCENT,
     ).apply {
         title = "EtesianDock"
-        gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        x = (edge - shadow).toInt()
+        gravity = when (side) {
+            RIGHT -> Gravity.END or Gravity.CENTER_VERTICAL
+            BOTTOM -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            else -> Gravity.START or Gravity.CENTER_VERTICAL
+        }
+        if (horizontal) y = (edge - shadow).toInt() else x = (edge - shadow).toInt()
         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         // The strip from the screen edge to the dock's far side, the full height: maximised windows stop there.
         val reserve = (edge * 2 + icon + pad * 2).toInt()
+        val insets = when (side) {
+            RIGHT -> Insets.of(0, 0, reserve, 0)
+            BOTTOM -> Insets.of(0, 0, 0, reserve)
+            else -> Insets.of(reserve, 0, 0, 0)
+        }
         if (!autoHide) providedInsets = arrayOf(
             InsetsFrameProvider(this@DesktopDock, 0, WindowInsets.Type.navigationBars())
-                .setSource(InsetsFrameProvider.SOURCE_DISPLAY).setInsetsSize(Insets.of(reserve, 0, 0, 0)),
+                .setSource(InsetsFrameProvider.SOURCE_DISPLAY).setInsetsSize(insets),
             InsetsFrameProvider(this@DesktopDock, 0, WindowInsets.Type.tappableElement())
-                .setSource(InsetsFrameProvider.SOURCE_DISPLAY).setInsetsSize(Insets.of(reserve, 0, 0, 0)),
+                .setSource(InsetsFrameProvider.SOURCE_DISPLAY).setInsetsSize(insets),
         )
     }
 
@@ -283,8 +306,18 @@ class DesktopDock(base: Context, private val displayId: Int) {
                 info.setTouchableInsets(android.view.ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
                 val r = stripRect
                 // Hidden: only a sliver at the screen's edge, to bring it back.
-                if (hidden) info.touchableRegion.set(0, r.top.toInt(), (shadow - edge + dp(4f)).toInt(), r.bottom.toInt())
-                else info.touchableRegion.set(if (autoHide) 0 else r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
+                val sliver = (shadow - edge + dp(4f)).toInt()
+                val w = width; val h = height
+                if (hidden) when (side) {
+                    RIGHT -> info.touchableRegion.set(w - sliver, r.top.toInt(), w, r.bottom.toInt())
+                    BOTTOM -> info.touchableRegion.set(r.left.toInt(), h - sliver, r.right.toInt(), h)
+                    else -> info.touchableRegion.set(0, r.top.toInt(), sliver, r.bottom.toInt())
+                } else when (side) {
+                    // With auto-hide the gap to the screen's edge counts too, so the pointer never leaves on the way.
+                    RIGHT -> info.touchableRegion.set(r.left.toInt(), r.top.toInt(), if (autoHide) w else r.right.toInt(), r.bottom.toInt())
+                    BOTTOM -> info.touchableRegion.set(r.left.toInt(), r.top.toInt(), r.right.toInt(), if (autoHide) h else r.bottom.toInt())
+                    else -> info.touchableRegion.set(if (autoHide) 0 else r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
+                }
             }
         }
 
@@ -310,10 +343,14 @@ class DesktopDock(base: Context, private val displayId: Int) {
         private fun stripHeight() = pad + icon + pad + (if (items.isNotEmpty()) divider + pad else 0f) +
             items.size * (icon + pad) + divider + pad + icon + pad
 
-        override fun onMeasure(w: Int, h: Int) =
-            setMeasuredDimension((icon + pad * 2 + shadow * 2).toInt(), (stripHeight() + shadow * 2).toInt())
+        override fun onMeasure(w: Int, h: Int) {
+            val across = (icon + pad * 2 + shadow * 2).toInt(); val along = (stripHeight() + shadow * 2).toInt()
+            if (horizontal) setMeasuredDimension(along, across) else setMeasuredDimension(across, along)
+        }
 
-        private val stripRect get() = RectF(shadow, shadow, shadow + icon + pad * 2, shadow + stripHeight())
+        private val stripRect get() =
+            if (horizontal) RectF(shadow, shadow, shadow + stripHeight(), shadow + icon + pad * 2)
+            else RectF(shadow, shadow, shadow + icon + pad * 2, shadow + stripHeight())
 
         override fun onDraw(c: Canvas) {
             val r = stripRect
@@ -336,20 +373,27 @@ class DesktopDock(base: Context, private val displayId: Int) {
             stroke.color = Color.argb(115, 0, 0, 0)
             c.save(); c.clipRect(r.left, r.bottom - radius, r.right, r.bottom); c.drawRoundRect(insetBy(r, 1f), radius, radius, stroke); c.restore()
 
-            val x = r.left + pad
-            for ((slot, y) in slots()) {
+            for ((slot, at) in slots()) {
+                // [at] runs along the dock; the icons sit [pad] in from its sides.
+                val x = if (horizontal) at else r.left + pad
+                val y = if (horizontal) r.top + pad else at
                 when {
                     slot == -1 -> c.drawBitmap(overviewTile, x, y, lit(slot))
                     slot == items.size -> {
-                        drawDivider(c, r, y - pad - divider)
+                        drawDivider(c, r, at - pad - divider)
                         c.drawBitmap(binTile, x, y, lit(slot))
                     }
                     else -> {
-                        if (slot == 0) drawDivider(c, r, y - pad - divider)
+                        if (slot == 0) drawDivider(c, r, at - pad - divider)
                         val it = items[slot]
                         val dst = RectF(x, y, x + icon, y + icon)
                         c.drawBitmap(it.icon, null, dst, lit(slot))
-                        if (it.taskId >= 0) c.drawCircle(x - pad + dp(2f), y + icon / 2, dp(2f), dot)
+                        // The running dot, between the icon and the screen edge.
+                        if (it.taskId >= 0) when (side) {
+                            RIGHT -> c.drawCircle(x + icon + pad - dp(2f), y + icon / 2, dp(2f), dot)
+                            BOTTOM -> c.drawCircle(x + icon / 2, y + icon + pad - dp(2f), dp(2f), dot)
+                            else -> c.drawCircle(x - pad + dp(2f), y + icon / 2, dp(2f), dot)
+                        }
                     }
                 }
             }
@@ -364,11 +408,20 @@ class DesktopDock(base: Context, private val displayId: Int) {
             return bmp
         }
 
-        private fun drawDivider(c: Canvas, r: RectF, top: Float) {
-            val w = (r.width() - pad * 2) * .6f
-            val l = r.centerX() - w / 2
-            fill.shader = LinearGradient(l, 0f, l + w, 0f, intArrayOf(Color.TRANSPARENT, Color.argb(56, 255, 255, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-            c.drawRect(l, top + dp(1f), l + w, top + dp(2f), fill)
+        /** A 1 px line across the dock at [at] along it, fading out at both ends. */
+        private fun drawDivider(c: Canvas, r: RectF, at: Float) {
+            val colors = intArrayOf(Color.TRANSPARENT, Color.argb(56, 255, 255, 255), Color.TRANSPARENT)
+            if (horizontal) {
+                val h = (r.height() - pad * 2) * .6f
+                val t = r.centerY() - h / 2
+                fill.shader = LinearGradient(0f, t, 0f, t + h, colors, null, Shader.TileMode.CLAMP)
+                c.drawRect(at + dp(1f), t, at + dp(2f), t + h, fill)
+            } else {
+                val w = (r.width() - pad * 2) * .6f
+                val l = r.centerX() - w / 2
+                fill.shader = LinearGradient(l, 0f, l + w, 0f, colors, null, Shader.TileMode.CLAMP)
+                c.drawRect(l, at + dp(1f), l + w, at + dp(2f), fill)
+            }
             fill.shader = null
         }
 
@@ -383,20 +436,36 @@ class DesktopDock(base: Context, private val displayId: Int) {
             return IconFactory.render(android.graphics.drawable.BitmapDrawable(resources, b), px)
         }
 
-        private fun slotAt(y: Float): Int? = slots().firstOrNull { (_, top) -> y >= top && y < top + icon }?.first
+        private fun slotAt(e: android.view.MotionEvent): Int? {
+            val v = if (horizontal) e.x else e.y
+            return slots().firstOrNull { (_, top) -> v >= top && v < top + icon }?.first
+        }
+
+        /** Where a slot's menu or tooltip goes: just off the dock's inner side, level with the slot (screen pixels). */
+        private fun besides(slot: Int, centred: Boolean): Pair<Float, Float> {
+            val loc = IntArray(2).also { getLocationOnScreen(it) }
+            val at = slots().first { it.first == slot }.second + if (centred) icon / 2 else 0f
+            val r = stripRect
+            return when (side) {
+                RIGHT -> loc[0] + r.left - dp(8f) to loc[1] + at
+                BOTTOM -> loc[0] + at to loc[1] + r.top - dp(8f)
+                else -> loc[0] + r.right + dp(8f) to loc[1] + at
+            }
+        }
 
         var hidden = autoHide
-        private val away = -(edge + icon + pad * 2 + dp(4f))
+        private val away = (edge + icon + pad * 2 + dp(4f)) * if (side == LEFT) -1 else 1
         // Slides away a moment after the pointer leaves, but not while one of its menus is open.
         private val hideLater: Runnable = object : Runnable {
             override fun run() { if (ShellMenu.isOpen) postDelayed(this, 500) else slide(true) }
         }
-        init { if (autoHide) translationX = away }
+        init { if (autoHide) { if (horizontal) translationY = away else translationX = away } }
 
         private fun slide(hide: Boolean) {
             if (hide == hidden) return
             hidden = hide
-            animate().translationX(if (hide) away else 0f).setDuration(160).start()
+            val to = if (hide) away else 0f
+            (if (horizontal) animate().translationY(to) else animate().translationX(to)).setDuration(160).start()
             // The touchable region follows.
             requestLayout(); invalidate()
         }
@@ -407,15 +476,14 @@ class DesktopDock(base: Context, private val displayId: Int) {
                 if (e.actionMasked == android.view.MotionEvent.ACTION_HOVER_EXIT) postDelayed(hideLater, 600)
                 else if (hidden) { slide(false); return true }
             }
-            val s = if (e.actionMasked == android.view.MotionEvent.ACTION_HOVER_EXIT) NONE else slotAt(e.y) ?: NONE
+            val s = if (e.actionMasked == android.view.MotionEvent.ACTION_HOVER_EXIT) NONE else slotAt(e) ?: NONE
             if (s != pressed) {
                 pressed = s; invalidate()
                 // The item's name beside it, after a moment's rest (the shell's tooltips).
                 if (s == NONE) tip.hide() else {
-                    val loc = IntArray(2).also { getLocationOnScreen(it) }
-                    val top = slots().first { it.first == s }.second
+                    val (x, y) = besides(s, centred = true)
                     val label = when (s) { -1 -> ctx.getString(R.string.desktop_overview); items.size -> ctx.getString(R.string.dock_bin); else -> items[s].label }
-                    tip.show(label, loc[0] + stripRect.right + dp(8f), loc[1] + top + icon / 2)
+                    tip.show(label, x, y, when (side) { RIGHT -> ShellTooltip.Side.LEFT; BOTTOM -> ShellTooltip.Side.ABOVE; else -> ShellTooltip.Side.RIGHT })
                 }
             }
             return true
@@ -430,16 +498,15 @@ class DesktopDock(base: Context, private val displayId: Int) {
             if (!stripRect.contains(e.x, e.y)) return false
             tip.hide()
             if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN && e.isButtonPressed(android.view.MotionEvent.BUTTON_SECONDARY)) {
-                val s = slotAt(e.y) ?: return true
-                val loc = IntArray(2).also { getLocationOnScreen(it) }
-                val top = slots().first { it.first == s }.second
-                menu(s, items, loc[0] + stripRect.right + dp(8f), loc[1] + top)
+                val s = slotAt(e) ?: return true
+                val (x, y) = besides(s, centred = false)
+                menu(s, items, x, y)
                 secondary = true
                 return true
             }
             if (secondary) { if (e.actionMasked == android.view.MotionEvent.ACTION_UP) secondary = false; return true }
             if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
-                when (val s = slotAt(e.y)) {
+                when (val s = slotAt(e)) {
                     null -> {}
                     -1 -> overview()
                     items.size -> bin()

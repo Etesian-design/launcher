@@ -140,6 +140,7 @@ class ProxyService : Service() {
         Platform.popupTask = { taskId -> MultiWindow.popup(this, taskId) }
         contentResolver.registerContentObserver(android.provider.Settings.Secure.getUriFor(DesktopDock.SIZE_KEY), false, dockSize)
         contentResolver.registerContentObserver(android.provider.Settings.Secure.getUriFor(DesktopDock.HIDE_KEY), false, dockSize)
+        contentResolver.registerContentObserver(android.provider.Settings.Secure.getUriFor(DesktopDock.POS_KEY), false, dockSize)
         Platform.shellMenu = { activity, x, y, rows ->
             ShellMenu.show(activity, x, y, rows.map { r ->
                 ShellMenu.Item(r.label, if (r.icon != 0) activity.getDrawable(r.icon) else null, destructive = r.destructive) { r.action() }

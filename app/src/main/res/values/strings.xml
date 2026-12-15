@@ -21,6 +21,10 @@
     <string name="dock_edit">Edit dock…</string>
     <string name="dock_settings_title">Dock</string>
     <string name="dock_settings_size">Size · %d px icons</string>
+    <string name="dock_settings_position">Position</string>
+    <string name="dock_settings_left">Left</string>
+    <string name="dock_settings_bottom">Bottom</string>
+    <string name="dock_settings_right">Right</string>
     <string name="dock_settings_visibility">Visibility</string>
     <string name="dock_settings_always">Always visible</string>
     <string name="dock_settings_autohide">Auto-hide</string>

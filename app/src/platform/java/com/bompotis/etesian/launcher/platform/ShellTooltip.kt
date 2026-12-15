@@ -29,8 +29,10 @@ class ShellTooltip(private val ctx: Context) {
     private fun dp(v: Float) = v * density
     private var label = ""
     private var added = false
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; typeface = N9.FONT; textSize = dp(12f) }
+    /** Where the label goes from the point it is shown at. */
+    enum class Side { RIGHT, LEFT, ABOVE }
     private val view = object : View(ctx) {
-        private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; typeface = N9.FONT; textSize = dp(12f) }
         private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF2141414.toInt() }
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f; color = 0x29FFFFFF }
         override fun onMeasure(w: Int, h: Int) = setMeasuredDimension((text.measureText(label) + dp(20f)).toInt(), dp(26f).toInt())
@@ -51,13 +53,21 @@ class ShellTooltip(private val ctx: Context) {
 
     private var pending: Runnable? = null
 
-    /** Shows [text] with its left edge at [x], centred on [centerY] (screen pixels): at once if one is showing, else after 500 ms. */
-    fun show(text: String, x: Float, centerY: Float) {
+    /**
+     * Shows [text] beside ([x], [y]) (screen pixels): to its [side], centred on the other axis. At once if one is
+     * showing, else after 500 ms.
+     */
+    fun show(text: String, x: Float, y: Float, side: Side = Side.RIGHT) {
         if (ShellMenu.isOpen) return
         pending?.let { main.removeCallbacks(it) }
         val r = Runnable {
             label = text
-            params.x = x.toInt(); params.y = (centerY - dp(13f)).toInt()
+            val w = this@ShellTooltip.text.measureText(text) + dp(20f)
+            when (side) {
+                Side.RIGHT -> { params.x = x.toInt(); params.y = (y - dp(13f)).toInt() }
+                Side.LEFT -> { params.x = (x - w).toInt(); params.y = (y - dp(13f)).toInt() }
+                Side.ABOVE -> { params.x = (x - w / 2).toInt(); params.y = (y - dp(26f)).toInt() }
+            }
             runCatching { if (added) { view.requestLayout(); view.invalidate(); wm.updateViewLayout(view, params) } else { wm.addView(view, params); added = true } }
         }
         if (added) r.run() else { pending = r; main.postDelayed(r, 500) }

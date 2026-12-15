@@ -367,7 +367,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
             if (first !== e) Platform.splitTasks?.invoke(first.taskId, e.taskId)
             return
         }
-        if (carousel) { growInto(e, from); return }
+        if (carousel || DeskMotion.isDesk(context)) { growInto(e, from); return }
         from.animate().scaleX(0f).scaleY(0f).setDuration(110)
             .setInterpolator(android.view.animation.AccelerateInterpolator(1.5f))
             .withEndAction {
@@ -390,7 +390,11 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
     private fun growInto(e: RunningApps.Entry, from: View) {
         val at = IntArray(2).also { from.getLocationOnScreen(it) }
         val r = android.graphics.Rect(at[0], at[1], at[0] + from.width, at[1] + from.height)
-        if (DeskMotion.isDesk(context)) { launch(e); return }
+        if (DeskMotion.isDesk(context)) {
+            // A window grows from its card to where it stands on the desktop.
+            if (e.taskId < 0 || !SystemTasks.start(e.taskId, DeskMotion.from(context, r))) launch(e)
+            return
+        }
         val zoom = Platform.zoomOptions
         if (zoom == null || e.taskId < 0 || !SystemTasks.start(e.taskId, zoom(r))) launch(e)
     }

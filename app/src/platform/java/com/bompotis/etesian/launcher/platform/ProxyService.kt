@@ -29,6 +29,7 @@ class ProxyService : Service() {
         private const val TOUCHPAD_NOTE = 0x7e7a
         @Volatile var systemUi: ISystemUiProxy? = null
         @Volatile var splitScreen: ISplitScreen? = null
+        @Volatile var desktopMode: com.android.wm.shell.desktopmode.api.IDesktopMode? = null
         @Volatile var recentTasks: IRecentTasks? = null
     }
 
@@ -183,6 +184,7 @@ class ProxyService : Service() {
         super.onCreate()
         Platform.restoreOptions = { RestoreTransition.options() }
         Platform.deskOptions = { display, fade -> DeskTransition.options(display, fade) }
+        Platform.deskFrom = { display, from -> DeskTransition.from(display, from) }
         Platform.zoomOptions = { r -> RestoreTransition.zoomOptions(r) }
         Platform.launchOptions = { onReady -> RestoreTransition.launchOptions(onReady) }
         Platform.splitTasks = { first, second -> MultiWindow.split(first, second) }
@@ -275,6 +277,8 @@ class ProxyService : Service() {
             systemUi = ISystemUiProxy.Stub.asInterface(params.getBinder(ISystemUiProxy.DESCRIPTOR))
             recentTasks = IRecentTasks.Stub.asInterface(params.getBinder(IRecentTasks.DESCRIPTOR))
             splitScreen = ISplitScreen.Stub.asInterface(params.getBinder(ISplitScreen.DESCRIPTOR))
+            desktopMode = com.android.wm.shell.desktopmode.api.IDesktopMode.Stub.asInterface(
+                params.getBinder(com.android.wm.shell.desktopmode.api.IDesktopMode.DESCRIPTOR))
             // N9 unlock: SystemUI drives home's zoom-in when the keyguard goes away over it.
             runCatching {
                 ISysuiUnlockAnimationController.Stub.asInterface(

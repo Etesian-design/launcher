@@ -21,6 +21,10 @@ object DeskMotion {
     fun open(ctx: Context, displayId: Int = displayOf(ctx)): Bundle = Platform.deskOptions?.invoke(displayId, true) ?:
         ActivityOptions.makeCustomAnimation(ctx, R.anim.desk_window_in, 0).setLaunchDisplayId(displayId).toBundle()
 
+    /** A window that is already open coming out of [from] (its Overview thumbnail, its dock icon, in display pixels). */
+    fun from(ctx: Context, from: android.graphics.Rect, displayId: Int? = null): Bundle =
+        Platform.deskFrom?.invoke(displayId, from) ?: still(ctx, displayId)
+
     /**
      * A window that is already open coming to the front, the Overview, the desktop: no motion at all. A window keeps
      * its display unless [displayId] is given (home on a monitor).

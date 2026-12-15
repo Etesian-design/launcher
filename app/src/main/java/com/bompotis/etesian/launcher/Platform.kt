@@ -13,6 +13,7 @@ object Platform {
      */
     /** Desktop launch options run by the platform: (display or null to keep it, fade a new window in). */
     @Volatile var deskOptions: ((Int?, Boolean) -> Bundle)? = null
+    @Volatile var deskFrom: ((Int?, android.graphics.Rect) -> Bundle)? = null
 
     @Volatile var launchOptions: ((onReady: () -> Unit) -> Bundle)? = null
 

@@ -14,6 +14,10 @@
     <!-- The desktop (PC builds, or a phone on a monitor) -->
     <string name="desktop_name">Desktop</string>
     <string name="desktop_close_window">Close window</string>
+    <string name="desktop_minimise_window">Minimise</string>
+    <string name="desktop_maximise_window">Maximise</string>
+    <string name="desktop_restore_window">Restore</string>
+    <string name="desktop_exit_full_screen">Exit full screen</string>
     <string name="desktop_show_desktop">Show the desktop</string>
     <string name="desktop_overview">Overview</string>
     <string name="desktop_add_widget">Add a widget</string>

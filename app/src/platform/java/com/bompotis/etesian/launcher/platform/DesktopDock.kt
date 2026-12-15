@@ -152,10 +152,12 @@ class DesktopDock(base: Context, private val displayId: Int) {
         return first
     }
 
-    private fun open(item: Item) {
+    private fun open(item: Item, from: android.graphics.Rect? = null) {
         // A monitor's dock brings the app's window to the monitor, even when it was last open on the phone.
         if (item.taskId >= 0 && displayId != android.view.Display.DEFAULT_DISPLAY) bringHere(item.taskId)
-        if (item.taskId >= 0 && SystemTasks.start(item.taskId, com.bompotis.etesian.launcher.DeskMotion.still(ctx))) return
+        val motion = if (from != null) com.bompotis.etesian.launcher.DeskMotion.from(ctx, from)
+            else com.bompotis.etesian.launcher.DeskMotion.still(ctx)
+        if (item.taskId >= 0 && SystemTasks.start(item.taskId, motion)) return
         launch(item, 0)
     }
 
@@ -449,6 +451,16 @@ class DesktopDock(base: Context, private val displayId: Int) {
             return slots().firstOrNull { (_, top) -> v >= top && v < top + icon }?.first
         }
 
+        /** A slot's icon on the screen, where a window it brings back grows from. */
+        fun iconOnScreen(slot: Int): android.graphics.Rect {
+            val loc = IntArray(2).also { getLocationOnScreen(it) }
+            val at = slots().first { it.first == slot }.second
+            val r = stripRect
+            val x = loc[0] + (if (horizontal) at else r.left + pad).toInt()
+            val y = loc[1] + (if (horizontal) r.top + pad else at).toInt()
+            return android.graphics.Rect(x, y, x + icon.toInt(), y + icon.toInt())
+        }
+
         /** Where a slot's menu or tooltip goes: just off the dock's inner side, level with the slot (screen pixels). */
         private fun besides(slot: Int, centred: Boolean): Pair<Float, Float> {
             val loc = IntArray(2).also { getLocationOnScreen(it) }
@@ -518,7 +530,7 @@ class DesktopDock(base: Context, private val displayId: Int) {
                     null -> {}
                     -1 -> overview()
                     items.size -> bin()
-                    else -> open(items[s])
+                    else -> open(items[s], iconOnScreen(s))
                 }
             }
             return true

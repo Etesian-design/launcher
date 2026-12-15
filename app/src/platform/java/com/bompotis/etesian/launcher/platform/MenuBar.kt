@@ -130,14 +130,17 @@ class MenuBar(base: Context, private val displayId: Int, private val onOverview:
     }.getOrDefault(false)
 
     /** The app in front on this display, by name; the desktop itself when home is in front. */
+    private var topPkg: String? = null
+
     private fun refreshApp() {
         val top = runCatching { ActivityTaskManager.getService().focusedRootTaskInfo }.getOrNull()
             ?.takeIf { it.displayId == displayId }
             ?: runCatching { ActivityTaskManager.getService().getTasks(1, false, false, displayId) }.getOrNull()?.firstOrNull()
         val pkg = top?.topActivity?.packageName ?: top?.baseActivity?.packageName
-        topTask = if (pkg != null && pkg != ctx.packageName) top!!.taskId else -1
+        topPkg = pkg
+        topTask = if (pkg != null && pkg != ctx.packageName && pkg != "com.android.systemui") top!!.taskId else -1
         app = when {
-            pkg == null || pkg == ctx.packageName -> ctx.getString(R.string.desktop_name)
+            pkg == null || pkg == ctx.packageName || pkg == "com.android.systemui" -> ctx.getString(R.string.desktop_name)
             else -> runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }
                 .getOrDefault(pkg)
         }
@@ -173,16 +176,57 @@ class MenuBar(base: Context, private val displayId: Int, private val onOverview:
             android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
     }
 
-    /** The app name's menu: the window's own actions, then the desktop's. */
+    /**
+     * The app name's menu: the window's own commands (as its title bar's), then the desktop's. A window put in full
+     * screen from its title bar's menu has no title bar left, so this is the way back (Mac-like: the menu bar stays).
+     */
     private fun appMenu(x: Float, y: Float) {
-        val task = topTask
+        // The focused root can be the desk holding the windows: the window is its top task of the app shown.
+        val info = if (topTask >= 0) runCatching { ActivityTaskManager.getService().getTasks(30, false, false, displayId) }
+            .getOrNull()?.firstOrNull { it.taskId == topTask || (it.isVisible && it.topActivity?.packageName == topPkg) } else null
+        val task = info?.taskId ?: -1
+        val mode = info?.configuration?.windowConfiguration?.windowingMode
         val items = mutableListOf<ShellMenu.Item>()
-        if (task >= 0) items += ShellMenu.Item(ctx.getString(R.string.desktop_close_window), ctx.getDrawable(R.drawable.ic_hd_close)) {
-            SystemTasks.remove(task)
+        if (info != null) {
+            if (mode == android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM) {
+                items += ShellMenu.Item(ctx.getString(R.string.desktop_minimise_window), ctx.getDrawable(R.drawable.ic_hd_minimize)) {
+                    runCatching { ProxyService.desktopMode!!.minimizeDesktopApp(task) }.onFailure { Log.w(TAG, "minimise", it) }
+                }
+                val b = info.configuration.windowConfiguration.bounds
+                // Maximised: the whole work area, which leaves out the menu bar and a docked dock.
+                val screen = wm.currentWindowMetrics.bounds
+                val full = b.width() >= screen.width() * 0.9f && b.height() >= screen.height() - height() - dp(8f)
+                items += ShellMenu.Item(ctx.getString(if (full) R.string.desktop_restore_window else R.string.desktop_maximise_window),
+                    ctx.getDrawable(R.drawable.ic_hd_maximize)) { toggleMaximise(task, b, full) }
+            } else {
+                items += ShellMenu.Item(ctx.getString(R.string.desktop_exit_full_screen), ctx.getDrawable(R.drawable.ic_hd_maximize)) {
+                    runCatching {
+                        ProxyService.desktopMode!!.moveToDesktop(task,
+                            com.android.wm.shell.shared.desktopmode.DesktopModeTransitionSource.KEYBOARD_SHORTCUT, null, null)
+                    }.onFailure { Log.w(TAG, "exit full screen", it) }
+                }
+            }
+            items += ShellMenu.Item(ctx.getString(R.string.desktop_close_window), ctx.getDrawable(R.drawable.ic_hd_close)) {
+                SystemTasks.remove(task)
+            }
         }
-        items += ShellMenu.Item(ctx.getString(R.string.desktop_show_desktop), ctx.getDrawable(R.drawable.ic_hd_home), divider = task >= 0) { home() }
+        items += ShellMenu.Item(ctx.getString(R.string.desktop_show_desktop), ctx.getDrawable(R.drawable.ic_hd_home), divider = info != null) { home() }
         items += ShellMenu.Item(ctx.getString(R.string.desktop_overview), ctx.getDrawable(R.drawable.ic_hd_grid)) { onOverview() }
         ShellMenu.show(ctx, x, y, items)
+    }
+
+    /** Window sizes before Maximise, for Restore. */
+    private val restoreTo = HashMap<Int, android.graphics.Rect>()
+
+    /** Maximise to the work area (between the menu bar and the dock), or back to the size it had. */
+    private fun toggleMaximise(task: Int, bounds: android.graphics.Rect, full: Boolean) {
+        val m = wm.currentWindowMetrics
+        val i = m.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars() or WindowInsets.Type.statusBars())
+        val area = android.graphics.Rect(m.bounds.left + i.left, m.bounds.top + maxOf(i.top, height()), m.bounds.right - i.right, m.bounds.bottom - i.bottom)
+        val to = if (full) restoreTo.remove(task) ?: android.graphics.Rect(area).apply { inset(area.width() / 8, area.height() / 8) }
+            else { restoreTo[task] = android.graphics.Rect(bounds); area }
+        runCatching { ActivityTaskManager.getService().resizeTask(task, to, ActivityTaskManager.RESIZE_MODE_USER) }
+            .onFailure { Log.w(TAG, "maximise", it) }
     }
 
     /** The clock and the Events count drop the Events panel. */

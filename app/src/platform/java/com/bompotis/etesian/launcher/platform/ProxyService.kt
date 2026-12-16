@@ -64,14 +64,19 @@ class ProxyService : Service() {
 
     private fun hasHome(displayId: Int): Boolean = runCatching {
         android.app.ActivityTaskManager.getService().getAllRootTaskInfosOnDisplay(displayId)
-            .any { it.configuration.windowConfiguration.activityType == android.app.WindowConfiguration.ACTIVITY_TYPE_HOME && it.isVisible }
+            // Whether it exists, not whether it shows: windows over the desktop hide it, and starting it again then
+            // would send every window to the back.
+            .any { it.configuration.windowConfiguration.activityType == android.app.WindowConfiguration.ACTIVITY_TYPE_HOME }
     }.getOrDefault(true)
 
     private fun syncDock(id: Int) {
         val want = DesktopDock.isDesktopDisplay(id)
-        if (want && id !in docks) runCatching { DesktopDock(this, id).also { it.start() } }.getOrNull()?.let { docks[id] = it }
+        val fresh = want && id !in docks
+        if (fresh) runCatching { DesktopDock(this, id).also { it.start() } }.getOrNull()?.let { docks[id] = it }
         // A monitor whose desktop went (the launcher restarted, say) gets it back; Android only starts it on connect.
-        if (want && id != android.view.Display.DEFAULT_DISPLAY && !hasHome(id)) showDesktop(id)
+        // Only when the desktop is set up here, never on a later display change: starting home then sends every
+        // window to the back.
+        if (fresh && id != android.view.Display.DEFAULT_DISPLAY && !hasHome(id)) showDesktop(id)
         if (want && id !in bars) runCatching { MenuBar(this, id, onFullScreen = { docks[id]?.setAway(it) }) { toggleOverview(id) }.also { it.start() } }.getOrNull()?.let { bars[id] = it }
         if (want && id !in pads) pads[id] = TouchpadGestures(this, id, onUp = { toggleOverview(id) }, onDown = { showDesktop(id) },
             onSide = { previousWindow() }).also { it.start() }

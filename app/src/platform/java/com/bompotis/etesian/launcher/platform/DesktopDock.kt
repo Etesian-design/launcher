@@ -48,7 +48,9 @@ class DesktopDock(base: Context, private val displayId: Int) {
     /** The icons' size, chosen from the dock's menu (etesian_dock_icon, in dp): small 36, medium 44, large 56. */
     private val iconDp = android.provider.Settings.Secure.getInt(ctx.contentResolver, SIZE_KEY, 44).coerceIn(28, 72)
     /** Auto-hide (etesian_dock_autohide): the dock waits off screen, reserves no room, and slides in from its screen edge. */
-    private val autoHide = android.provider.Settings.Secure.getInt(ctx.contentResolver, HIDE_KEY, 0) == 1
+    private val hideSetting = android.provider.Settings.Secure.getInt(ctx.contentResolver, HIDE_KEY, 0) == 1
+    /** Hidden until the pointer reaches its edge: the user's setting, or a full screen window on this monitor. */
+    private val autoHide get() = hideSetting || fullScreen
     /** Which screen edge it keeps to (etesian_dock_position): 0 left, 1 bottom, 2 right. */
     private val side = android.provider.Settings.Secure.getInt(ctx.contentResolver, POS_KEY, LEFT).coerceIn(LEFT, RIGHT)
     private val horizontal get() = side == BOTTOM
@@ -103,19 +105,26 @@ class DesktopDock(base: Context, private val displayId: Int) {
     fun start() {
         if (shown) return
         shown = true
+        // A monitor's desktop types on the phone, as DeX does: the on-screen keyboard opens on the phone's screen,
+        // so it never covers or pushes the monitor's windows (with a real keyboard plugged in it stays away).
+        if (displayId != android.view.Display.DEFAULT_DISPLAY) runCatching {
+            android.view.WindowManagerGlobal.getWindowManagerService()
+                ?.setDisplayImePolicy(displayId, WindowManager.DISPLAY_IME_POLICY_FALLBACK_DISPLAY)
+        }.onFailure { Log.w(TAG, "keyboard policy", it) }
         runCatching { wm.addView(view, layoutParams()) }.onFailure { Log.w(TAG, "add", it); shown = false; return }
         runCatching { ActivityTaskManager.getService().registerTaskStackListener(tasks) }.onFailure { Log.w(TAG, "tasks", it) }
         RunningApps.addListener(::refreshItems)
         if (AppRepository.apps.isEmpty()) AppRepository.loadAsync(ctx) { refresh() } else refresh()
     }
 
-    /** Full screen: a window that has the whole monitor, a space of its own; the dock steps away and reserves nothing. */
-    private var away = false
+    /** Full screen: a window that has the whole monitor; the dock reserves nothing and waits at its edge, as auto-hide. */
+    private var fullScreen = false
     fun setAway(on: Boolean) {
-        if (on == away || !shown) return
-        away = on
-        // Out of the window manager altogether, so it neither draws nor reserves its edge.
-        runCatching { if (on) wm.removeView(view) else wm.addView(view, layoutParams()) }.onFailure { Log.w(TAG, "away", it) }
+        if (on == fullScreen || !shown) return
+        fullScreen = on
+        // No reserved edge while full screen; the dock slides out of sight and comes back when the pointer reaches it.
+        runCatching { wm.updateViewLayout(view, layoutParams()) }.onFailure { Log.w(TAG, "full screen", it) }
+        view.followHide()
     }
 
     fun stop() {
@@ -125,7 +134,7 @@ class DesktopDock(base: Context, private val displayId: Int) {
         RunningApps.removeListener(::refreshItems)
         main.removeCallbacks(again)
         view.dispose()
-        if (!away) runCatching { wm.removeView(view) }
+        runCatching { wm.removeView(view) }
     }
 
     private fun refresh() {
@@ -285,7 +294,7 @@ class DesktopDock(base: Context, private val displayId: Int) {
             BOTTOM -> Insets.of(0, 0, 0, reserve)
             else -> Insets.of(reserve, 0, 0, 0)
         }
-        if (!autoHide && !away) providedInsets = arrayOf(
+        if (!autoHide) providedInsets = arrayOf(
             InsetsFrameProvider(this@DesktopDock, 0, WindowInsets.Type.navigationBars())
                 .setSource(InsetsFrameProvider.SOURCE_DISPLAY).setInsetsSize(insets),
             InsetsFrameProvider(this@DesktopDock, 0, WindowInsets.Type.tappableElement())
@@ -489,6 +498,9 @@ class DesktopDock(base: Context, private val displayId: Int) {
             override fun run() { if (ShellMenu.isOpen) postDelayed(this, 500) else slide(true) }
         }
         init { if (autoHide) { if (horizontal) translationY = away else translationX = away } }
+
+        /** Full screen came or went: hide or show to match. */
+        fun followHide() { removeCallbacks(hideLater); slide(autoHide) }
 
         private fun slide(hide: Boolean) {
             if (hide == hidden) return

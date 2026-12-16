@@ -279,17 +279,27 @@ class MenuBar(base: Context, private val displayId: Int, private val onFullScree
             .onFailure { Log.w(TAG, "maximise", it) }
     }
 
-    /** The clock and the Events count drop the Events panel. */
-    private fun eventsPanel() = runCatching {
-        ctx.startActivity(Intent(ctx, com.bompotis.etesian.launcher.EventsPanelActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
+    /** The clock and the Events count drop the Events panel; again, it closes. */
+    private fun eventsPanel() = ShellPanel.toggle(ctx, "events") { p ->
+        val events = com.bompotis.etesian.launcher.EventsPage(ctx, onOpened = { p.close() })
+        val bar = ctx.resources.getDimensionPixelSize(ctx.resources.getIdentifier("status_bar_height", "dimen", "android"))
+        p.show(events, card = true, height = ctx.resources.displayMetrics.heightPixels - bar - (16 * ctx.resources.displayMetrics.density).toInt())
+        events.applyInsets(0, (8 * ctx.resources.displayMetrics.density).toInt(), 0, (8 * ctx.resources.displayMetrics.density).toInt())
+        events.onShown()
     }
 
-    /** The status icons open Etesian's status menu, dropped from them as a card. */
-    private fun statusMenu() = runCatching {
-        ctx.startActivity(Intent(ctx, com.bompotis.etesian.launcher.StatusMenuActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(com.bompotis.etesian.launcher.StatusMenuActivity.EXTRA_DESKTOP, true),
-            android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
+    /** The status icons drop Etesian's status menu as a card; again, it closes. */
+    private fun statusMenu() = ShellPanel.toggle(ctx, "status") { p ->
+        val intent = Intent().putExtra(com.bompotis.etesian.launcher.StatusMenu.EXTRA_DESKTOP, true)
+        lateinit var menu: com.bompotis.etesian.launcher.StatusMenu
+        menu = com.bompotis.etesian.launcher.StatusMenu(ctx, object : com.bompotis.etesian.launcher.StatusMenu.Host {
+            override val hostIntent = intent
+            override val hostWindow: android.view.Window? = null
+            override fun hostFinish() = p.close()
+        })
+        menu.create()
+        p.show(menu.root, card = false) { menu.pause(); menu.dispose() }
+        menu.resume()
     }
 
     // ---------- the view ----------

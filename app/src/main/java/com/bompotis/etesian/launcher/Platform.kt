@@ -47,4 +47,21 @@ object Platform {
     /** The shell's menu with plain rows (label, drawable or 0, destructive, action), at (x, y) on the activity's display. */
     @Volatile var shellMenu: ((activity: android.app.Activity, x: Float, y: Float, rows: List<MenuRow>) -> Unit)? = null
     class MenuRow(val label: String, val icon: Int = 0, val destructive: Boolean = false, val action: () -> Unit)
+
+    /** A workspace (Android's desk) on a display: its id, and its windows as fractions of the display (l, t, r, b). */
+    class Desk(val id: Int, val windows: List<android.graphics.RectF>)
+
+    /** The desktop's workspaces (21-desktop.md, Workspaces), from the shell. Null in the Gradle build. */
+    interface Workspaces {
+        /** The display's workspaces in order, and the current one's id; null when it has none. */
+        fun desks(displayId: Int): Pair<List<Desk>, Int>?
+        fun activate(deskId: Int)
+        fun create(displayId: Int)
+        fun remove(deskId: Int)
+        /** Moves a window to a workspace (dropped on its card). */
+        fun moveTask(taskId: Int, deskId: Int)
+        /** Called on the main thread whenever workspaces come, go or change. */
+        var onChanged: (() -> Unit)?
+    }
+    @Volatile var workspaces: Workspaces? = null
 }

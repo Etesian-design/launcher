@@ -187,6 +187,7 @@ class ProxyService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        Platform.workspaces = workspaces
         Platform.restoreOptions = { RestoreTransition.options() }
         Platform.deskOptions = { display, fade -> DeskTransition.options(display, fade) }
         Platform.deskFrom = { display, from -> DeskTransition.from(display, from) }
@@ -275,6 +276,8 @@ class ProxyService : Service() {
         super.onDestroy()
     }
 
+    private val workspaces by lazy { Workspaces(this) }
+
     override fun onBind(intent: Intent?): IBinder = proxy
 
     private val proxy = object : LauncherProxyBase() {
@@ -284,6 +287,8 @@ class ProxyService : Service() {
             splitScreen = ISplitScreen.Stub.asInterface(params.getBinder(ISplitScreen.DESCRIPTOR))
             desktopMode = com.android.wm.shell.desktopmode.api.IDesktopMode.Stub.asInterface(
                 params.getBinder(com.android.wm.shell.desktopmode.api.IDesktopMode.DESCRIPTOR))
+            // The desktop's workspaces follow the shell's desks.
+            runCatching { desktopMode?.setTaskListener(workspaces.listener) }.onFailure { Log.w(TAG, "desk listener", it) }
             // N9 unlock: SystemUI drives home's zoom-in when the keyguard goes away over it.
             runCatching {
                 ISysuiUnlockAnimationController.Stub.asInterface(

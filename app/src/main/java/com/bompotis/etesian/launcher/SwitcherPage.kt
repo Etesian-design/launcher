@@ -225,8 +225,26 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
     }
 
     /** In the carousel the first and last cards sit centred, so the sides get extra room. */
+    /** A row above the windows: the desktop's workspaces ([WorkspaceRow]). */
+    var header: View? = null
+        set(v) {
+            field?.let { removeView(it) }
+            field = v
+            v?.let { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, dp(WorkspaceRow.HEIGHT_DP), Gravity.TOP)) }
+            (v as? WorkspaceRow)?.onShownChanged = { applyListPadding() }
+            applyHeader()
+        }
+
+    private val headerHeight get() = header?.takeIf { it.visibility != GONE }?.let { dp(WorkspaceRow.HEIGHT_DP) } ?: 0
+
+    private fun applyHeader() {
+        header?.let { h -> (h.layoutParams as LayoutParams).topMargin = insets[1]; h.requestLayout() }
+        applyListPadding()
+    }
+
     private fun applyListPadding() {
-        val (l, t, r, b) = insets.toList()
+        val (l, t0, r, b) = insets.toList()
+        val t = t0 + headerHeight
         val side = if (!carousel) dp(10f) else if (wide) ((width - l - r - carouselW()) / 2).coerceAtLeast(0)
             else (resources.displayMetrics.widthPixels * 0.11f).toInt()
         val bars = (if (bottomBar.visibility == VISIBLE) dp(68f) else 0) + (if (actionRow.visibility == VISIBLE) dp(56f) else 0)
@@ -294,7 +312,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
         bottomBar.setPadding(dp(8f), dp(10f), dp(8f), dp(10f) + bottom)
         (actionRow.layoutParams as LayoutParams).bottomMargin = bottom + dp(68f + 8f)
         insets = intArrayOf(left, top, right, bottom)
-        applyListPadding()
+        applyHeader()
         (prompt.layoutParams as LayoutParams).setMargins(left + dp(16f), 0, right + dp(16f), bottom + dp(16f))
         prompt.requestLayout()
     }
@@ -1017,6 +1035,26 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
             }
             val h = Holder(root, card, thumb, icon, label, close, bar)
             card.setOnClickListener { RunningApps.entries.getOrNull(h.bindingAdapterPosition)?.let { open(it, card) } }
+            // A desktop: a mouse drag takes the window to a workspace's card (WorkspaceRow).
+            card.setOnTouchListener(object : View.OnTouchListener {
+                var downX = 0f; var downY = 0f
+                override fun onTouch(v: View, e: MotionEvent): Boolean {
+                    if (header == null || !e.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) return false
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y }
+                        MotionEvent.ACTION_MOVE -> if (Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > dp(12f)) {
+                            val entry = RunningApps.entries.getOrNull(h.bindingAdapterPosition) ?: return false
+                            if (entry.taskId < 0) return false
+                            val data = android.content.ClipData(WorkspaceRow.DRAG_TASK + entry.taskId, arrayOf("text/plain"),
+                                android.content.ClipData.Item(entry.taskId.toString()))
+                            v.startDragAndDrop(data, View.DragShadowBuilder(v), null, 0)
+                            v.cancelPendingInputEvents()
+                            return true
+                        }
+                    }
+                    return false
+                }
+            })
             card.setOnLongClickListener {
                 // N9: long-press always enters edit mode (pinning lives in the carousel action row).
                 if (!closeMode) { closeMode = true; notifyItemRangeChanged(0, itemCount, "mode"); updateClearAll() }

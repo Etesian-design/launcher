@@ -193,11 +193,13 @@ open class HomeActivity : ComponentActivity() {
                 Platform.shellMenu?.invoke(this, x, y, listOf(Platform.MenuRow(getString(R.string.desktop_remove_widget), R.drawable.ic_hd_delete, true, remove)))
             }
             desktop = DesktopHome(this, emptyList(), dw).also { d ->
-                d.onShownChanged = { on -> if (on) { RunningApps.sync(this); deskPanes().forEach { it.onShown() } } }
+                d.onShownChanged = { on -> if (on) { RunningApps.sync(this); deskPanes().forEach { it.onShown() }; (switcher.header as? WorkspaceRow)?.refresh() } }
                 d.onContextMenu = { x, y -> Platform.desktopMenu?.invoke(this, x, y) { dw.add(x, y) } }
                 // Back to the window that was in front, over the desktop.
                 d.onDismissed = { SystemTasks.recent(this, 1).firstOrNull()?.let { SystemTasks.start(it.id, DeskMotion.still(this)) } }
             }
+            // Workspaces along the top of Open windows (21-desktop.md), where the shell has them.
+            switcher.header = WorkspaceRow(this) { display?.displayId ?: android.view.Display.DEFAULT_DISPLAY }
             syncDeskPanes()
             setContentView(desktop)
             ViewCompat.setOnApplyWindowInsetsListener(desktop!!) { _, insets ->

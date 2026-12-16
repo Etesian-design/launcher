@@ -20,7 +20,7 @@ class TestNotifyReceiver : BroadcastReceiver() {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Etesian tests", NotificationManager.IMPORTANCE_HIGH).apply {
             setSound(null, null); enableVibration(false)
         })
-        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, SettingsActivity::class.java)
+        val open = PendingIntent.getActivity(ctx, 0, RemotePrefs.settingsIntent(ctx)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         when (intent.getStringExtra("kind") ?: "message") {
             // Every standby item's value now, and each configured line as the standby screen would show it

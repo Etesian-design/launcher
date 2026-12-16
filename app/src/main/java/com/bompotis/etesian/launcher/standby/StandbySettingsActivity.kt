@@ -32,6 +32,9 @@ import com.bompotis.etesian.launcher.dp
  * alignment, and whether the clock, the battery glyph and the notification icons show. Every change saves at once.
  */
 class StandbySettingsActivity : Activity() {
+    // Etesian settings is its own app in the ROM; its preferences are the launcher's (com.bompotis.etesian.launcher.RemotePrefs).
+    override fun attachBaseContext(base: android.content.Context) = super.attachBaseContext(com.bompotis.etesian.launcher.RemotePrefs.wrap(base))
+
     private companion object { const val PICK = 41 }
     private var config = StandbyConfig()
     private lateinit var content: LinearLayout

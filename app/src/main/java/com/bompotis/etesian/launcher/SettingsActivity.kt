@@ -18,6 +18,9 @@ import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.SwitchPreferenceCompat
 
 class SettingsActivity : AppCompatActivity() {
+    // Etesian settings is its own app in the ROM; its preferences are the launcher's (RemotePrefs).
+    override fun attachBaseContext(base: android.content.Context) = super.attachBaseContext(RemotePrefs.wrap(base))
+
 
     /** A sub page of Etesian settings: its key, title, one-line summary and icon. */
     class Section(val key: String, val title: String, val summary: String, val icon: Int, val main: Boolean = true)
@@ -302,7 +305,7 @@ class SettingsActivity : AppCompatActivity() {
                 cat.addPreference(Preference(ctx).apply {
                     key = "breeze_add_widget"; title = "Add a widget"; isPersistent = false; isIconSpaceReserved = false
                     summary = if (ids.isEmpty()) "Widgets show under the buttons, and scroll when there are many" else null
-                    intent = Intent(ctx, BreezeWidgetActivity::class.java)
+                    intent = RemotePrefs.launcherIntent(ctx, BreezeWidgetActivity::class.java)
                 })
             }
         }
@@ -643,7 +646,7 @@ class SettingsActivity : AppCompatActivity() {
                 key = WEATHER_LOCATION_ROW
                 title = "Weather location"
                 summary = Prefs.weatherCity(ctx).ifBlank { if (Weather.place(ctx) == null) "Not chosen: the weather shows NO DATA" else "Your location (found once)" }
-                intent = android.content.Intent(ctx, WeatherPlaceActivity::class.java)
+                intent = RemotePrefs.launcherIntent(ctx, WeatherPlaceActivity::class.java)
                 isIconSpaceReserved = false
                 events.addPreference(this)
                 if (section == "events") dependency = Prefs.WEATHER

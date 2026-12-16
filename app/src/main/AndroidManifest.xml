@@ -102,6 +102,10 @@
         </intent>
     </queries>
 
+    <permission
+        android:name="com.bompotis.etesian.launcher.permission.PREFS"
+        android:protectionLevel="signature" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -111,6 +115,13 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.EtesianLauncher">
+        <!-- The launcher's preferences, for Etesian settings (its own app in the ROM): RemotePrefs. -->
+        <provider
+            android:name=".SharedPrefsProvider"
+            android:authorities="com.bompotis.etesian.launcher.prefs"
+            android:exported="true"
+            android:permission="com.bompotis.etesian.launcher.permission.PREFS" />
+
 
         <activity
             android:name=".HomeActivity"
@@ -159,6 +170,7 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- settings-app:begin -->
         <activity
             android:name=".SettingsActivity"
             android:exported="true"
@@ -176,6 +188,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- settings-app:end -->
 
         <service
             android:name=".GestureService"
@@ -192,12 +205,14 @@
 
 
 
+        <!-- settings-app:begin -->
         <activity
             android:name=".BreezeButtonsActivity"
             android:exported="false"
             android:taskAffinity="com.bompotis.etesian.launcher.settings"
             android:label="Breeze buttons"
             android:theme="@style/Theme.EtesianSettings" />
+        <!-- settings-app:end -->
 
         <activity
             android:name=".BreezeWidgetActivity"
@@ -207,19 +222,23 @@
             android:label="Breeze widgets"
             android:theme="@style/Theme.EtesianSettings" />
 
+        <!-- settings-app:begin -->
         <activity
             android:name=".ToolbarSettingsActivity"
             android:exported="false"
             android:taskAffinity="com.bompotis.etesian.launcher.settings"
             android:label="Toolbar buttons"
             android:theme="@style/Theme.EtesianSettings" />
+        <!-- settings-app:end -->
 
+        <!-- settings-app:begin -->
         <activity
             android:name=".standby.StandbySettingsActivity"
             android:exported="false"
             android:taskAffinity="com.bompotis.etesian.launcher.settings"
             android:label="Standby screen"
             android:theme="@style/Theme.EtesianSettings" />
+        <!-- settings-app:end -->
 
         <!-- The standby screen: Android's doze screen in Etesian mode (the framework names this component). -->
         <service

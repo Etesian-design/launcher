@@ -27,6 +27,9 @@ import org.json.JSONObject
  * macro), each with an automatic, symbol or picture icon.
  */
 class ToolbarSettingsActivity : Activity() {
+    // Etesian settings is its own app in the ROM; its preferences are the launcher's (RemotePrefs).
+    override fun attachBaseContext(base: android.content.Context) = super.attachBaseContext(RemotePrefs.wrap(base))
+
     companion object {
         /** Opens one set directly (only [ToolbarConfig.BREEZE]). */
         const val EXTRA_SET = "set"

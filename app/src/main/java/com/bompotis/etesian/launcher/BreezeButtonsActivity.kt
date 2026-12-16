@@ -33,6 +33,9 @@ import org.json.JSONObject
  * offers Move and Remove.
  */
 class BreezeButtonsActivity : Activity() {
+    // Etesian settings is its own app in the ROM; its preferences are the launcher's (RemotePrefs).
+    override fun attachBaseContext(base: android.content.Context) = super.attachBaseContext(RemotePrefs.wrap(base))
+
     companion object {
         /** Breeze's menu shows this many buttons (BreezeMenu.MAX_BUTTONS in the platform sources). */
         const val MAX = 5

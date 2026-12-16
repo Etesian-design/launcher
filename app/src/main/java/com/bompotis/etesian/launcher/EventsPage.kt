@@ -272,7 +272,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         N9Sheet.show(context, listOf(
             N9Sheet.Item("Mark all as read", item.feedTitle) { Feeds.markAllRead(context, item.feedUrl) },
             N9Sheet.Item("Feed settings", "Feeds shown here, how often they update, apps shown as feeds") {
-                context.startActivity(Intent(context, SettingsActivity::class.java)
+                context.startActivity(RemotePrefs.settingsIntent(context)
                     .putExtra(SettingsActivity.EXTRA_SECTION, "feeds")
                     // A fresh task: an Etesian settings task left in Recents would be brought back as it was,
                     // without this page (Android doesn't deliver the new intent to it).

@@ -54,5 +54,51 @@ genrule {
     name: "EtesianLauncher-manifest",
     srcs: ["app/src/main/AndroidManifest.xml"],
     out: ["AndroidManifest.xml"],
-    cmd: "sed 's|<manifest |<manifest package=\"com.bompotis.etesian.launcher\" |' $(in) > $(out)",
+    // The settings pages are Etesian settings' (EtesianSettings below) in the ROM, not the home app's.
+    cmd: "sed -e 's|<manifest |<manifest package=\"com.bompotis.etesian.launcher\" |' -e '/settings-app:begin/,/settings-app:end/d' $(in) > $(out)",
+}
+
+// Etesian settings: the launcher's settings pages as an app of their own, built from the same sources. Android opens
+// every activity of the home app full screen on a desktop; this one gets a window. Its preferences are the launcher's
+// (RemotePrefs, through the launcher's SharedPrefsProvider). The manifest keeps the launcher's package for R; aapt
+// renames the app.
+android_app {
+    name: "EtesianSettings",
+    srcs: [
+        "app/src/main/java/**/*.kt",
+        "app/src/platform/java/**/*.kt",
+        "app/src/platform/java/**/*.java",
+    ],
+    resource_dirs: ["app/src/main/res"],
+    manifest: "settings/AndroidManifest.xml",
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    privileged: true,
+    required: ["privapp_allowlist_com.bompotis.etesian.settings.xml"],
+    static_libs: [
+        "androidx.core_core-ktx",
+        "androidx.appcompat_appcompat",
+        "androidx.recyclerview_recyclerview",
+        "androidx.preference_preference",
+        "com.google.android.material_material",
+        "SystemUISharedLib",
+        "zxing-core",
+        "etesian-toolbar",
+    ],
+    kotlincflags: ["-Xjvm-default=all"],
+    aaptflags: [
+        "--rename-manifest-package",
+        "com.bompotis.etesian.settings",
+        "--version-code",
+        "100",
+        "--version-name",
+        "rom",
+    ],
+    optimize: {
+        enabled: false,
+    },
+    dex_preopt: {
+        enabled: false,
+    },
 }

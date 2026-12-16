@@ -133,9 +133,9 @@ class MenuBar(base: Context, private val displayId: Int, private val onFullScree
     private var topPkg: String? = null
 
     private fun refreshApp() {
-        val top = runCatching { ActivityTaskManager.getService().focusedRootTaskInfo }.getOrNull()
-            ?.takeIf { it.displayId == displayId }
-            ?: runCatching { ActivityTaskManager.getService().getTasks(1, false, false, displayId) }.getOrNull()?.firstOrNull()
+        // The app's own task, not its root: on a desktop with workspaces the root is the desk, never full screen.
+        val top = runCatching { ActivityTaskManager.getService().getTasks(1, false, false, displayId) }.getOrNull()?.firstOrNull()
+            ?: runCatching { ActivityTaskManager.getService().focusedRootTaskInfo }.getOrNull()?.takeIf { it.displayId == displayId }
         val pkg = top?.topActivity?.packageName ?: top?.baseActivity?.packageName
         topPkg = pkg
         topTask = if (pkg != null && pkg != ctx.packageName && pkg != "com.android.systemui") top!!.taskId else -1

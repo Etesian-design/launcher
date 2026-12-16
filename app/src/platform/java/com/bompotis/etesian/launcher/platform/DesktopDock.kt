@@ -294,11 +294,14 @@ class DesktopDock(base: Context, private val displayId: Int) {
             BOTTOM -> Insets.of(0, 0, 0, reserve)
             else -> Insets.of(reserve, 0, 0, 0)
         }
-        if (!autoHide) providedInsets = arrayOf(
+        // Auto-hide (and a full-screen window) reserve nothing; still the same sources, at zero, since a window update
+        // that drops them leaves the old inset standing on the display.
+        val size = if (autoHide) Insets.NONE else insets
+        providedInsets = arrayOf(
             InsetsFrameProvider(this@DesktopDock, 0, WindowInsets.Type.navigationBars())
-                .setSource(InsetsFrameProvider.SOURCE_DISPLAY).setInsetsSize(insets),
+                .setSource(InsetsFrameProvider.SOURCE_DISPLAY).setInsetsSize(size),
             InsetsFrameProvider(this@DesktopDock, 0, WindowInsets.Type.tappableElement())
-                .setSource(InsetsFrameProvider.SOURCE_DISPLAY).setInsetsSize(insets),
+                .setSource(InsetsFrameProvider.SOURCE_DISPLAY).setInsetsSize(size),
         )
     }
 
@@ -506,7 +509,8 @@ class DesktopDock(base: Context, private val displayId: Int) {
             if (hide == hidden) return
             hidden = hide
             val to = if (hide) away else 0f
-            (if (horizontal) animate().translationY(to) else animate().translationX(to)).setDuration(160).start()
+            // Faded too: the part left at the edge for the pointer, and the bar's shadow, must not show over the window.
+            (if (horizontal) animate().translationY(to) else animate().translationX(to)).alpha(if (hide) 0f else 1f).setDuration(160).start()
             // The touchable region follows.
             requestLayout(); invalidate()
         }

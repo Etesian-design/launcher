@@ -49,7 +49,8 @@ object Platform {
     class MenuRow(val label: String, val icon: Int = 0, val destructive: Boolean = false, val action: () -> Unit)
 
     /** A workspace (Android's desk) on a display: its id, and its windows as fractions of the display (l, t, r, b). */
-    class Desk(val id: Int, val windows: List<android.graphics.RectF>)
+    /** A workspace: its windows' shapes, or `full`, the package of the app that fills it in full screen. */
+    class Desk(val id: Int, val windows: List<android.graphics.RectF>, val full: String? = null)
 
     /** The desktop's workspaces (21-desktop.md, Workspaces), from the shell. Null in the Gradle build. */
     interface Workspaces {

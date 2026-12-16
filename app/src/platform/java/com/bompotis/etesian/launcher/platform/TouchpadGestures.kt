@@ -20,6 +20,8 @@ class TouchpadGestures(
     private val onUp: () -> Unit,
     private val onDown: () -> Unit,
     private val onSide: (right: Boolean) -> Unit,
+    /** Four fingers sideways: the next or previous workspace (21-desktop.md). */
+    private val onFourSide: (right: Boolean) -> Unit = {},
 ) {
     private var monitor: InputMonitor? = null
     private var receiver: InputEventReceiver? = null
@@ -55,8 +57,9 @@ class TouchpadGestures(
                 dy += e.getAxisValue(MotionEvent.AXIS_GESTURE_Y_OFFSET)
             }
             MotionEvent.ACTION_UP -> {
-                if (fingers != 3) return
                 val far = 0.12f
+                if (fingers == 4) { if (abs(dx) > abs(dy) && abs(dx) > far) onFourSide(dx > 0); return }
+                if (fingers != 3) return
                 when {
                     abs(dy) >= abs(dx) && dy < -far -> onUp()
                     abs(dy) >= abs(dx) && dy > far -> onDown()

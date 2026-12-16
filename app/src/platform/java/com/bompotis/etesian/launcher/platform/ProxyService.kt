@@ -47,6 +47,7 @@ class ProxyService : Service() {
     }
 
     private val pads = mutableMapOf<Int, TouchpadGestures>()
+    private val snaps = mutableMapOf<Int, SnapZones>()
 
     private fun showDesktop(displayId: Int) = runCatching {
         startActivity(com.bompotis.etesian.launcher.HomeActivity.homeIntent(this, displayId),
@@ -79,8 +80,9 @@ class ProxyService : Service() {
         if (fresh && id != android.view.Display.DEFAULT_DISPLAY && !hasHome(id)) showDesktop(id)
         if (want && id !in bars) runCatching { MenuBar(this, id, onFullScreen = { docks[id]?.setAway(it) }) { toggleOverview(id) }.also { it.start() } }.getOrNull()?.let { bars[id] = it }
         if (want && id !in pads) pads[id] = TouchpadGestures(this, id, onUp = { toggleOverview(id) }, onDown = { showDesktop(id) },
-            onSide = { previousWindow() }).also { it.start() }
-        if (!want) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); pads.remove(id)?.stop() }
+            onSide = { previousWindow() }, onFourSide = { right -> workspaces.step(id, right) }).also { it.start() }
+        if (want && id !in snaps) runCatching { SnapZones(this, id) }.onFailure { android.util.Log.w("EtesianSnap", "start", it) }.getOrNull()?.let { snaps[id] = it }
+        if (!want) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); pads.remove(id)?.stop(); snaps.remove(id)?.stop() }
         syncKeys()
         syncTouchpadNote()
     }
@@ -129,6 +131,8 @@ class ProxyService : Service() {
         if (d != null) main.post {
             val sw = switcher(d)
             when (event.keyGestureType) {
+                // Super+Z: the snap layouts for the window in front.
+                SnapZones.GESTURE_SNAP_LAYOUTS -> if (!start) snaps[d]?.showPickerForFocused()
                 // Super alone: the Overview; while the switcher is up it picks the card instead.
                 android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_ALL_APPS ->
                     if (!start) { if (sw.isShown) sw.close(true) else toggleOverview(d) }
@@ -156,7 +160,8 @@ class ProxyService : Service() {
             if (want) im.registerKeyGestureEventHandler(listOf(
                 android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_ALL_APPS,
                 android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_RECENT_APPS,
-                android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_RECENT_APPS_SWITCHER), keys)
+                android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_RECENT_APPS_SWITCHER,
+                SnapZones.GESTURE_SNAP_LAYOUTS), keys)
             else im.unregisterKeyGestureEventHandler(keys)
             keysOn = want
         }.onFailure { android.util.Log.w("EtesianDock", "key gestures", it) }
@@ -176,7 +181,7 @@ class ProxyService : Service() {
             if (id !in docks) listOf(500L, 1500L, 4000L).forEach { later.postDelayed({ syncDock(id) }, it) }
         }
         override fun onDisplayChanged(id: Int) = syncDock(id)
-        override fun onDisplayRemoved(id: Int) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); switchers.remove(id)?.close(false); pads.remove(id)?.stop(); syncKeys(); syncTouchpadNote() }
+        override fun onDisplayRemoved(id: Int) { docks.remove(id)?.stop(); bars.remove(id)?.stop(); switchers.remove(id)?.close(false); pads.remove(id)?.stop(); snaps.remove(id)?.stop(); syncKeys(); syncTouchpadNote() }
     }
     private val unlockAnimation by lazy { UnlockAnimation(this) }
 
@@ -188,6 +193,7 @@ class ProxyService : Service() {
     override fun onCreate() {
         super.onCreate()
         Platform.workspaces = workspaces
+        workspaces.onDrag = { d, t, x, y, m, p -> snaps[d]?.onDrag(t, x, y, m, p) }
         Platform.restoreOptions = { RestoreTransition.options() }
         Platform.deskOptions = { display, fade -> DeskTransition.options(display, fade) }
         Platform.deskFrom = { display, from -> DeskTransition.from(display, from) }
@@ -270,6 +276,8 @@ class ProxyService : Service() {
         bars.clear()
         pads.values.forEach { it.stop() }
         pads.clear()
+        snaps.values.forEach { it.stop() }
+        snaps.clear()
         syncKeys()
         runCatching { getSystemService(android.app.NotificationManager::class.java).cancel(TOUCHPAD_NOTE) }
         gestures = null

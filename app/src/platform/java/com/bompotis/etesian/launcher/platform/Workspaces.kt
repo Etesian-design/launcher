@@ -22,10 +22,15 @@ class Workspaces(private val ctx: android.content.Context) : Platform.Workspaces
     private val desks = HashMap<Int, MutableList<Int>>()     // display → desks in order
     private val active = HashMap<Int, Int>()                  // display → active desk
     override var onChanged: (() -> Unit)? = null
+    /** A window dragged by its header: display, task, x, y, meta state, phase (0 move, 1 up, 2 cancel). */
+    var onDrag: ((Int, Int, Float, Float, Int, Int) -> Unit)? = null
 
     private fun changed() = main.post { onChanged?.invoke() }
 
-    val listener = object : IDesktopTaskListener.Stub() {
+    val listener = object : DeskListenerBase() {
+        override fun onWindowDrag(displayId: Int, taskId: Int, x: Float, y: Float, metaState: Int, phase: Int) {
+            main.post { onDrag?.invoke(displayId, taskId, x, y, metaState, phase) }
+        }
         override fun onListenerConnected(states: Array<out DisplayDeskState>, canCreateDesks: Boolean) {
             synchronized(desks) {
                 desks.clear(); active.clear()
@@ -73,15 +78,37 @@ class Workspaces(private val ctx: android.content.Context) : Platform.Workspaces
             android.graphics.Point().also { p -> @Suppress("DEPRECATION") it.getRealSize(p) }
         } ?: return null
         val tasks = runCatching { ActivityTaskManager.getInstance().getTasks(100) }.getOrDefault(emptyList())
-        return ids.map { id ->
+        val cards = ids.map { id ->
             Platform.Desk(id, tasks.filter { it.parentTaskId == id }.reversed().map { t ->
                 val b = t.configuration.windowConfiguration.bounds
                 RectF(b.left / size.x.toFloat(), b.top / size.y.toFloat(), b.right / size.x.toFloat(), b.bottom / size.y.toFloat())
             })
-        } to current
+        }
+        // A window in true full screen (Super+F) leaves its desk: it is a workspace of its own (21-desktop.md), its
+        // card the app's icon and name. Its id is the task's, negated, so activate() can tell it from a desk.
+        val full = tasks.filter { t ->
+            t.displayId == displayId && t.parentTaskId !in ids &&
+                t.configuration.windowConfiguration.windowingMode == android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN &&
+                t.configuration.windowConfiguration.activityType == android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD &&
+                t.topActivity?.packageName.let { it != null && it != ctx.packageName && it != "com.android.systemui" }
+        }.reversed().map { t -> Platform.Desk(-t.taskId, emptyList(), t.topActivity!!.packageName) }
+        val front = tasks.firstOrNull { it.displayId == displayId && it.isVisible }
+        val cur = if (front != null && full.any { it.id == -front.taskId }) -front.taskId else current
+        return cards + full to cur
+    }
+
+    /** The workspace after (or before) the current one on the display, if there is one. */
+    fun step(displayId: Int, next: Boolean) {
+        val (ids, cur) = synchronized(desks) { (desks[displayId]?.toList() ?: return) to active[displayId] }
+        val i = ids.indexOf(cur)
+        ids.getOrNull(if (next) i + 1 else i - 1)?.let { activate(it) }
     }
 
     override fun activate(deskId: Int) {
+        if (deskId < 0) {   // a full-screen app's own workspace: bring the app to the front
+            runCatching { ActivityTaskManager.getService().startActivityFromRecents(-deskId, null) }.onFailure { Log.w(TAG, "full", it) }
+            return
+        }
         runCatching { shell!!.activateDesk(deskId, null, -1, DesktopModeTransitionSource.UNKNOWN) }.onFailure { Log.w(TAG, "activate", it) }
     }
 
@@ -90,11 +117,13 @@ class Workspaces(private val ctx: android.content.Context) : Platform.Workspaces
     }
 
     override fun remove(deskId: Int) {
+        if (deskId < 0) return
         runCatching { shell!!.removeDesk(deskId, DesktopModeTransitionSource.UNKNOWN) }.onFailure { Log.w(TAG, "remove", it) }
     }
 
     /** Etesian's own shell call (frameworks patch); by name, so home still builds against a stock shell. */
     override fun moveTask(taskId: Int, deskId: Int) {
+        if (deskId < 0) return
         runCatching {
             val s = shell!!
             s.javaClass.getMethod("moveTaskToDesk", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).invoke(s, taskId, deskId)

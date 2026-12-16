@@ -56,11 +56,18 @@ class WorkspaceRow(context: Context, private val displayId: () -> Int) : Horizon
         row.removeAllViews()
         state ?: return
         val (desks, current) = state
-        desks.forEachIndexed { i, d -> row.addView(item(card(d, d.id == current, ws), "Desktop ${i + 1}", d.id == current)) }
+        desks.forEachIndexed { i, d ->
+            val name = d.full?.let { appLabel(it) } ?: "Desktop ${i + 1}"
+            row.addView(item(card(d, d.id == current, ws), name, d.id == current, full = d.full != null))
+        }
         row.addView(item(addCard(ws), "", false))
     }
 
-    private fun item(card: View, name: String, current: Boolean) = LinearLayout(context).apply {
+    private fun appLabel(pkg: String) = runCatching {
+        context.packageManager.let { pm -> pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }
+    }.getOrDefault(pkg)
+
+    private fun item(card: View, name: String, current: Boolean, full: Boolean = false) = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
         addView(card)
@@ -70,13 +77,19 @@ class WorkspaceRow(context: Context, private val displayId: () -> Int) : Horizon
             setTextColor(if (current) 0xFFFFFFFF.toInt() else 0x99FFFFFF.toInt())
             typeface = if (current) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             gravity = Gravity.CENTER
+            // A full-screen app's workspace: its name and the full-screen mark.
+            if (full) {
+                val mark = context.getDrawable(R.drawable.ic_hd_fullscreen)?.mutate()
+                mark?.setTint(currentTextColor); mark?.setBounds(0, 0, dp(12f), dp(12f))
+                setCompoundDrawablesRelative(null, null, mark, null); compoundDrawablePadding = dp(4f)
+            }
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8f) })
         layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(18f) }
     }
 
-    private fun bg(current: Boolean, drop: Boolean) = GradientDrawable().apply {
+    private fun bg(current: Boolean, drop: Boolean, full: Boolean = false) = GradientDrawable().apply {
         cornerRadius = 8 * density
-        setColor(if (drop) 0xFF0A2A44.toInt() else 0xFF000000.toInt())
+        setColor(if (drop) 0xFF0A2A44.toInt() else if (full) 0xFF1E1E1E.toInt() else 0xFF000000.toInt())
         when {
             drop -> setStroke(dp(2f), ACCENT, 6 * density, 4 * density)
             current -> setStroke(dp(3f), ACCENT)
@@ -86,7 +99,13 @@ class WorkspaceRow(context: Context, private val displayId: () -> Int) : Horizon
 
     private fun card(d: Platform.Desk, current: Boolean, ws: Platform.Workspaces) = object : View(context) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val icon = d.full?.let { runCatching { context.packageManager.getApplicationIcon(it) }.getOrNull() }
         override fun onDraw(c: Canvas) {
+            icon?.let { ic ->
+                val s = dp(40f)
+                ic.setBounds((width - s) / 2, (height - s) / 2, (width + s) / 2, (height + s) / 2); ic.draw(c)
+                return
+            }
             val pad = dp(6f).toFloat()
             val w = width - 2 * pad; val h = height - 2 * pad
             d.windows.forEach { r ->
@@ -96,18 +115,21 @@ class WorkspaceRow(context: Context, private val displayId: () -> Int) : Horizon
             }
         }
     }.apply {
-        background = bg(current, false)
-        contentDescription = if (current) "Current workspace" else "Workspace"
+        background = bg(current, false, d.full != null)
+        contentDescription = (d.full?.let { "${appLabel(it)}, full screen, " } ?: "") + if (current) "Current workspace" else "Workspace"
         layoutParams = LinearLayout.LayoutParams(dp(176f), dp(99f))
         setOnClickListener { if (!current) ws.activate(d.id) }
-        setOnLongClickListener { menu(this, d, ws); true }
-        setOnContextClickListener { menu(this, d, ws); true }
+        // A full-screen app's workspace goes when the app leaves full screen: nothing to remove, nothing to drop.
+        if (d.full == null) {
+            setOnLongClickListener { menu(this, d, ws); true }
+            setOnContextClickListener { menu(this, d, ws); true }
+        }
         setOnDragListener { v, e ->
             val task = e.clipDescription?.label?.toString()?.removePrefix(DRAG_TASK)?.toIntOrNull()
             when (e.action) {
-                DragEvent.ACTION_DRAG_STARTED -> task != null
+                DragEvent.ACTION_DRAG_STARTED -> task != null && d.full == null
                 DragEvent.ACTION_DRAG_ENTERED -> { v.background = bg(current, true); true }
-                DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> { v.background = bg(current, false); true }
+                DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> { v.background = bg(current, false, d.full != null); true }
                 DragEvent.ACTION_DROP -> { task?.let { ws.moveTask(it, d.id) }; true }
                 else -> true
             }

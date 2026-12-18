@@ -616,13 +616,20 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/bc_rss_info" />
         </receiver>
+        <!-- Also the first-boot wizard's "Choose a place" (Etesian-signed callers only): a search by name, no location. -->
         <activity
             android:name=".WeatherPlaceActivity"
-            android:exported="false"
+            android:exported="true"
+            android:permission="com.bompotis.etesian.launcher.permission.WEATHER_PLACE"
             android:label="Place"
             android:windowSoftInputMode="stateVisible|adjustResize"
             android:theme="@android:style/Theme.Material.Light.NoActionBar"
-            android:taskAffinity="com.bompotis.etesian.launcher.widgets" />
+            android:taskAffinity="com.bompotis.etesian.launcher.widgets">
+            <intent-filter>
+                <action android:name="com.bompotis.etesian.launcher.WEATHER_PLACE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".BelleRssConfigActivity"
             android:exported="true"

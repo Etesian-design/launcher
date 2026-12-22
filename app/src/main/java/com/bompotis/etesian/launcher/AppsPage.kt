@@ -774,19 +774,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     }
 
     private fun launch(app: AppInfo, from: View) {
-        if (editMode) return
-        val icon = from.findViewWithTag<View>("icon") ?: from
-        val loc = IntArray(2).also { icon.getLocationOnScreen(it) }
-        val bounds = Rect(loc[0], loc[1], loc[0] + icon.width, loc[1] + icon.height)
-        // N9: the icon shows the loading ring while the application starts, and the
-        // application only slides in once it's ready (no splash screen).
-        val desk = DeskMotion.isDesk(context)
-        val ring = Platform.launchOptions?.takeUnless { desk }?.let { LoadingRing.start(icon) }
-        val opts = if (desk) DeskMotion.open(context) else Platform.launchOptions?.invoke { ring?.stop() }
-            ?: ActivityOptions.makeScaleUpAnimation(icon, 0, 0, icon.width, icon.height).toBundle()
-        runCatching { launcherApps.startMainActivity(app.component, app.user, bounds, opts) }
-            .onSuccess { RunningApps.touch(context, app.component.packageName) }
-            .onFailure { ring?.stop() }
+        if (!editMode) launchApp(context, app, from)
     }
 
     /** Edit mode: a tap on an application opens its name and icon ([AppEditActivity]); the grid shows them on coming back. */
@@ -801,58 +789,21 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    private inner class Holder(val root: LinearLayout, val icon: ImageView, val badge: View, val label: TextView) :
-        RecyclerView.ViewHolder(root)
-
-    /** A vertical layout that shows only the top [reveal] of its height (the folder panel unfolding);
-     *  its children keep their full size and the rest is clipped. */
-    class RevealLayout(ctx: Context) : LinearLayout(ctx) {
-        var reveal = 1f
-            set(v) { field = v; requestLayout(); invalidate() }
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            if (reveal < 1f) setMeasuredDimension(measuredWidth, (measuredHeight * reveal).toInt())
-        }
-
-        override fun dispatchDraw(canvas: android.graphics.Canvas) {
-            canvas.save(); canvas.clipRect(0, 0, width, height); super.dispatchDraw(canvas); canvas.restore()
-        }
+    private inner class Holder(val cell: IconCell) : RecyclerView.ViewHolder(cell.root) {
+        val root get() = cell.root
+        val icon get() = cell.icon
+        val badge get() = cell.badge
+        val label get() = cell.label
     }
 
-    private inner class PanelHolder(val root: RevealLayout, val notch: NotchRule, val name: EditText,
-                                    val apps: GridLayout) : RecyclerView.ViewHolder(root)
-
-    /** An application or folder cell: the squircle icon, the edit-mode ✕ and the label. */
-    private fun cell(ctx: Context): Holder {
-        val icon = ImageView(ctx).apply { tag = "icon" }
-        val badge = CloseBadge(ctx)
-        val iconFrame = FrameLayout(ctx).apply {
-            clipChildren = false
-            addView(icon, FrameLayout.LayoutParams(dp(58f), dp(58f), Gravity.CENTER).apply { setMargins(dp(8f), dp(8f), dp(8f), 0) })
-            // N9: the red lit squircle ✕ at the icon's top right.
-            addView(badge, FrameLayout.LayoutParams(dp(26f), dp(26f), Gravity.TOP or Gravity.END))
-        }
-        val label = TextView(ctx).apply {
-            setTextColor(N9.TEXT)
-            textSize = 12.5f
-            typeface = N9.FONT
-            gravity = Gravity.CENTER_HORIZONTAL
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(2f), dp(6f), dp(2f), 0)
-        }
-        val root = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            clipChildren = false
-            setPadding(0, dp(6f), 0, dp(14f))
-            addView(iconFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
-        return Holder(root, icon, badge, label)
+    private inner class PanelHolder(val panel: FolderPanel) : RecyclerView.ViewHolder(panel.root) {
+        val root get() = panel.root
     }
+
+    /** An application or folder cell ([IconCell]), as a row of the grid. */
+    private fun cell(ctx: Context) = Holder(IconCell(ctx).apply {
+        root.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    })
 
     private inner class Adapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         override fun getItemCount() = rows.size
@@ -919,13 +870,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         }
 
         private fun bindSize(h: Holder) {
-            val px = dp(iconDp.toFloat())
-            h.icon.layoutParams = (h.icon.layoutParams as FrameLayout.LayoutParams).apply { width = px; height = px }
-            h.label.textSize = AppTweaks.nameSizeSp(grid.spanCount, nameSize)
-            h.label.visibility = if (namesShown) View.VISIBLE else View.GONE
-            val fixed = rowsPerScreen > 0
-            h.root.gravity = if (fixed) Gravity.CENTER else Gravity.CENTER_HORIZONTAL
-            h.root.setPadding(0, if (fixed) 0 else dp(6f), 0, if (fixed) 0 else dp(14f))
+            h.cell.size(dp(iconDp.toFloat()), AppTweaks.nameSizeSp(grid.spanCount, nameSize), namesShown, rowsPerScreen > 0)
             h.root.layoutParams = h.root.layoutParams.apply { height = rowHeight() }
         }
 
@@ -936,119 +881,33 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             // N9: edit mode dims the grid to half; an open folder dims everything but itself.
             val open = openFolder
             val dim = (open != null && e !== open) || (open == null && editMode)
-            h.icon.alpha = if (dim) 0.5f else 1f
-            h.label.alpha = if (dim) 0.5f else 1f
+            h.cell.dim(dim)
         }
     }
 
     // ---- open folder panel ----
 
-    private fun panel(ctx: Context): PanelHolder {
-        val notch = NotchRule(ctx)
-        val name = EditText(ctx).apply {
-            setTextColor(N9.TEXT)
-            setHintTextColor(N9.TEXT_SECONDARY)
-            hint = "Folder"
-            textSize = 20f
-            typeface = N9.FONT_LIGHT
-            isSingleLine = true
-            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+    private fun panel(ctx: Context) = PanelHolder(FolderPanel(ctx) { n ->
+        val f = openFolder ?: return@FolderPanel
+        if (n != f.name) {
+            f.name = n
+            saveLayout()
+            val i = rows.indexOf(f)
+            if (i >= 0) list.post { adapter.notifyItemChanged(i) }
         }
-        val apps = GridLayout(ctx)
-        val bottom = View(ctx).apply { setBackgroundColor(RULE) }
-        val root = RevealLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(N9.BACKGROUND)
-            addView(notch, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(9f)))
-            addView(name, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { setMargins(dp(4f), dp(10f), dp(4f), dp(6f)) })
-            addView(apps, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(bottom, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1f) / 2 + 1)
-                .apply { topMargin = dp(10f) })
-            layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            // Taps between the panel's icons leave it alone (they don't close the folder).
-            isClickable = true
-        }
-        val h = PanelHolder(root, notch, name, apps)
-        fun commitName() {
-            val f = openFolder ?: return
-            val n = name.text.toString().trim().ifEmpty { "Folder" }
-            if (n != f.name) {
-                f.name = n
-                saveLayout()
-                val i = rows.indexOf(f)
-                if (i >= 0) list.post { adapter.notifyItemChanged(i) }
-            }
-        }
-        name.setOnEditorActionListener { v, _, _ ->
-            commitName()
-            context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(v.windowToken, 0)
-            v.clearFocus()
-            true
-        }
-        name.setOnFocusChangeListener { _, has -> if (!has) commitName() }
-        return h
-    }
+    }.apply {
+        root.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    })
 
     private fun bindPanel(h: PanelHolder) {
         val f = openFolder ?: return
         val cols = grid.spanCount
-        val index = shown.indexOf(f)
         val inner = list.width - list.paddingLeft - list.paddingRight
-        h.notch.x0 = list.paddingLeft + (index % cols + 0.5f) * inner / cols
-        h.name.setText(f.name)
-        // N9: the name is plain text; in edit mode it becomes a field for renaming.
-        h.name.isEnabled = editMode
-        h.name.background = if (editMode) FieldDrawable(0x59FFFFFF, 0, resources.displayMetrics.density) else null
-        h.name.setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
-        h.apps.removeAllViews()
-        h.apps.columnCount = cols
-        val cellWidth = inner / cols
-        f.apps.forEach { app ->
-            val c = cell(context)
-            c.root.layoutParams = GridLayout.LayoutParams().apply { width = cellWidth }
-            c.icon.setImageBitmap(app.icon)
-            c.label.text = app.label
-            c.label.textSize = AppTweaks.nameSizeSp(4, nameSize)
-            c.label.visibility = if (showNames) View.VISIBLE else View.GONE
-            c.root.contentDescription = app.label
-            val px = dp(iconDp.toFloat())
-            c.icon.layoutParams = (c.icon.layoutParams as FrameLayout.LayoutParams).apply { width = px; height = px }
-            c.badge.visibility = if (editMode && app.removable) View.VISIBLE else View.GONE
-            c.badge.setOnClickListener { uninstall(app) }
-            c.root.setOnClickListener { if (!editMode) launch(app, c.root) else if (!f.private) edit(app) }
-            c.root.setOnLongClickListener {
-                if (f.private) return@setOnLongClickListener true
-                N9Sounds.longPress(c.root)
-                takeOut(f, app)
-                true
-            }
-            h.apps.addView(c.root)
-        }
-        if (f.apps.isEmpty()) h.apps.minimumHeight = dp(64f)
-    }
-
-    /** The panel's top rule, with the N9's small notch pointing up at the open folder. */
-    private class NotchRule(ctx: Context) : View(ctx) {
-        var x0 = 0f
-            set(v) { field = v; invalidate() }
-        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = RULE
-            style = android.graphics.Paint.Style.STROKE
-            strokeWidth = ctx.resources.displayMetrics.density
-        }
-        private val path = android.graphics.Path()
-        override fun onDraw(c: android.graphics.Canvas) {
-            val y = height - paint.strokeWidth / 2
-            val w = height * 0.9f
-            path.reset()
-            path.moveTo(0f, y)
-            path.lineTo(x0 - w, y)
-            path.lineTo(x0, y - height + paint.strokeWidth)
-            path.lineTo(x0 + w, y)
-            path.lineTo(width.toFloat(), y)
-            c.drawPath(path, paint)
-        }
+        h.panel.bind(f.name, f.apps, cols, inner / cols, list.paddingLeft + (shown.indexOf(f) % cols + 0.5f) * inner / cols, editMode,
+            FolderPanel.Look(dp(iconDp.toFloat()), AppTweaks.nameSizeSp(4, nameSize), showNames),
+            badge = { editMode && it.removable }, onBadge = ::uninstall,
+            onTap = { app, cell -> if (!editMode) launch(app, cell) else if (!f.private) edit(app) },
+            onHold = { app, cell -> if (!f.private) { N9Sounds.longPress(cell); takeOut(f, app) } })
     }
 
     private companion object {
@@ -1056,6 +915,5 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         val PANEL = Any()
         /** Folder expand / collapse time. */
         const val FOLDER_MS = 260L
-        const val RULE = 0xFFD8D8D8.toInt()
     }
 }

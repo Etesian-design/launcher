@@ -57,16 +57,10 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
         private const val KEY_LEGACY_IDS = "widget_ids"
         /** Hold to enter edit mode: twice the system long-press, so a slow scroll never triggers it. */
         private const val EDIT_HOLD_MS = 800L
-        /** In edit mode, hold this long before a widget follows the finger. */
-        private const val MOVE_HOLD_MS = 300L
 
         /** For the on-device tests (TestNotifyReceiver): the list, or the first fixed screen. */
         var current: WidgetsPage? = null
             private set
-
-        /** One host for every widget view: a second host with the same id would take the updates from the first. */
-        private var sharedHost: Host? = null
-        private fun host(ctx: Context) = sharedHost ?: Host(ctx.applicationContext).also { sharedHost = it }
 
         private fun key(screen: Int) = if (screen == 0) KEY_ITEMS else "${KEY_ITEMS}_$screen"
 
@@ -93,15 +87,21 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
     /** One placed widget: its id and size in grid cells. */
     private class Item(val id: Int, var cols: Int, var rows: Int)
 
-    private val awm = AppWidgetManager.getInstance(context)
-    private val host = host(context)
+    /** Picking, binding and setting up widgets, shared with the Home views ([WidgetHosting]). */
+    private val hosting = WidgetHosting(activity, object : WidgetHosting.Owner {
+        override fun waiting(id: Int) = this@WidgetsPage.waiting(id)
+        override fun holds(id: Int) = items.any { it.id == id }
+        override fun restore(id: Int) { items.firstOrNull { it.id == id }?.let { this@WidgetsPage.restore(it) } }
+        override fun add(id: Int, info: AppWidgetProviderInfo) = this@WidgetsPage.add(id, info)
+    })
+    private val awm get() = hosting.awm
+    private val host get() = hosting.host
     private val itemsKey = key(screen)
     private val prefs = context.getSharedPreferences("widgets", Context.MODE_PRIVATE)
     private val items = mutableListOf<Item>()
     /** Restored from a backup for a widget whose app is not installed: kept in the data, not shown. */
     private val absent = mutableListOf<Item>()
     private val frames = mutableMapOf<Int, WidgetFrame>()
-    private var pendingId = -1
     private var editMode = false
     /** The widget whose resize handles show (Belle: only the picked one; on every widget they crowd the gaps). */
     private var picked: Int? = null
@@ -246,7 +246,7 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
     fun addForTest(cls: String) {
         val provider = android.content.ComponentName(context, "${context.packageName}.$cls")
         val id = host.allocateAppWidgetId()
-        if (awm.bindAppWidgetIdIfAllowed(id, provider)) commit(id) else host.deleteAppWidgetId(id)
+        if (awm.bindAppWidgetIdIfAllowed(id, provider)) hosting.commit(id) else host.deleteAppWidgetId(id)
     }
 
     // ---- persistence ----
@@ -419,24 +419,8 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
 
     private val cellEstimate get() = resources.displayMetrics.widthPixels / COLUMNS
 
-    private fun cellsFor(px: Int, cell: Int) = max(1, ceil(px / cell.toFloat()).toInt())
-
-    private fun defaultCols(info: AppWidgetProviderInfo) =
-        if (Build.VERSION.SDK_INT >= 31 && info.targetCellWidth > 0) min(COLUMNS, info.targetCellWidth)
-        else min(COLUMNS, cellsFor(info.minWidth, cellEstimate))
-
-    private fun defaultRows(info: AppWidgetProviderInfo) =
-        if (Build.VERSION.SDK_INT >= 31 && info.targetCellHeight > 0) min(maxRows, info.targetCellHeight)
-        else min(maxRows, cellsFor(info.minHeight, cellEstimate))
-
-    /** Tells the widget its new size (in dp) so it can adapt its layout. */
-    private fun reportSize(frame: WidgetFrame) {
-        val d = resources.displayMetrics.density
-        val w = (frame.item.cols * grid.cell / d).toInt()
-        val h = (frame.item.rows * grid.cellH / d).toInt()
-        @Suppress("DEPRECATION")
-        (frame.hostView as? AppWidgetHostView)?.updateAppWidgetSize(null, w, h, w, h)
-    }
+    private fun defaultCols(info: AppWidgetProviderInfo) = WidgetHosting.defaultCols(info, cellEstimate, COLUMNS)
+    private fun defaultRows(info: AppWidgetProviderInfo) = WidgetHosting.defaultRows(info, cellEstimate, maxRows)
 
     // ---- adding ----
 
@@ -444,108 +428,61 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
         val waiting = waiting(item.id)
         val info = awm.getAppWidgetInfo(item.id)
         if (info == null && waiting == null) return false
-        val hostView = if (waiting != null) placeholder(item, waiting, bound = info != null) else host.createView(context, item.id, info)
-        val frame = WidgetFrame(context, item, info, hostView)
+        val hostView = if (waiting != null) hosting.placeholder(item.id, waiting, bound = info != null) else hosting.view(item.id, info)
+        val frame = WidgetFrame(context, item.id, info, hostView, grid)
         frames[item.id] = frame
         grid.addView(frame)
         frame.setPicked(picked == item.id)
         if (editMode) frame.setEditing(true)
-        grid.post { reportSize(frame) }
+        grid.post { frame.reportSize() }
         return true
-    }
-
-    /** A restored widget that waits for the user: its name and what a tap does, in its place on the grid. */
-    private fun placeholder(item: Item, provider: android.content.ComponentName, bound: Boolean): View = TextView(context).apply {
-        val name = awm.installedProviders.firstOrNull { it.provider == provider }?.loadLabel(context.packageManager) ?: "Widget"
-        text = "$name\n${if (bound) "Tap to set up" else "Tap to allow"}"
-        contentDescription = "$name: ${if (bound) "tap to set up" else "tap to allow"}"
-        setTextColor(N9.TEXT_SECONDARY); textSize = N9.SUMMARY_SP; typeface = N9.FONT; gravity = Gravity.CENTER
-        background = GradientDrawable().apply { setColor(N9.CARD); cornerRadius = dp(14f).toFloat() }
-        setOnClickListener {
-            pendingId = item.id
-            if (awm.getAppWidgetInfo(item.id) != null || awm.bindAppWidgetIdIfAllowed(item.id, provider)) configureOrAdd(item.id)
-            else {
-                @Suppress("DEPRECATION")
-                activity.startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
-                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, item.id)
-                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, provider), REQ_BIND)
-            }
-        }
     }
 
     /** The placeholder of [id] gives way to the widget itself, in the same place and size. */
     private fun restore(item: Item) {
-        pendingId = -1
         prefs.edit().remove("${LauncherBackup.WIDGET_PENDING}${item.id}").apply()
         frames.remove(item.id)?.let(grid::removeView)
         createFrame(item)
         grid.requestLayout()
     }
 
-    private fun pick() = WidgetPicker(context) { bind(it) }.show()
+    private fun pick() = hosting.pick()
 
-    private fun bind(info: AppWidgetProviderInfo) {
-        val id = host.allocateAppWidgetId()
-        pendingId = id
-        if (awm.bindAppWidgetIdIfAllowed(id, info.provider)) configureOrAdd(id)
-        else {
-            @Suppress("DEPRECATION")
-            activity.startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider), REQ_BIND)
-        }
-    }
-
-    private fun configureOrAdd(id: Int) {
-        val info = awm.getAppWidgetInfo(id)
-        // The launcher's own widgets came back from a backup with their setup: no need to ask again.
-        val restored = items.any { it.id == id } && info?.provider?.packageName == context.packageName
-        if (info?.configure != null && !restored) {
-            runCatching { host.startAppWidgetConfigureActivityForResult(activity, id, 0, REQ_CONFIGURE, null) }
-                .onFailure { commit(id) }
-        } else commit(id)
-    }
-
-    private fun commit(id: Int) {
-        items.firstOrNull { it.id == id }?.let { if (awm.getAppWidgetInfo(id) != null) restore(it) else pendingId = -1; return }
-        pendingId = -1
-        val info = awm.getAppWidgetInfo(id) ?: run { host.deleteAppWidgetId(id); return }
+    /** A new widget at the end; false when this screen has no room for it. */
+    private fun add(id: Int, info: AppWidgetProviderInfo): Boolean {
         val item = Item(id, defaultCols(info), defaultRows(info))
-        if (!fits(items + item)) {
-            host.deleteAppWidgetId(id)
-            android.widget.Toast.makeText(context, "No room on this screen", android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
+        if (!fits(items + item)) return false
         items += item
         createFrame(item)
         if (editMode) frames[id]?.setEditing(true)
         updateAddButton()
         save()
         scroll.post { scroll.fullScroll(FOCUS_DOWN) }
-    }
-
-    /** Returns true if the result belonged to this page. */
-    fun onActivityResult(requestCode: Int, resultCode: Int): Boolean {
-        if (requestCode != REQ_BIND && requestCode != REQ_CONFIGURE) return false
-        val id = pendingId
-        if (id == -1) return true
-        if (resultCode != Activity.RESULT_OK) {
-            // A placeholder keeps its id: it waits for another tap.
-            if (items.none { it.id == id }) host.deleteAppWidgetId(id)
-            pendingId = -1
-        } else if (requestCode == REQ_BIND) configureOrAdd(id) else commit(id)
         return true
     }
 
-    private class Host(ctx: Context) : AppWidgetHost(ctx, HOST_ID)
+    /** Returns true if the result belonged to this page. */
+    fun onActivityResult(requestCode: Int, resultCode: Int) = hosting.onActivityResult(requestCode, resultCode)
 
     /** Packs widgets top-to-bottom on a 4-column grid, each into the first gap it fits. */
-    private inner class WidgetGrid(ctx: Context) : ViewGroup(ctx) {
+    private inner class WidgetGrid(ctx: Context) : ViewGroup(ctx), WidgetFrame.Grid {
         var cell = 0
             private set
         /** A fixed screen stretches its rows to fill the display; a list keeps square cells. */
-        var cellH = 0
+        override var cellH = 0
             private set
+        override val cellW get() = cell
+        override val maxCols get() = COLUMNS
+        override val maxRows get() = this@WidgetsPage.maxRows
+        private fun item(frame: WidgetFrame) = items.first { it.id == frame.widgetId }
+        override fun cols(frame: WidgetFrame) = item(frame).cols
+        override fun rows(frame: WidgetFrame) = item(frame).rows
+        override fun pick(frame: WidgetFrame, tap: Boolean) = this@WidgetsPage.pick(frame.widgetId)
+        override fun remove(frame: WidgetFrame) = this@WidgetsPage.remove(item(frame))
+        override fun dragOver(frame: WidgetFrame, x: Float, y: Float) = this@WidgetsPage.dragOver(item(frame), x, y)
+        override fun dropped(frame: WidgetFrame, dragged: Boolean) { if (dragged) save() }
+        override fun resize(frame: WidgetFrame, cols: Int, rows: Int, sx: Int, sy: Int) = this@WidgetsPage.resize(item(frame), cols, rows)
+        override fun resized(frame: WidgetFrame) { save() }
         private val gap = dp(6f)
         private val placed = mutableMapOf<Int, Rect>()
         private val tap = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
@@ -594,242 +531,4 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
             return true
         }
     }
-
-    /** A widget plus its edit-mode chrome: outline, ✕ badge and resize handle. */
-    @SuppressLint("ViewConstructor")
-    private inner class WidgetFrame(
-        ctx: Context, val item: Item, private val info: AppWidgetProviderInfo?, val hostView: View,
-    ) : FrameLayout(ctx) {
-
-        private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
-        private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(2f).toFloat(); color = N9.ACCENT }
-        private val shade = Paint().apply { color = 0x33000000 }
-        private val bounds = RectF()
-        private var editing = false
-        /** True while a gesture that started on the ✕ badge or resize handle is in progress. */
-        private var chromeTouch = false
-
-        private var downRawX = 0f
-        private var downRawY = 0f
-        private var startLeft = 0
-        private var startTop = 0
-        private var dragging = false
-        private var longPressed = false
-
-        /** The page's hold started edit mode on this widget: it is held already. */
-        fun pickUp() {
-            pick(item.id)
-            longPressed = true
-            hold.run()
-        }
-        /** In edit mode a widget moves only after a short hold; moving sooner scrolls the page. */
-        private var held = false
-        private val hold = Runnable {
-            held = true
-            parent?.requestDisallowInterceptTouchEvent(true)
-            N9Sounds.longPress(this)
-            bringToFront()
-            animate().scaleX(1.04f).scaleY(1.04f).setDuration(100).start()
-        }
-
-        /** The app grid's red ✕ squircle, at the top right. */
-        private val close = CloseBadge(ctx).apply {
-            visibility = GONE
-            contentDescription = "Remove widget"
-            setOnClickListener { remove(item) }
-        }
-
-        private val resizable = info != null && info.resizeMode != AppWidgetProviderInfo.RESIZE_NONE
-        private var isPicked = false
-        /**
-         * Resize handles on every corner but the top right (the ✕): 44dp touch targets around a
-         * 22dp dot. [sx]/[sy]: which way a drag grows the widget (left/top corners grow it outwards
-         * too).
-         */
-        private fun handle(gravity: Int, sx: Int, sy: Int) = FrameLayout(context).apply {
-            addView(View(context).apply {
-                background = SquircleDot()
-            }, LayoutParams(dp(22f), dp(22f), gravity))
-            visibility = GONE
-            setOnTouchListener(ResizeTouch(sx, sy))
-        }
-        private val handleGravities = listOf(
-            Triple(Gravity.BOTTOM or Gravity.END, 1, 1),
-            Triple(Gravity.BOTTOM or Gravity.START, -1, 1),
-            Triple(Gravity.TOP or Gravity.START, -1, -1),
-        )
-        private val handles = handleGravities.map { (g, sx, sy) -> handle(g, sx, sy) }
-
-        init {
-            setWillNotDraw(false)
-            clipChildren = false
-            hostView.setPadding(0, 0, 0, 0)
-            addView(hostView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            addView(close, LayoutParams(dp(30f), dp(30f), Gravity.TOP or Gravity.END))
-            handles.forEachIndexed { i, h -> addView(h, LayoutParams(dp(44f), dp(44f), handleGravities[i].first)) }
-        }
-
-        fun setEditing(on: Boolean) {
-            editing = on
-            close.visibility = if (on) VISIBLE else GONE
-            showHandles()
-        }
-
-        fun setPicked(on: Boolean) {
-            isPicked = on
-            showHandles()
-        }
-
-        private fun showHandles() {
-            handles.forEach { it.visibility = if (editing && isPicked && resizable) VISIBLE else GONE }
-            invalidate()
-        }
-
-        override fun dispatchDraw(canvas: Canvas) {
-            super.dispatchDraw(canvas)
-            if (!editing) return
-            val inset = outline.strokeWidth / 2
-            bounds.set(inset, inset, width - inset, height - inset)
-            canvas.drawRoundRect(bounds, dp(14f).toFloat(), dp(14f).toFloat(), shade)
-            canvas.drawRoundRect(bounds, dp(14f).toFloat(), dp(14f).toFloat(), outline)
-            // Keep the badges above the outline.
-            drawChild(canvas, close, drawingTime)
-            handles.forEach { drawChild(canvas, it, drawingTime) }
-        }
-
-        private fun hits(v: View, x: Float, y: Float) =
-            v.visibility == VISIBLE && x >= v.left && x < v.right && y >= v.top && y < v.bottom
-
-        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-            if (editing) {
-                // Badge and handle keep the whole gesture; elsewhere a hold picks the widget up.
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-                    chromeTouch = hits(close, ev.x, ev.y) || handles.any { hits(it, ev.x, ev.y) }
-                    if (chromeTouch) parent?.requestDisallowInterceptTouchEvent(true)
-                }
-                // The widget's own content is inert while editing: the frame takes every touch.
-                return !chromeTouch
-            }
-            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-                startTouch(ev)
-                longPressed = false
-                chromeTouch = false
-            }
-            // After the page's long-press, keep the gesture so the user can drag straight away.
-            return longPressed
-        }
-
-        private fun startTouch(ev: MotionEvent) {
-            downRawX = ev.rawX
-            downRawY = ev.rawY
-            startLeft = left
-            startTop = top
-            dragging = false
-        }
-
-        @SuppressLint("ClickableViewAccessibility")
-        override fun onTouchEvent(ev: MotionEvent): Boolean {
-            // Takes the down so the gesture stays here and can become a drag after the hold.
-            if (!editing) return ev.actionMasked == MotionEvent.ACTION_DOWN || longPressed
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startTouch(ev)
-                    held = longPressed
-                    // Straight after the long-press that started edit mode the widget is already held.
-                    if (held) post(hold) else postDelayed(hold, MOVE_HOLD_MS)
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = ev.rawX - downRawX
-                    val dy = ev.rawY - downRawY
-                    if (!held) {
-                        // Moved before the hold: a scroll; the scroll view takes it from here.
-                        if (abs(dx) > slop || abs(dy) > slop) removeCallbacks(hold)
-                        return true
-                    }
-                    if (!dragging && (abs(dx) > slop || abs(dy) > slop)) dragging = true
-                    if (dragging) {
-                        // Follow the finger even when a reorder moves our layout slot.
-                        translationX = dx + startLeft - left
-                        translationY = dy + startTop - top
-                        dragOver(item, left + translationX + width / 2f, top + translationY + height / 2f)
-                    }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    removeCallbacks(hold)
-                    // A tap picks the widget: its resize handles show, the others' hide.
-                    if (ev.actionMasked == MotionEvent.ACTION_UP && !dragging) pick(item.id)
-                    if (held || dragging) {
-                        animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(180).start()
-                        if (dragging) save()
-                    }
-                    dragging = false
-                    held = false
-                    longPressed = false
-                }
-            }
-            return true
-        }
-
-        /** Drag a corner handle; the size snaps to whole grid cells within the widget's limits. */
-        private inner class ResizeTouch(private val sx: Int, private val sy: Int) : OnTouchListener {
-            private var x0 = 0f
-            private var y0 = 0f
-            private var cols0 = 0
-            private var rows0 = 0
-
-            @SuppressLint("ClickableViewAccessibility")
-            override fun onTouch(v: View, e: MotionEvent): Boolean {
-                val info = info ?: return false
-                val cell = grid.cell.takeIf { it > 0 } ?: return false
-                val cellH = grid.cellH.takeIf { it > 0 } ?: cell
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        x0 = e.rawX; y0 = e.rawY; cols0 = item.cols; rows0 = item.rows
-                        this@WidgetFrame.parent?.requestDisallowInterceptTouchEvent(true)
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val horizontal = info.resizeMode and AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0
-                        val vertical = info.resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL != 0
-                        val minCols = min(COLUMNS, cellsFor(info.minResizeWidth.takeIf { it > 0 } ?: info.minWidth, cell))
-                        val minRows = min(maxRows, cellsFor(info.minResizeHeight.takeIf { it > 0 } ?: info.minHeight, cellH))
-                        val cols = if (horizontal) (cols0 + (sx * (e.rawX - x0) / cell).roundToInt()).coerceIn(min(minCols, cols0), COLUMNS) else item.cols
-                        val rows = if (vertical) (rows0 + (sy * (e.rawY - y0) / cellH).roundToInt()).coerceIn(min(minRows, rows0), maxRows) else item.rows
-                        if (cols != item.cols || rows != item.rows) {
-                            resize(item, cols, rows)
-                            // the widget lays itself out for each new cell count while the finger moves, not only on lift
-                            reportSize(this@WidgetFrame)
-                        }
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        save()
-                        post { reportSize(this@WidgetFrame) }
-                    }
-                }
-                return true
-            }
-        }
-    }
-}
-
-/** The resize handle's dot: an accent squircle with a white rim (no circles in the N9 shape rules). */
-private class SquircleDot : android.graphics.drawable.Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private fun path(x: Float, y: Float, size: Float) = android.graphics.Path().apply {
-        for (i in 0 until 64) {
-            val t = i / 64.0 * 2 * Math.PI
-            val cx = Math.cos(t); val sy = Math.sin(t)
-            val px = x + size / 2 + size / 2 * (Math.signum(cx) * Math.pow(Math.abs(cx), 0.5)).toFloat()
-            val py = y + size / 2 + size / 2 * (Math.signum(sy) * Math.pow(Math.abs(sy), 0.5)).toFloat()
-            if (i == 0) moveTo(px, py) else lineTo(px, py)
-        }
-        close()
-    }
-    override fun draw(c: Canvas) {
-        val b = bounds; val size = minOf(b.width(), b.height()).toFloat(); val rim = size / 11
-        paint.color = N9.TEXT; c.drawPath(path(b.left.toFloat(), b.top.toFloat(), size), paint)
-        paint.color = N9.ACCENT; c.drawPath(path(b.left + rim, b.top + rim, size - 2 * rim), paint)
-    }
-    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-    override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
-    @Deprecated("Deprecated in Java") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
 }

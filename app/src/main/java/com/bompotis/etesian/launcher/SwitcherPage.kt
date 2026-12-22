@@ -1134,9 +1134,11 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
 
 /**
  * The N9's close button in edit mode: a red squircle, lit from the top like the icons
- * (#F78673 to #EF2C10, measured), with a thick white cross with rounded ends.
+ * (#F78673 to #EF2C10, measured), with a thick white cross with rounded ends. Red is for what ends something: an
+ * application closed or uninstalled, a widget deleted. [neutral]: the same badge in grey, for taking something off a
+ * view that stays as it is everywhere else (an application's icon on a Home view).
  */
-internal class CloseBadge(ctx: Context) : View(ctx) {
+internal class CloseBadge(ctx: Context, private val neutral: Boolean = false) : View(ctx) {
     private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     private val cross = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFFFFF.toInt()
@@ -1148,7 +1150,8 @@ internal class CloseBadge(ctx: Context) : View(ctx) {
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         shape = IconFactory.superellipse(w.toFloat(), 2.8)
         fill.shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(),
-            0xFFF78673.toInt(), 0xFFEF2C10.toInt(), android.graphics.Shader.TileMode.CLAMP)
+            if (neutral) 0xFF9A9A9E.toInt() else 0xFFF78673.toInt(), if (neutral) 0xFF55555A.toInt() else 0xFFEF2C10.toInt(),
+            android.graphics.Shader.TileMode.CLAMP)
         cross.strokeWidth = w * 0.13f
     }
 

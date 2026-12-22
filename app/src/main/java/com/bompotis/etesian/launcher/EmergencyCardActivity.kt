@@ -15,6 +15,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.bompotis.etesian.launcher.platform.Hidden
 
 /**
  * Android extras → Emergency information: the full-screen card over the lock screen (story
@@ -124,7 +125,7 @@ class EmergencyCardActivity : Activity() {
 
     private fun emergencyCall() {
         val tm = getSystemService(android.telecom.TelecomManager::class.java) ?: return
-        runCatching { startActivity(tm.createLaunchEmergencyDialerIntent(null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        runCatching { startActivity(Hidden.emergencyDialerIntent(tm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     companion object { const val BG = 0xFF0E0E0E.toInt() }

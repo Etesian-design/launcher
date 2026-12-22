@@ -16,6 +16,7 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.SwitchPreferenceCompat
+import com.bompotis.etesian.launcher.platform.Hidden
 
 class SettingsActivity : AppCompatActivity() {
     // Etesian settings is its own app in the ROM; its preferences are the launcher's (RemotePrefs).
@@ -436,7 +437,7 @@ class SettingsActivity : AppCompatActivity() {
                     }
                     override fun onClick() {
                         val on = !BelleSwitch1Widget.flightOn(ctx)
-                        runCatching { ctx.getSystemService(android.net.ConnectivityManager::class.java).setAirplaneMode(on) }
+                        runCatching { Hidden.setAirplaneMode(ctx.getSystemService(android.net.ConnectivityManager::class.java), on) }
                         isChecked = on
                     }
                 }.apply {

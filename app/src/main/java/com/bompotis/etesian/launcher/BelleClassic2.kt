@@ -41,6 +41,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RemoteViews
 import android.widget.TextView
+import com.bompotis.etesian.launcher.platform.Hidden
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -231,14 +232,11 @@ class BelleSwitch1Widget : AppWidgetProvider() {
         }.getOrDefault(false)
 
         fun imsOn(ctx: Context, volte: Boolean): Boolean = runCatching {
-            val m = ImsMmTelManager.createForSubscriptionId(voiceSub()); if (volte) m.isAdvancedCallingSettingEnabled else m.isVoWiFiSettingEnabled
+            Hidden.imsOn(voiceSub(), volte)
         }.getOrDefault(false)
 
         private fun flipIms(ctx: Context, volte: Boolean) {
-            runCatching {
-                val m = ImsMmTelManager.createForSubscriptionId(voiceSub())
-                if (volte) m.setAdvancedCallingSettingEnabled(!m.isAdvancedCallingSettingEnabled) else m.setVoWiFiSettingEnabled(!m.isVoWiFiSettingEnabled)
-            }
+            runCatching { Hidden.flipIms(voiceSub(), volte) }
         }
 
         fun flightOn(ctx: Context) = Settings.Global.getInt(ctx.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
@@ -249,7 +247,7 @@ class BelleSwitch1Widget : AppWidgetProvider() {
         }.getOrDefault(false)
 
         private fun flipFlight(ctx: Context) {
-            runCatching { ctx.getSystemService(ConnectivityManager::class.java).setAirplaneMode(!flightOn(ctx)) }
+            runCatching { Hidden.setAirplaneMode(ctx.getSystemService(ConnectivityManager::class.java), !flightOn(ctx)) }
         }
 
         fun kind(ctx: Context, id: Int): Kind? {

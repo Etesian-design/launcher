@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import com.bompotis.etesian.launcher.platform.Hidden
 
 /**
  * Android extras → "Do Not Disturb and Modes as profiles" (mocks 09, 10): Android's Do Not
@@ -63,7 +64,7 @@ object Modes {
         // The real (manual) Do Not Disturb, as the system's own toggle sets it; setInterruptionFilter
         // would make a separate "implicit" mode owned by the launcher.
         runCatching {
-            n.setZenMode(if (id == DND) Settings.Global.ZEN_MODE_IMPORTANT_INTERRUPTIONS else Settings.Global.ZEN_MODE_OFF, null, "Etesian")
+            Hidden.setZenMode(n, id == DND)
         }
     }
 
@@ -214,10 +215,10 @@ class ModeSettingsActivity : Activity() {
 
     private fun schedule(rule: AutomaticZenRule?): String {
         rule ?: return "Until you turn it off"
-        val s = runCatching { android.service.notification.ZenModeConfig.tryParseScheduleConditionId(rule.conditionId) }.getOrNull()
+        val s = runCatching { Hidden.scheduleTimes(rule.conditionId) }.getOrNull()
             ?: return "Turns on automatically"
         fun t(h: Int, m: Int) = String.format("%02d:%02d", h, m)
-        return "${t(s.startHour, s.startMinute)}–${t(s.endHour, s.endMinute)}"
+        return "${t(s[0], s[1])}–${t(s[2], s[3])}"
     }
 
     private fun people(p: android.service.notification.ZenPolicy?): String = when (p?.priorityCallSenders) {

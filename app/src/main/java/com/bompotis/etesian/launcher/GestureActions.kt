@@ -5,6 +5,7 @@ import android.media.AudioManager
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.KeyEvent
+import com.bompotis.etesian.launcher.platform.Hidden
 import org.json.JSONObject
 
 /**
@@ -24,7 +25,7 @@ object GestureActions {
             GestureDeck.Action.MEDIA -> ToolbarActions.run(ctx, step("key").put("k", KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
             GestureDeck.Action.SILENT -> silent(ctx)
             GestureDeck.Action.LOCK -> runCatching {
-                ctx.getSystemService(PowerManager::class.java).goToSleep(SystemClock.uptimeMillis())
+                Hidden.goToSleep(ctx.getSystemService(PowerManager::class.java), SystemClock.uptimeMillis())
             }
             GestureDeck.Action.PREVIOUS -> previous(ctx, inApp)
             GestureDeck.Action.CLOSE, GestureDeck.Action.BACK, GestureDeck.Action.STATUS -> Unit

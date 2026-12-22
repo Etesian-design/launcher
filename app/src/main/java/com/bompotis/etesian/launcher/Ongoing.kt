@@ -3,6 +3,7 @@ package com.bompotis.etesian.launcher
 import android.content.Context
 import android.media.MediaRouter
 import android.media.projection.MediaProjectionManager
+import com.bompotis.etesian.launcher.platform.Hidden
 
 /**
  * Ongoing interactive statuses besides the screen recorder (approved "Recording" state): casting
@@ -28,7 +29,7 @@ object Ongoing {
         when (s.kind) {
             "cast" -> runCatching {
                 val r = ctx.getSystemService(MediaRouter::class.java)
-                r.selectRoute(MediaRouter.ROUTE_TYPE_REMOTE_DISPLAY, r.defaultRoute)
+                r.selectRoute(Hidden.ROUTE_TYPE_REMOTE_DISPLAY, r.defaultRoute)
             }
             "share" -> runCatching {
                 val m = ctx.getSystemService(MediaProjectionManager::class.java)
@@ -42,8 +43,8 @@ object Ongoing {
 
     private fun castRoute(ctx: Context): MediaRouter.RouteInfo? = runCatching {
         val r = ctx.getSystemService(MediaRouter::class.java)
-        r.getSelectedRoute(MediaRouter.ROUTE_TYPE_REMOTE_DISPLAY).takeIf {
-            it != r.defaultRoute && (it.supportedTypes and MediaRouter.ROUTE_TYPE_REMOTE_DISPLAY) != 0
+        r.getSelectedRoute(Hidden.ROUTE_TYPE_REMOTE_DISPLAY).takeIf {
+            it != r.defaultRoute && (it.supportedTypes and Hidden.ROUTE_TYPE_REMOTE_DISPLAY) != 0
         }
     }.getOrNull()
 

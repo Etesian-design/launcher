@@ -18,6 +18,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.bompotis.etesian.launcher.platform.Hidden
 
 /**
  * Android extras → Private space (story Phone v2, state private-space): Android's private space
@@ -45,12 +46,12 @@ object PrivateSpace {
 
     /** The user whose code opens the space: its own when it has a separate one, else the device's. */
     fun codeUser(ctx: Context, u: UserHandle): Int {
-        val id = u.getIdentifier()
+        val id = Hidden.userId(u)
         return runCatching {
             val l = lpu(ctx)
             if (l.javaClass.getMethod("isSeparateProfileChallengeEnabled", Int::class.javaPrimitiveType).invoke(l, id) as Boolean) id
             else ctx.getSystemService(UserManager::class.java).let { um ->
-                um.javaClass.getMethod("getProfileParent", UserHandle::class.java).invoke(um, u) as UserHandle? }?.getIdentifier() ?: 0
+                um.javaClass.getMethod("getProfileParent", UserHandle::class.java).invoke(um, u) as UserHandle? }?.let { Hidden.userId(it) } ?: 0
         }.getOrDefault(0)
     }
 

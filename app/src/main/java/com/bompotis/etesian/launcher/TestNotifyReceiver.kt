@@ -8,6 +8,7 @@ import android.app.RemoteInput
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.bompotis.etesian.launcher.platform.Hidden
 
 /**
  * For the on-device tests only (not exported; `am broadcast -n` from a root shell): posts silent
@@ -85,7 +86,7 @@ class TestNotifyReceiver : BroadcastReceiver() {
                     Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Int::class.javaPrimitiveType)
                     .invoke(svc, android.os.Process.myUid(), ctx.packageName, 0, false, 0)!!
                 val binder = impl.javaClass.getMethod("asBinder").invoke(impl) as android.os.IBinder
-                val data = Intent().putExtra("android.media.projection.extra.EXTRA_MEDIA_PROJECTION", binder)
+                val data = Hidden.putBinder(Intent(), "android.media.projection.extra.EXTRA_MEDIA_PROJECTION", binder)
                 projection = ctx.getSystemService(android.media.projection.MediaProjectionManager::class.java)
                     .getMediaProjection(android.app.Activity.RESULT_OK, data)
             }.onFailure { android.util.Log.w("EtesianTest", "project", it) }
@@ -144,11 +145,11 @@ class TestNotifyReceiver : BroadcastReceiver() {
             // Places the launcher widget [cls] (e.g. BelleGearClock) on the Widgets view, no picker.
             "widget" -> intent.getStringExtra("cls")?.let { WidgetsPage.current?.addForTest(it) }
             // "count" sample mails (CATEGORY_EMAIL, as the mail app posts them): more than the Belle Mail widget shows at once
-            "mails" -> for (i in 1..intent.getIntExtra("count", 12)) nm.notify(ID_MAIL + i, Notification.Builder(ctx, CHANNEL)
+            "mails" -> for (i in 1..intent.getIntExtra("count", 12)) nm.notify(ID_MAIL + i, Hidden.setSilent(Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_set_events)
                 .setContentTitle("Sender $i").setContentText("Test mail number $i").setSubText("test@example.org")
                 .setWhen(System.currentTimeMillis() - i * 60_000L).setShowWhen(true)
-                .setContentIntent(open).setCategory(Notification.CATEGORY_EMAIL).setSilent(true).build())
+                .setContentIntent(open).setCategory(Notification.CATEGORY_EMAIL)).build())
             "cancel" -> { for (i in 1..30) nm.cancel(ID_MAIL + i); nm.cancel(ID_MESSAGE); nm.cancel(ID_PROGRESS); nm.cancel(ID_DONE); for (i in 1..20) nm.cancel(ID_STACK + i); for (i in 0..9) nm.cancel(ID_PERSON + i) }
         }
     }

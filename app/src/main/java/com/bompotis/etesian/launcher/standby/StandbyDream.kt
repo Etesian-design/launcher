@@ -12,6 +12,7 @@ import android.util.Log
 import android.view.Display
 import com.bompotis.etesian.launcher.EventItem
 import com.bompotis.etesian.launcher.EventsStore
+import com.bompotis.etesian.launcher.platform.Hidden
 import kotlin.random.Random
 
 /**
@@ -114,7 +115,7 @@ class StandbyDream : DreamService() {
     /** Covered, or a night with the screen off: the screen off; otherwise the low-power doze screen with the last frame. */
     private fun screen() {
         if (!dozing) return
-        runCatching { setDozeScreenState(if (covered || nightOff) Display.STATE_OFF else Display.STATE_DOZE) }
+        runCatching { Hidden.setDozeScreenState(this, if (covered || nightOff) Display.STATE_OFF else Display.STATE_DOZE) }
             .onFailure { Log.w(TAG, "doze state", it) }
         holdPanel()
         if (!covered) runCatching { update(move = false) }
@@ -123,9 +124,9 @@ class StandbyDream : DreamService() {
     private fun brightness() {
         if (!dozing) return
         val set = StandbyConfig.load(this).brightness
-        if (set > 0) { runCatching { setDozeScreenBrightness(set / 100f) }; return }
+        if (set > 0) { runCatching { Hidden.setDozeScreenBrightness(this, set / 100f) }; return }
         if (lux < 0) return
-        runCatching { setDozeScreenBrightness(if (lux < 3f) 0.05f else if (lux < 50f) 0.2f else 0.5f) }
+        runCatching { Hidden.setDozeScreenBrightness(this, if (lux < 3f) 0.05f else if (lux < 50f) 0.2f else 0.5f) }
     }
 
     /** Everything but the clock, as last read, and when (the user's interval keeps the device asleep in between). */
@@ -160,8 +161,8 @@ class StandbyDream : DreamService() {
         runCatching { update(move = true) }.onFailure { Log.w(TAG, "update failed", it) }
         covered = false; lux = -1f
         runCatching {
-            setDozeScreenState(Display.STATE_DOZE)
-            startDozing()
+            Hidden.setDozeScreenState(this, Display.STATE_DOZE)
+            Hidden.startDozing(this)
             dozing = true
             screen()     // night hours with the screen off were decided before dozing began
         }.onFailure { Log.w(TAG, "could not doze", it) }

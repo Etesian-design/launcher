@@ -18,7 +18,7 @@ import kotlin.math.abs
  */
 class DesktopWidgets(private val activity: Activity) : FrameLayout(activity) {
     companion object {
-        private const val HOST_ID = 0x4E3A
+        const val HOST_ID = 0x4E3A
         private const val REQ_BIND = 0x4E31
         private const val REQ_CONFIGURE = 0x4E32
         private const val KEY = "widgets"

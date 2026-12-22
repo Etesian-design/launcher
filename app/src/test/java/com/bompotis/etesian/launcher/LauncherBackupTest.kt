@@ -1,0 +1,323 @@
+package com.bompotis.etesian.launcher
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/** Backup and restore's file ([LauncherBackup]) against a fake launcher: no Android, only streams. */
+class LauncherBackupTest {
+    private val default = "com.bompotis.etesian.launcher_preferences"
+    private val clock = "com.example.clock/com.example.clock.Widget"
+    private val own = "com.bompotis.etesian.launcher/com.bompotis.etesian.launcher.BelleShortcutsWidget"
+
+    /** A launcher of either edition. [mayBind]: the providers Android lets it add without asking. */
+    private class Fake(
+        override val edition: String,
+        val prefs: MutableMap<String, Map<String, Any>> = mutableMapOf(),
+        val secure: MutableMap<String, String> = mutableMapOf(),
+        val providers: Map<Int, String> = emptyMap(),
+        val files: MutableMap<String, ByteArray> = mutableMapOf(),
+        val mayBind: (String) -> Boolean = { true },
+    ) : LauncherBackup.Source, LauncherBackup.Target {
+        override val appVersion = if (edition == LauncherBackup.EDITION_ROM) "rom" else "1.2.3"
+        override val canWriteSecure = edition == LauncherBackup.EDITION_ROM
+        val calls = mutableListOf<String>()
+        val bound = mutableMapOf<Int, String>()
+        private var nextId = 100
+        private val staged = mutableMapOf<String, ByteArrayOutputStream>()
+
+        override fun prefsFiles() = prefs.keys.toList()
+        override fun prefs(name: String): Map<String, Any?> = prefs.getValue(name)
+        override fun secure(): Map<String, String> = secure
+        override fun widgetProvider(id: Int) = providers[id]
+        override fun files() = files.keys.toList()
+        override fun open(path: String): InputStream = ByteArrayInputStream(files.getValue(path))
+
+        override fun writePrefs(name: String, values: Map<String, Any>) { calls += "prefs:$name"; prefs[name] = values }
+        override fun writeSecure(values: Map<String, String>) { calls += "secure"; secure.clear(); secure.putAll(values) }
+        override fun clearWidgets() { calls += "clearWidgets"; bound.clear() }
+        override fun bindWidget(widget: LauncherBackup.Widget): LauncherBackup.Bound {
+            val id = nextId++
+            val ok = mayBind(widget.provider)
+            if (ok) bound[id] = widget.provider
+            return LauncherBackup.Bound(id, ok)
+        }
+        override fun stageFile(path: String): OutputStream = ByteArrayOutputStream().also { staged[path] = it }
+        override fun commitFiles(ok: Boolean) {
+            calls += "files:$ok"
+            if (ok) { files.clear(); staged.forEach { (k, v) -> files[k] = v.toByteArray() } }
+            staged.clear()
+        }
+    }
+
+    private fun setup(edition: String) = Fake(
+        edition,
+        prefs = mutableMapOf(
+            default to mapOf(
+                "grid_columns" to "5", "icon_pack" to "org.example.pack", "search_enabled" to true, "breeze_height" to 120,
+                "gesture_deck" to "{\"cards\":[]}", "hidden_feeds" to setOf("b", "a"), "last" to 1234567890123L, "ratio" to 0.1f,
+                "breeze_widgets" to "7", "a_setting_of_a_later_version" to "kept",
+            ),
+            "apps" to mapOf(
+                "order" to "com.a/com.a.Main\nfolder:f1\ncom.gone/com.gone.Main",
+                "folders" to "{\"f1\":{\"name\":\"Games\",\"apps\":[\"com.b/com.b.Main\",\"com.gone/com.gone.Two\"]}}",
+            ),
+            "widgets" to mapOf("widget_items" to "5:4:2,6:2:2", "widget_items_1" to "9:4:3"),
+            "belle_shortcuts" to mapOf("w6_0" to "com.a/com.a.Main", "w6_2" to "com.b/com.b.Main", "w77_0" to "com.old/com.old.Gone"),
+            "belle_classic" to mapOf("notes" to "[]", "sw5" to "wifi"),
+            "a_file_of_a_later_version" to mapOf("x" to 1),
+            "running" to mapOf("list" to "com.a"),
+            "n9_defaults" to mapOf("tones" to true),
+        ),
+        secure = mutableMapOf(
+            "etesian_toolbar_style" to "1", "etesian_standby" to "{}", "etesian_weather_now" to "12", "etesian_emergency_name" to "A Person",
+            "etesian_emergency_show" to "name", "lock_screen_owner_info" to "not ours",
+        ),
+        providers = mapOf(5 to clock, 6 to own, 7 to clock, 9 to "com.gone/com.gone.Widget"),
+        files = mutableMapOf("backgrounds/dark.png" to byteArrayOf(1, 2, 3), "standby/a.png" to ByteArray(70000) { it.toByte() }),
+    )
+
+    private fun backup(of: LauncherBackup.Source) = ByteArrayOutputStream().also { LauncherBackup.write(of, it, now = 1_800_000_000_000L) }.toByteArray()
+
+    private fun entries(zip: ByteArray): Map<String, ByteArray> = ZipInputStream(ByteArrayInputStream(zip)).use { z ->
+        generateSequence { z.nextEntry }.associate { it.name to z.readBytes() }
+    }
+
+    private fun zip(entries: Map<String, ByteArray>) = ByteArrayOutputStream().also { out ->
+        ZipOutputStream(out).use { z -> entries.forEach { (n, b) -> z.putNextEntry(ZipEntry(n)); z.write(b); z.closeEntry() } }
+    }.toByteArray()
+
+    @Test
+    fun theFileHoldsAManifestAndEveryPartOfTheSetup() {
+        val e = entries(backup(setup(LauncherBackup.EDITION_STANDALONE)))
+        val m = JSONObject(String(e.getValue("manifest.json")))
+        assertEquals(LauncherBackup.FORMAT, m.getInt("format"))
+        assertEquals("1.2.3", m.getString("appVersion"))
+        assertEquals("standalone", m.getString("edition"))
+        assertEquals(1_800_000_000_000L, m.getLong("created"))
+        assertEquals(
+            setOf("manifest.json", "secure.json", "widgets.json", "prefs/$default.json", "prefs/apps.json", "prefs/widgets.json",
+                "prefs/belle_shortcuts.json", "prefs/belle_classic.json", "prefs/a_file_of_a_later_version.json",
+                "files/backgrounds/dark.png", "files/standby/a.png"),
+            e.keys)
+    }
+
+    @Test
+    fun whatIsThisPhonesStateOrPrivateStaysOut() {
+        val e = entries(backup(setup(LauncherBackup.EDITION_ROM)))
+        assertFalse("prefs/running.json" in e)
+        assertFalse("prefs/n9_defaults.json" in e)
+        val secure = JSONObject(String(e.getValue("secure.json")))
+        assertEquals(setOf("etesian_toolbar_style", "etesian_standby"), secure.keys().asSequence().toSet())
+        assertFalse(e.values.any { "A Person" in String(it) })
+    }
+
+    @Test
+    fun aRestoreBringsBackEveryValueWithItsType() {
+        val from = setup(LauncherBackup.EDITION_STANDALONE)
+        val to = Fake(LauncherBackup.EDITION_STANDALONE)
+        val result = LauncherBackup.restore(ByteArrayInputStream(backup(from)), to)
+        val d = to.prefs.getValue(default)
+        assertEquals("5", d["grid_columns"])
+        assertEquals(true, d["search_enabled"])
+        assertEquals(120, d["breeze_height"])
+        assertEquals(setOf("a", "b"), d["hidden_feeds"])
+        assertEquals(1234567890123L, d["last"])
+        assertEquals(0.1f, d["ratio"])
+        assertEquals(from.prefs.getValue("apps"), to.prefs.getValue("apps"))
+        assertEquals(listOf<Byte>(1, 2, 3), to.files.getValue("backgrounds/dark.png").toList())
+        assertTrue(from.files.getValue("standby/a.png").contentEquals(to.files.getValue("standby/a.png")))
+        assertEquals(1, result.summary.folders)
+        assertEquals(2, result.summary.apps)
+        assertEquals(4, result.summary.widgets)
+        assertEquals(2, result.summary.pictures)
+    }
+
+    @Test
+    fun unknownKeysAndFilesAreKept() {
+        val to = Fake(LauncherBackup.EDITION_STANDALONE)
+        LauncherBackup.restore(ByteArrayInputStream(backup(setup(LauncherBackup.EDITION_STANDALONE))), to)
+        assertEquals("kept", to.prefs.getValue(default)["a_setting_of_a_later_version"])
+        assertEquals(mapOf("x" to 1), to.prefs.getValue("a_file_of_a_later_version"))
+    }
+
+    @Test
+    fun applicationsThatAreNotInstalledStayInTheData() {
+        val to = Fake(LauncherBackup.EDITION_STANDALONE)
+        LauncherBackup.restore(ByteArrayInputStream(backup(setup(LauncherBackup.EDITION_STANDALONE))), to)
+        assertTrue("com.gone/com.gone.Main" in (to.prefs.getValue("apps")["order"] as String).split('\n'))
+        assertTrue("com.gone/com.gone.Two" in to.prefs.getValue("apps")["folders"] as String)
+    }
+
+    @Test
+    fun aRestoreReplacesTheCurrentSetup() {
+        val to = Fake(LauncherBackup.EDITION_STANDALONE, prefs = mutableMapOf(
+            default to mapOf("only_here" to true), "switcher" to mapOf("span" to 3), "running" to mapOf("list" to "com.z")),
+            files = mutableMapOf("backgrounds/light.png" to byteArrayOf(9)))
+        LauncherBackup.restore(ByteArrayInputStream(backup(setup(LauncherBackup.EDITION_STANDALONE))), to)
+        assertNull(to.prefs.getValue(default)["only_here"])
+        assertEquals(emptyMap<String, Any>(), to.prefs.getValue("switcher"))
+        // This phone's own state is not the backup's to touch.
+        assertEquals(mapOf("list" to "com.z"), to.prefs.getValue("running"))
+        assertFalse("backgrounds/light.png" in to.files)
+        assertTrue("clearWidgets" in to.calls)
+    }
+
+    @Test
+    fun aNewerFormatIsRefusedAndNothingChanges() {
+        val e = entries(backup(setup(LauncherBackup.EDITION_STANDALONE))).toMutableMap()
+        e["manifest.json"] = JSONObject(String(e.getValue("manifest.json"))).put("format", LauncherBackup.FORMAT + 1).put("appVersion", "9.0.0").toString().toByteArray()
+        val to = Fake(LauncherBackup.EDITION_STANDALONE, prefs = mutableMapOf(default to mapOf("mine" to 1)), files = mutableMapOf("backgrounds/light.png" to byteArrayOf(9)))
+        try {
+            LauncherBackup.restore(ByteArrayInputStream(zip(e)), to); fail("restored a newer format")
+        } catch (x: LauncherBackup.BackupException) {
+            assertTrue(x.message!!.contains("newer")); assertTrue(x.message!!.contains("9.0.0"))
+        }
+        assertEquals(mapOf("mine" to 1), to.prefs.getValue(default))
+        assertEquals(listOf("files:false"), to.calls)
+        assertTrue("backgrounds/light.png" in to.files)
+        try { LauncherBackup.inspect(ByteArrayInputStream(zip(e))); fail("read a newer format") } catch (_: LauncherBackup.BackupException) {}
+    }
+
+    @Test
+    fun theCurrentFormatIsRead() {
+        val s = LauncherBackup.inspect(ByteArrayInputStream(backup(setup(LauncherBackup.EDITION_ROM))))
+        assertEquals(LauncherBackup.FORMAT, s.format)
+        assertEquals("rom", s.edition)
+        assertEquals(2, s.secure)
+    }
+
+    @Test
+    fun whatIsNotABackupIsRefused() {
+        val good = entries(backup(setup(LauncherBackup.EDITION_STANDALONE)))
+        val bad = listOf(
+            "not a zip at all".toByteArray(),
+            ByteArray(0),
+            zip(good - "manifest.json"),
+            zip(good + ("manifest.json" to "{\"format\":1,\"app\":\"something-else\"}".toByteArray())),
+            zip(good + ("manifest.json" to "{\"app\":\"etesian-launcher\"}".toByteArray())),
+            zip(good + ("manifest.json" to "{{{".toByteArray())),
+            zip(good + ("prefs/apps.json" to "[1,2".toByteArray())),
+        )
+        bad.forEachIndexed { i, b ->
+            val to = Fake(LauncherBackup.EDITION_STANDALONE, prefs = mutableMapOf(default to mapOf("mine" to 1)))
+            try { LauncherBackup.restore(ByteArrayInputStream(b), to); fail("restored bad file $i") } catch (_: LauncherBackup.BackupException) {}
+            assertEquals(mapOf("mine" to 1), to.prefs.getValue(default))
+            assertFalse("clearWidgets" in to.calls)
+        }
+    }
+
+    @Test
+    fun entriesThatWouldLeaveTheLaunchersFoldersAreIgnored() {
+        val good = entries(backup(setup(LauncherBackup.EDITION_STANDALONE)))
+        val to = Fake(LauncherBackup.EDITION_STANDALONE)
+        LauncherBackup.restore(ByteArrayInputStream(zip(good + mapOf(
+            "files/../shared_prefs/evil.xml" to byteArrayOf(1), "files/backgrounds/../../x" to byteArrayOf(1), "files/other/a.png" to byteArrayOf(1),
+            "files/backgrounds/sub/a.png" to byteArrayOf(1), "prefs/../evil.json" to "{}".toByteArray(), "prefs/running.json" to "{}".toByteArray(),
+            "something/of/a/later/version.bin" to byteArrayOf(1)))), to)
+        assertEquals(setOf("backgrounds/dark.png", "standby/a.png"), to.files.keys)
+        assertFalse(to.prefs.keys.any { "evil" in it || it == "running" })
+    }
+
+    @Test
+    fun aRomBackupRestoresInTheStandaloneEdition() {
+        val rom = setup(LauncherBackup.EDITION_ROM)
+        rom.prefs[default] = rom.prefs.getValue(default) + mapOf("side_sense" to true, "sidebar_tap" to "menu")
+        rom.prefs["dock"] = mapOf("pinned" to "com.a/com.a.Main")
+        val to = Fake(LauncherBackup.EDITION_STANDALONE)
+        val result = LauncherBackup.restore(ByteArrayInputStream(backup(rom)), to)
+        // The secure settings are skipped without a word; the ROM-only preferences are kept as they are.
+        assertFalse(result.secureWritten)
+        assertFalse("secure" in to.calls)
+        assertTrue(to.secure.isEmpty())
+        assertEquals(true, to.prefs.getValue(default)["side_sense"])
+        assertEquals(mapOf("pinned" to "com.a/com.a.Main"), to.prefs.getValue("dock"))
+        assertEquals("5", to.prefs.getValue(default)["grid_columns"])
+    }
+
+    @Test
+    fun aStandaloneBackupRestoresInTheRomAndLeavesItsSecureSettingsAlone() {
+        val alone = setup(LauncherBackup.EDITION_STANDALONE).apply { secure.clear() }
+        val to = Fake(LauncherBackup.EDITION_ROM, secure = mutableMapOf("etesian_toolbar_style" to "0"))
+        val result = LauncherBackup.restore(ByteArrayInputStream(backup(alone)), to)
+        assertFalse(result.secureWritten)
+        assertEquals(mapOf("etesian_toolbar_style" to "0"), to.secure)
+        assertEquals("5", to.prefs.getValue(default)["grid_columns"])
+    }
+
+    @Test
+    fun aRomBackupRestoresItsSecureSettingsInTheRom() {
+        val to = Fake(LauncherBackup.EDITION_ROM, secure = mutableMapOf("etesian_toolbar_style" to "0"))
+        val result = LauncherBackup.restore(ByteArrayInputStream(backup(setup(LauncherBackup.EDITION_ROM))), to)
+        assertTrue(result.secureWritten)
+        assertEquals(mapOf("etesian_toolbar_style" to "1", "etesian_standby" to "{}"), to.secure)
+    }
+
+    @Test
+    fun widgetsAreSavedByProviderAndComeBackUnderNewIds() {
+        val e = entries(backup(setup(LauncherBackup.EDITION_STANDALONE)))
+        val w = JSONObject(String(e.getValue("widgets.json")))
+        assertEquals(clock, w.getJSONObject("5").getString("provider"))
+        assertEquals("page", w.getJSONObject("6").getString("host"))
+        assertEquals("breeze", w.getJSONObject("7").getString("host"))
+
+        val to = Fake(LauncherBackup.EDITION_ROM)
+        val result = LauncherBackup.restore(ByteArrayInputStream(zip(e)), to)
+        // Ids 5, 6, 7, 9 became 100..103, each in its place with its size.
+        assertEquals("100:4:2,101:2:2", to.prefs.getValue("widgets")["widget_items"])
+        assertEquals("103:4:3", to.prefs.getValue("widgets")["widget_items_1"])
+        assertEquals("102", to.prefs.getValue(default)["breeze_widgets"])
+        assertEquals(mapOf(100 to clock, 101 to own, 102 to clock, 103 to "com.gone/com.gone.Widget"), to.bound)
+        assertFalse(to.prefs.getValue("widgets").keys.any { it.startsWith(LauncherBackup.WIDGET_PENDING) })
+        assertEquals(4, result.widgetsReady)
+        assertEquals(0, result.widgetsWaiting)
+        // The launcher's own widgets keep their setup under the new id; one of a widget long gone is dropped.
+        assertEquals(mapOf("w101_0" to "com.a/com.a.Main", "w101_2" to "com.b/com.b.Main"), to.prefs.getValue("belle_shortcuts"))
+        assertEquals(mapOf("notes" to "[]", "sw100" to "wifi"), to.prefs.getValue("belle_classic"))
+    }
+
+    @Test
+    fun aWidgetAndroidDoesNotAllowKeepsItsPlaceAsAPlaceholder() {
+        val to = Fake(LauncherBackup.EDITION_STANDALONE, mayBind = { it == own })
+        val result = LauncherBackup.restore(ByteArrayInputStream(backup(setup(LauncherBackup.EDITION_STANDALONE))), to)
+        val widgets = to.prefs.getValue("widgets")
+        assertEquals("100:4:2,101:2:2", widgets["widget_items"])
+        assertEquals(clock, widgets["${LauncherBackup.WIDGET_PENDING}100"])
+        assertNull(widgets["${LauncherBackup.WIDGET_PENDING}101"])
+        assertEquals("com.gone/com.gone.Widget", widgets["${LauncherBackup.WIDGET_PENDING}103"])
+        // Breeze's menu has no placeholders: a widget it can't have back is left out.
+        assertEquals("", to.prefs.getValue(default)["breeze_widgets"])
+        assertEquals(1, result.widgetsReady)
+        assertEquals(2, result.widgetsWaiting)
+    }
+
+    @Test
+    fun aPlaceholderIsSavedAgainWithItsProvider() {
+        val first = Fake(LauncherBackup.EDITION_STANDALONE, mayBind = { false })
+        LauncherBackup.restore(ByteArrayInputStream(backup(setup(LauncherBackup.EDITION_STANDALONE))), first)
+        // Saved again before the user allowed anything: no widget has a provider Android knows of.
+        val second = Fake(LauncherBackup.EDITION_ROM)
+        LauncherBackup.restore(ByteArrayInputStream(backup(first)), second)
+        assertEquals(setOf(clock, own, "com.gone/com.gone.Widget"), second.bound.values.toSet())
+        assertEquals(3, second.bound.size)
+    }
+
+    @Test
+    fun preferenceValuesKeepTheirTypes() {
+        val values = mapOf<String, Any>("s" to "text\nwith \"quotes\"", "b" to false, "i" to -3, "l" to Long.MAX_VALUE, "f" to 1.5f, "ss" to setOf("x"))
+        val json = JSONObject(LauncherBackup.encodePrefs(values).toString())
+        json.put("later", JSONObject().put("t", "a-type-of-a-later-version").put("v", 1))
+        assertEquals(values, LauncherBackup.decodePrefs(json))
+    }
+}

@@ -48,7 +48,7 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
     FrameLayout(activity), HomePage {
 
     companion object {
-        private const val HOST_ID = 0x4E39
+        const val HOST_ID = 0x4E39
         const val REQ_BIND = 0x4E01
         const val REQ_CONFIGURE = 0x4E02
         private const val COLUMNS = 4
@@ -98,6 +98,8 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
     private val itemsKey = key(screen)
     private val prefs = context.getSharedPreferences("widgets", Context.MODE_PRIVATE)
     private val items = mutableListOf<Item>()
+    /** Restored from a backup for a widget whose app is not installed: kept in the data, not shown. */
+    private val absent = mutableListOf<Item>()
     private val frames = mutableMapOf<Int, WidgetFrame>()
     private var pendingId = -1
     private var editMode = false
@@ -251,14 +253,23 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
                 .map { id -> Item(id, COLUMNS, awm.getAppWidgetInfo(id)?.let { defaultRows(it) } ?: 2) }
         }
         loaded.forEach { item ->
-            if (awm.getAppWidgetInfo(item.id) == null) host.deleteAppWidgetId(item.id)
+            val waiting = waiting(item.id)
+            if (waiting != null && awm.installedProviders.none { it.provider == waiting }) absent += item
+            else if (waiting == null && awm.getAppWidgetInfo(item.id) == null) host.deleteAppWidgetId(item.id)
             else { items += item; createFrame(item) }
         }
         save()
     }
 
+    /**
+     * Backup and restore: the provider of a widget that came back from a backup and still needs the user (Android's
+     * permission to add it, or its own setup). Its id, place and size are kept; it shows as a card to tap.
+     */
+    private fun waiting(id: Int) =
+        prefs.getString("${LauncherBackup.WIDGET_PENDING}$id", null)?.let(android.content.ComponentName::unflattenFromString)
+
     private fun save() = prefs.edit()
-        .putString(itemsKey, items.joinToString(",") { "${it.id}:${it.cols}:${it.rows}" })
+        .putString(itemsKey, (items + absent).joinToString(",") { "${it.id}:${it.cols}:${it.rows}" })
         .apply { if (screen == 0) remove(KEY_LEGACY_IDS) }
         .apply()
 
@@ -359,6 +370,7 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
             grid.removeView(frame)
             items.remove(item)
             host.deleteAppWidgetId(item.id)
+            prefs.edit().remove("${LauncherBackup.WIDGET_PENDING}${item.id}").apply()
             save()
             updateAddButton()
             if (items.isEmpty()) exitModes()
@@ -412,14 +424,16 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
         val w = (frame.item.cols * grid.cell / d).toInt()
         val h = (frame.item.rows * grid.cellH / d).toInt()
         @Suppress("DEPRECATION")
-        frame.hostView.updateAppWidgetSize(null, w, h, w, h)
+        (frame.hostView as? AppWidgetHostView)?.updateAppWidgetSize(null, w, h, w, h)
     }
 
     // ---- adding ----
 
     private fun createFrame(item: Item): Boolean {
-        val info = awm.getAppWidgetInfo(item.id) ?: return false
-        val hostView = host.createView(context, item.id, info)
+        val waiting = waiting(item.id)
+        val info = awm.getAppWidgetInfo(item.id)
+        if (info == null && waiting == null) return false
+        val hostView = if (waiting != null) placeholder(item, waiting, bound = info != null) else host.createView(context, item.id, info)
         val frame = WidgetFrame(context, item, info, hostView)
         frames[item.id] = frame
         grid.addView(frame)
@@ -427,6 +441,34 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
         if (editMode) frame.setEditing(true)
         grid.post { reportSize(frame) }
         return true
+    }
+
+    /** A restored widget that waits for the user: its name and what a tap does, in its place on the grid. */
+    private fun placeholder(item: Item, provider: android.content.ComponentName, bound: Boolean): View = TextView(context).apply {
+        val name = awm.installedProviders.firstOrNull { it.provider == provider }?.loadLabel(context.packageManager) ?: "Widget"
+        text = "$name\n${if (bound) "Tap to set up" else "Tap to allow"}"
+        contentDescription = "$name: ${if (bound) "tap to set up" else "tap to allow"}"
+        setTextColor(N9.TEXT_SECONDARY); textSize = N9.SUMMARY_SP; typeface = N9.FONT; gravity = Gravity.CENTER
+        background = GradientDrawable().apply { setColor(N9.CARD); cornerRadius = dp(14f).toFloat() }
+        setOnClickListener {
+            pendingId = item.id
+            if (awm.getAppWidgetInfo(item.id) != null || awm.bindAppWidgetIdIfAllowed(item.id, provider)) configureOrAdd(item.id)
+            else {
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, item.id)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, provider), REQ_BIND)
+            }
+        }
+    }
+
+    /** The placeholder of [id] gives way to the widget itself, in the same place and size. */
+    private fun restore(item: Item) {
+        pendingId = -1
+        prefs.edit().remove("${LauncherBackup.WIDGET_PENDING}${item.id}").apply()
+        frames.remove(item.id)?.let(grid::removeView)
+        createFrame(item)
+        grid.requestLayout()
     }
 
     private fun pick() = WidgetPicker(context) { bind(it) }.show()
@@ -445,13 +487,16 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
 
     private fun configureOrAdd(id: Int) {
         val info = awm.getAppWidgetInfo(id)
-        if (info?.configure != null) {
+        // The launcher's own widgets came back from a backup with their setup: no need to ask again.
+        val restored = items.any { it.id == id } && info?.provider?.packageName == context.packageName
+        if (info?.configure != null && !restored) {
             runCatching { host.startAppWidgetConfigureActivityForResult(activity, id, 0, REQ_CONFIGURE, null) }
                 .onFailure { commit(id) }
         } else commit(id)
     }
 
     private fun commit(id: Int) {
+        items.firstOrNull { it.id == id }?.let { if (awm.getAppWidgetInfo(id) != null) restore(it) else pendingId = -1; return }
         pendingId = -1
         val info = awm.getAppWidgetInfo(id) ?: run { host.deleteAppWidgetId(id); return }
         val item = Item(id, defaultCols(info), defaultRows(info))
@@ -474,7 +519,8 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
         val id = pendingId
         if (id == -1) return true
         if (resultCode != Activity.RESULT_OK) {
-            host.deleteAppWidgetId(id)
+            // A placeholder keeps its id: it waits for another tap.
+            if (items.none { it.id == id }) host.deleteAppWidgetId(id)
             pendingId = -1
         } else if (requestCode == REQ_BIND) configureOrAdd(id) else commit(id)
         return true
@@ -541,7 +587,7 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
     /** A widget plus its edit-mode chrome: outline, ✕ badge and resize handle. */
     @SuppressLint("ViewConstructor")
     private inner class WidgetFrame(
-        ctx: Context, val item: Item, private val info: AppWidgetProviderInfo, val hostView: AppWidgetHostView,
+        ctx: Context, val item: Item, private val info: AppWidgetProviderInfo?, val hostView: View,
     ) : FrameLayout(ctx) {
 
         private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
@@ -582,7 +628,7 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
             setOnClickListener { remove(item) }
         }
 
-        private val resizable = info.resizeMode != AppWidgetProviderInfo.RESIZE_NONE
+        private val resizable = info != null && info.resizeMode != AppWidgetProviderInfo.RESIZE_NONE
         private var isPicked = false
         /**
          * Resize handles on every corner but the top right (the ✕): 44dp touch targets around a
@@ -722,6 +768,7 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
 
             @SuppressLint("ClickableViewAccessibility")
             override fun onTouch(v: View, e: MotionEvent): Boolean {
+                val info = info ?: return false
                 val cell = grid.cell.takeIf { it > 0 } ?: return false
                 val cellH = grid.cellH.takeIf { it > 0 } ?: cell
                 when (e.actionMasked) {

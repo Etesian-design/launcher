@@ -58,6 +58,7 @@ class SettingsActivity : AppCompatActivity() {
             Section("sharing", "Sharing", "Share sheet, sharing a network", R.drawable.ic_set_share),
             Section("toolbar", "Toolbar", "The N9 toolbar under every app", R.drawable.ic_set_toolbar),
             Section("system", "System", "Ad blocking, firewall, permissions", R.drawable.ic_set_system),
+            Section("backup", "Backup and restore", "The launcher's setup in one file: save it, bring it back", R.drawable.ic_set_system),
             // Sub pages of a page: not listed on the main page.
             Section("priority", "Priority people", "", 0, main = false),
             Section("dismissed", "Dismissed notifications", "", 0, main = false),
@@ -504,7 +505,7 @@ class SettingsActivity : AppCompatActivity() {
                 "Medical details" to "emergency", "Emergency contacts" to "emergency", "Share sheet" to "sharing",
                 "Networks" to "sharing", "Priority people" to "priority", "Dismissed notifications" to "dismissed",
                 "Feeds" to "feeds", "Feeds shown in Events" to "feeds", "Notifications shown as feeds" to "feeds",
-                "Connections" to "feeds", "Desktop menu" to "desktop")
+                "Connections" to "feeds", "Desktop menu" to "desktop", "Backup and restore" to "backup")
             val hidden = preferenceManager.createPreferenceScreen(ctx)
             fun category(title: String) = PreferenceCategory(ctx).apply {
                 this.title = title
@@ -524,6 +525,16 @@ class SettingsActivity : AppCompatActivity() {
                     isIconSpaceReserved = false
                     cat.addPreference(this)
                 }
+
+            // Both rows open the launcher's own page (BackupActivity): the files and the widgets are the launcher's.
+            category("Backup and restore").let { cat ->
+                link(cat, "Save a backup", "One file with the whole setup: settings, views and gestures, the applications' order and folders, " +
+                    "icons, widgets, wallpapers. Not included: the private space and its code, the emergency information, " +
+                    "accounts and passwords, what widgets of other apps were set to show",
+                    RemotePrefs.launcherIntent(ctx, BackupActivity::class.java))
+                link(cat, "Restore a backup", "Choose a backup file: its setup replaces the current one",
+                    RemotePrefs.launcherIntent(ctx, BackupActivity::class.java).putExtra(BackupActivity.EXTRA_RESTORE, true))
+            }
 
             // The views themselves are cards on Gestures' deck (2026-11-25, owner); here only how they look.
             val home = category("Home screen views")

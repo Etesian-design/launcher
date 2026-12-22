@@ -222,6 +222,17 @@
             android:label="Breeze widgets"
             android:theme="@style/Theme.EtesianSettings" />
 
+        <!-- Etesian settings → Backup and restore. The launcher's own in the ROM too (its files, its widgets): Etesian
+             settings, a separate app there, opens it with the permission it reads the preferences with. -->
+        <activity
+            android:name=".BackupActivity"
+            android:exported="true"
+            android:permission="com.bompotis.etesian.launcher.permission.PREFS"
+            android:taskAffinity="com.bompotis.etesian.launcher.settings"
+            android:excludeFromRecents="true"
+            android:label="Backup and restore"
+            android:theme="@style/Theme.EtesianSettings" />
+
         <!-- settings-app:begin -->
         <activity
             android:name=".ToolbarSettingsActivity"

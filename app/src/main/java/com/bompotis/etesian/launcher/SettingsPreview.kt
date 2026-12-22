@@ -399,16 +399,19 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
         val gridTop = y0 + (if (search && top) 32 else 12) * d
         val colors = listOf(0xFF2A86D8, 0xFF35B34A, 0xFFE6007E, 0xFFF07D00, 0xFF8E44AD, 0xFF16A085, 0xFFE0352B, 0xFF2A86D8)
         val names = listOf("Phone", "Messages", "Music", "Maps", "Store", "Clock", "Calendar", "Mail")
+        // Application names and Name size: the names as the grid shows them (Medium is 12.5sp there, 9 here).
+        val named = Prefs.appNames(context)
+        val nameSp = 9f * AppTweaks.nameSizeSp(n, Prefs.appNameSize(context)) / AppTweaks.nameSizeSp(n, AppTweaks.NAMES_MEDIUM)
         colors.forEachIndexed { i, col ->
             val x = left + (i % n) * (s + gap); val y = gridTop + (i / n) * (s + 22 * d)
             if (lit) tile(c, x, y, s, col.toInt()) else squircle(c, x, y, s, col.toInt())
-            text(c, names[i], x + s / 2, y + s + 12 * d, 9f, align = Paint.Align.CENTER)
+            if (named) text(c, names[i], x + s / 2, y + s + 12 * d, nameSp, align = Paint.Align.CENTER)
         }
         if (on(Extras.PRIVATE)) {
             val y = gridTop + 2 * (s + 22 * d)
             if (lit) tile(c, left, y, s, 0xFF3A3A3A.toInt()) else squircle(c, left, y, s, 0xFF3A3A3A.toInt())
             text(c, "🔒", left + s / 2, y + s * .64f, 16f, align = Paint.Align.CENTER)
-            text(c, "Private", left + s / 2, y + s + 12 * d, 9f, align = Paint.Align.CENTER)
+            if (named) text(c, "Private", left + s / 2, y + s + 12 * d, nameSp, align = Paint.Align.CENTER)
         }
         // The keyboard comes up with the bar when it opens by itself: drawn over the grid, as on the phone.
         if (keyboard) {

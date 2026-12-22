@@ -85,4 +85,24 @@ object AppTweaks {
     /** The name the launcher shows for [key]: the user's, else the application's [original]. */
     fun label(custom: Map<String, Custom>, key: String, original: String): String = custom[key]?.name ?: original
     fun icon(custom: Map<String, Custom>, key: String): String? = custom[key]?.icon
+
+    // ---- the names under the icons ----
+
+    const val NAMES_SMALL = "small"
+    const val NAMES_MEDIUM = "medium"
+    const val NAMES_LARGE = "large"
+
+    /** The names' size in sp: Medium is the grid's own size for its number of columns; Small and Large step from it. */
+    fun nameSizeSp(columns: Int, size: String): Float {
+        val medium = when {
+            columns >= 6 -> 10.5f
+            columns == 5 -> 11.5f
+            else -> 12.5f
+        }
+        return when (size) {
+            NAMES_SMALL -> medium - 1.5f
+            NAMES_LARGE -> medium + 2f
+            else -> medium
+        }
+    }
 }

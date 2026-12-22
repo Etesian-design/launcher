@@ -63,6 +63,10 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     private val grid = GridLayoutManager(context, Prefs.gridColumns(context))
     private var rowsPerScreen = Prefs.gridRows(context)
     private var iconDp = Prefs.iconSizeDp(context)
+    /** Applications → Application names, Name size. A search always shows the names: they are what it finds. */
+    private var showNames = Prefs.appNames(context)
+    private var nameSize = Prefs.appNameSize(context)
+    private val namesShown get() = showNames || (searching && query.isNotEmpty())
     private var lastListHeight = 0
     /** The grid the settings ask for, in portrait; landscape fits more columns and fewer rows to the same cells. */
     private var baseCols = Prefs.gridColumns(context)
@@ -346,9 +350,12 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         val cols = Prefs.gridColumns(context)
         val rows = Prefs.gridRows(context)
         val icon = Prefs.iconSizeDp(context)
-        if (cols != baseCols || rows != baseRows || icon != iconDp) {
+        val names = Prefs.appNames(context)
+        val size = Prefs.appNameSize(context)
+        if (cols != baseCols || rows != baseRows || icon != iconDp || names != showNames || size != nameSize) {
             baseCols = cols; baseRows = rows
             iconDp = icon
+            showNames = names; nameSize = size
             lastListHeight = 0
             adapter.notifyDataSetChanged()
             fitGrid()
@@ -859,11 +866,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         private fun bindSize(h: Holder) {
             val px = dp(iconDp.toFloat())
             h.icon.layoutParams = (h.icon.layoutParams as FrameLayout.LayoutParams).apply { width = px; height = px }
-            h.label.textSize = when {
-                grid.spanCount >= 6 -> 10.5f
-                grid.spanCount == 5 -> 11.5f
-                else -> 12.5f
-            }
+            h.label.textSize = AppTweaks.nameSizeSp(grid.spanCount, nameSize)
+            h.label.visibility = if (namesShown) View.VISIBLE else View.GONE
             val fixed = rowsPerScreen > 0
             h.root.gravity = if (fixed) Gravity.CENTER else Gravity.CENTER_HORIZONTAL
             h.root.setPadding(0, if (fixed) 0 else dp(6f), 0, if (fixed) 0 else dp(14f))
@@ -950,6 +954,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             c.root.layoutParams = GridLayout.LayoutParams().apply { width = cellWidth }
             c.icon.setImageBitmap(app.icon)
             c.label.text = app.label
+            c.label.textSize = AppTweaks.nameSizeSp(4, nameSize)
+            c.label.visibility = if (showNames) View.VISIBLE else View.GONE
             c.root.contentDescription = app.label
             val px = dp(iconDp.toFloat())
             c.icon.layoutParams = (c.icon.layoutParams as FrameLayout.LayoutParams).apply { width = px; height = px }

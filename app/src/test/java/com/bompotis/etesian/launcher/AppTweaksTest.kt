@@ -94,6 +94,23 @@ class AppTweaksTest {
         assertTrue(AppTweaks.parseCustom("{\"a/.Main\":\"text\"}").isEmpty())
     }
 
+    // ---- name size ----
+
+    @Test fun mediumNamesAreTheGridsOwnSizeAndTheOthersStepFromIt() {
+        assertEquals(12.5f, AppTweaks.nameSizeSp(3, AppTweaks.NAMES_MEDIUM))
+        assertEquals(12.5f, AppTweaks.nameSizeSp(4, AppTweaks.NAMES_MEDIUM))
+        assertEquals(11.5f, AppTweaks.nameSizeSp(5, AppTweaks.NAMES_MEDIUM))
+        assertEquals(10.5f, AppTweaks.nameSizeSp(6, AppTweaks.NAMES_MEDIUM))
+        assertEquals(10.5f, AppTweaks.nameSizeSp(12, AppTweaks.NAMES_MEDIUM))
+        for (columns in 3..6) {
+            val medium = AppTweaks.nameSizeSp(columns, AppTweaks.NAMES_MEDIUM)
+            assertTrue(AppTweaks.nameSizeSp(columns, AppTweaks.NAMES_SMALL) < medium)
+            assertTrue(AppTweaks.nameSizeSp(columns, AppTweaks.NAMES_LARGE) > medium)
+            // a value this version does not know is Medium
+            assertEquals(medium, AppTweaks.nameSizeSp(columns, "huge"))
+        }
+    }
+
     @Test fun anUninstalledHiddenApplicationChangesNothing() {
         assertEquals(apps, AppTweaks.shown(apps, setOf("gone/.Main")) { it })
     }

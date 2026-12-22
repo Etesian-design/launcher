@@ -1086,6 +1086,10 @@ class SettingsActivity : AppCompatActivity() {
             extra(split, Extras.SPLIT_MERGE, "Two-finger merge", "In edit mode, pull two cards together with two fingers; pull a pair apart to separate")
 
             // Applications
+            switch(gridCat, Prefs.APP_NAMES, "Application names", "The name under each icon and folder", true)
+            list(gridCat, Prefs.APP_NAME_SIZE, "Name size", arrayOf("Small", "Medium", "Large"),
+                arrayOf(AppTweaks.NAMES_SMALL, AppTweaks.NAMES_MEDIUM, AppTweaks.NAMES_LARGE), AppTweaks.NAMES_MEDIUM)
+                .also { if (section == "apps") it.dependency = Prefs.APP_NAMES }
             page(gridCat, "hidden", "Applications kept out of the grid and its folders")
             switch(search, Prefs.SEARCH_HIDDEN, "Find hidden applications in search",
                 "A search also shows the applications you have hidden", false).also { if (section == "apps") it.dependency = Prefs.SEARCH_ENABLED }

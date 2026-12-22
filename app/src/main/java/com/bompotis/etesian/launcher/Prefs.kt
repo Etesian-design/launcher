@@ -32,6 +32,9 @@ object Prefs {
     const val ICON_SIZE = "icon_size"
     const val ICON_SIZE_MAX = 70
     const val CLOSE_DISTANCE = "close_distance"
+    /** The names under the grid's icons: shown or not, and their size ([AppTweaks.nameSizeSp]). */
+    const val APP_NAMES = "app_names"
+    const val APP_NAME_SIZE = "app_name_size"
 
     /** How the task list opens: 3 or 2 thumbnails a row, or (only when a swipe opens it on its own) a carousel. */
 
@@ -136,6 +139,8 @@ object Prefs {
     fun searchKeyboard(ctx: Context) = of(ctx).getBoolean(SEARCH_KEYBOARD, true)
     fun searchEverything(ctx: Context) = of(ctx).getBoolean(SEARCH_EVERYTHING, true) && Glance.available(ctx)
     fun searchHidden(ctx: Context) = of(ctx).getBoolean(SEARCH_HIDDEN, false)
+    fun appNames(ctx: Context) = of(ctx).getBoolean(APP_NAMES, true)
+    fun appNameSize(ctx: Context) = of(ctx).getString(APP_NAME_SIZE, AppTweaks.NAMES_MEDIUM) ?: AppTweaks.NAMES_MEDIUM
     fun gridColumns(ctx: Context) = of(ctx).getString(GRID_COLUMNS, "4")!!.toInt()
     /** 0 = automatic spacing. */
     fun gridRows(ctx: Context) = of(ctx).getString(GRID_ROWS, "0")!!.toInt()

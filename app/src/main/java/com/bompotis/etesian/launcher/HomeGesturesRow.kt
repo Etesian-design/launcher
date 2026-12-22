@@ -11,11 +11,29 @@ import androidx.preference.PreferenceViewHolder
 /**
  * Etesian settings → Home screen and gestures → Taps and pinches on the home screen: a double tap on empty space, a
  * pinch in and a pinch out ([HomeGestures]). Each row opens the sheet of what it can do ([HomeTargetPicker]), or
- * Nothing. Laid out as the swipes' rows ([HomeSwipesRow]).
+ * Nothing. Laid out as the swipes' rows ([HomeSwipesRow]). The same rows show one finger's swipes on a Home view's
+ * empty space ([paneSwipes], [HomePaneSwipes]).
  */
-class HomeGesturesRow(ctx: Context) : Preference(ctx) {
+class HomeGesturesRow(ctx: Context, private val set: Set = taps(ctx)) : Preference(ctx) {
 
-    init { isSelectable = false; isPersistent = false; isIconSpaceReserved = false; key = "home_gestures_page"; layoutResource = R.layout.pref_preview }
+    /** One gesture's row: its name, what it does now, and how that is changed. */
+    class Entry(val id: String, val title: String, val get: () -> HomeTarget?, val put: (HomeTarget?) -> Unit)
+    class Set(val key: String, val label: String, val note: String, val entries: List<Entry>)
+
+    companion object {
+        fun taps(ctx: Context) = Set("home_gestures_page", "Taps and pinches on the home screen",
+            "Double tap where a view is empty: Applications, Widgets, Home, Task list. Pinch with two fingers in " +
+                "Applications, Widgets and Home; the task list keeps its own pinch",
+            HomeGestures.Gesture.entries.map { g -> Entry("gesture:${g.id}", g.title, { HomeGestures.get(ctx, g) }, { HomeGestures.set(ctx, g, it) }) })
+
+        fun paneSwipes(ctx: Context) = Set("home_pane_swipes_page", "Swipes on a Home view",
+            "Swipe up or down with one finger where a Home view is empty. An icon there has its own two: hold the view, then tap the icon",
+            HomePane.Dir.entries.map { d ->
+                Entry("paneswipe:${d.id}", "${d.title} on empty space", { HomePaneSwipes.get(ctx, d) }, { HomePaneSwipes.set(ctx, d, it) })
+            })
+    }
+
+    init { isSelectable = false; isPersistent = false; isIconSpaceReserved = false; key = set.key; layoutResource = R.layout.pref_preview }
 
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
@@ -31,18 +49,17 @@ class HomeGesturesRow(ctx: Context) : Preference(ctx) {
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(16f), px(4f), px(16f), px(12f))
-            contentDescription = "Taps and pinches on the home screen"
+            contentDescription = set.label
             addView(TextView(ctx).apply {
-                text = "Double tap where a view is empty: Applications, Widgets, Task list. Pinch with two fingers in " +
-                    "Applications and Widgets; the task list keeps its own pinch"
+                text = set.note
                 textSize = N9.NOTE_SP; setTextColor(N9.TEXT_SECONDARY); typeface = N9.FONT
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10f) })
-            for (g in HomeGestures.Gesture.entries) {
-                val t = HomeGestures.get(ctx, g)
+            for (g in set.entries) {
+                val t = g.get()
                 addView(LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     minimumHeight = px(N9.ROW_MIN_DP)
-                    contentDescription = "gesture:${g.id}"
+                    contentDescription = g.id
                     isClickable = true
                     addView(TextView(ctx).apply {
                         text = g.title; textSize = N9.TITLE_SP; setTextColor(N9.TEXT); typeface = N9.FONT_BOLD
@@ -54,7 +71,7 @@ class HomeGesturesRow(ctx: Context) : Preference(ctx) {
                         setPadding(px(12f), 0, 0, 0)
                     })
                     setOnClickListener {
-                        HomeTargetPicker.show(ctx, g.title, "Gesture") { HomeGestures.set(ctx, g, it); notifyChanged() }
+                        HomeTargetPicker.show(ctx, g.title, "Gesture") { g.put(it); notifyChanged() }
                     }
                 }, LinearLayout.LayoutParams(-1, -2))
             }

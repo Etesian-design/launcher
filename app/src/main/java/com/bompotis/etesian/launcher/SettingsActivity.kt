@@ -505,7 +505,8 @@ class SettingsActivity : AppCompatActivity() {
             /** Which sub page each category belongs to; the others are built but not shown. */
             val owner = mapOf(
                 "Home screen views" to "gestures", "Swipes on the home screen" to "gestures",
-                "Taps and pinches on the home screen" to "gestures", "Appearance" to "apps", "App grid" to "apps", "Search" to "apps",
+                "Taps and pinches on the home screen" to "gestures", "Swipes on a Home view" to "gestures",
+                "Appearance" to "apps", "App grid" to "apps", "Search" to "apps",
                 "Backgrounds" to "wallpapers", "Home wallpaper" to "wallpapers", "Events view" to "events",
                 "Gestures" to "gestures", "Single hand mode" to "singlehand", "Breeze" to "sidesense", "Breeze gestures" to "sidesense",
                 "Breeze shortcuts" to "sidesense", "Breeze widgets" to "sidesense", "Notifications on the lock screen" to "lock",
@@ -718,7 +719,11 @@ class SettingsActivity : AppCompatActivity() {
 
             // A double tap on empty space, pinch in and pinch out ([HomeGestures]): nothing until one is chosen. In the
             // ROM under the swipes with two and three fingers; in the standalone app, which has none of those, here.
-            fun taps() = category("Taps and pinches on the home screen").addPreference(HomeGesturesRow(ctx))
+            // Under them, one finger's swipe up and down on a Home view's empty space ([HomePaneSwipes]), the same way.
+            fun taps() {
+                category("Taps and pinches on the home screen").addPreference(HomeGesturesRow(ctx))
+                category("Swipes on a Home view").addPreference(HomeGesturesRow(ctx, HomeGesturesRow.paneSwipes(ctx)))
+            }
             if (!SystemTasks.available(ctx)) taps()
 
             // Built into the ROM, Etesian owns the system gestures.

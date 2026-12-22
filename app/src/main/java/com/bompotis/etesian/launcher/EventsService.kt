@@ -47,6 +47,9 @@ object EventsStore {
     /** Ongoing notifications: downloads, music, navigation, Android's own notices (Settings → Events → Ongoing). */
     var live: List<EventItem> = emptyList()
         private set
+    /** Package → its notifications that count for a badge on its icon ([Badges]): the events, by the same rules. */
+    var counts: Map<String, Int> = emptyMap()
+        private set
     var service: EventsService? = null
     private val listeners = mutableSetOf<() -> Unit>()
 
@@ -67,6 +70,13 @@ object EventsStore {
         if (item.autoCancel) service?.cancelNotification(item.key)
     }
 
+    /** The listener is gone: what the icons' badges counted is not known any more, so none stays on. */
+    fun disconnected() {
+        if (counts.isEmpty()) return
+        counts = emptyMap()
+        changed()
+    }
+
     fun addListener(l: () -> Unit) { listeners += l }
     fun removeListener(l: () -> Unit) { listeners -= l }
 
@@ -78,6 +88,13 @@ object EventsStore {
             .filter { it.importance > NotificationManager.IMPORTANCE_MIN }.sortedByDescending { it.time }
         items = all.filter { !it.isOngoing }.mapNotNull { toItem(it, ranking) }
             .distinctBy { it.key }.sortedByDescending { it.time }
+        counts = Badges.counts(all.distinctBy { it.key }.map { sbn ->
+            val e = sbn.notification.extras
+            Badges.Note(sbn.packageName, ongoing = sbn.isOngoing,
+                groupSummary = sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
+                blank = e.getCharSequence(Notification.EXTRA_TITLE).isNullOrEmpty() &&
+                    (e.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: e.getCharSequence(Notification.EXTRA_TEXT)).isNullOrEmpty())
+        })
         listeners.toList().forEach { it() }
     }
 
@@ -143,6 +160,7 @@ class EventsService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         EventsStore.service = null
+        EventsStore.disconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) = refresh()

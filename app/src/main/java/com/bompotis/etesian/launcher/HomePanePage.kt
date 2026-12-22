@@ -113,8 +113,32 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
     // ---- what it holds ----
 
     private val appsChanged = { refresh() }
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); AppRepository.watch(appsChanged); refresh() }
-    override fun onDetachedFromWindow() { AppRepository.unwatch(appsChanged); removeCallbacks(editHold); super.onDetachedFromWindow() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); AppRepository.watch(appsChanged); EventsStore.addListener(notesChanged); refresh() }
+    override fun onDetachedFromWindow() {
+        AppRepository.unwatch(appsChanged); EventsStore.removeListener(notesChanged); removeCallbacks(editHold); super.onDetachedFromWindow()
+    }
+
+    // ---- notification badges (Applications → Notification badges, [Badges]), as in the Applications view ----
+    private var noteMode = Prefs.noteBadges(context)
+    private var noteCounts = EventsStore.counts
+    private val me = android.os.Process.myUserHandle()
+    private fun noteCount(app: AppInfo) = if (editMode || app.user != me) 0 else noteCounts[app.component.packageName] ?: 0
+    private val notesChanged: () -> Unit = {
+        val now = EventsStore.counts
+        if (now != noteCounts) { noteCounts = now; if (noteMode != Badges.OFF) notes() }
+    }
+    /** Every icon's badge, and the open folder's; a folder: its applications' together. Nothing in edit mode (the ✕'s corner). */
+    private fun notes() {
+        for (i in shown) {
+            val cell = frames[i.id]?.cell ?: continue
+            cell.note(noteMode, when {
+                editMode -> 0
+                i.kind == HomePane.Kind.APP -> apps[i.app]?.let(::noteCount) ?: 0
+                else -> Badges.folder(noteCounts, folderApps(i).filter { it.user == me }.map { it.component.packageName })
+            })
+        }
+        if (openFolder != null) panel.notes(noteMode, ::noteCount)
+    }
     override fun onWindowVisibilityChanged(visibility: Int) {
         if (visibility != VISIBLE) removeCallbacks(editHold)
         super.onWindowVisibilityChanged(visibility)
@@ -147,6 +171,7 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
         if (h != hiddenFrom) { hiddenFrom = h; hidden = AppTweaks.parseSet(h) }
         cols = Prefs.gridColumns(context); baseRows = Prefs.gridRows(context); iconDp = Prefs.iconSizeDp(context)
         showNames = Prefs.appNames(context); nameSize = Prefs.appNameSize(context)
+        noteMode = Prefs.noteBadges(context); noteCounts = EventsStore.counts
         val l = look()
         if (l != lookFrom) { lookFrom = l; icons = true; naturalFor = -1; grid.requestLayout() }
         refit(icons)
@@ -198,6 +223,7 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
         if (openFolder != null) { if (openFolder in ids) bindPanel() else closeFolder(animate = false) }
         dimForFolder()
         addButton.visibility = if (shown.isEmpty() && !editMode && grid.size.rows > 0) VISIBLE else GONE
+        notes()
         grid.requestLayout()
     }
 
@@ -376,7 +402,7 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
     /** An item on the grid: a widget in its chrome, or an icon cell, which has its own ✕ and dims while editing. */
     @SuppressLint("ViewConstructor")
     private inner class Frame(val item: String, val signature: String, widgetId: Int, info: AppWidgetProviderInfo?, view: View,
-                              private val cell: IconCell?) : WidgetFrame(context, widgetId, info, view, grid, chrome = cell == null) {
+                              val cell: IconCell?) : WidgetFrame(context, widgetId, info, view, grid, chrome = cell == null) {
         private val at = Rect()
 
         override fun setEditing(on: Boolean) {
@@ -498,6 +524,7 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
         frames.values.forEach { it.setEditing(true) }
         editBar.visibility = VISIBLE
         addButton.visibility = GONE
+        notes()
     }
 
     override fun exitModes(): Boolean {
@@ -509,6 +536,7 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
         frames.values.forEach { it.setEditing(false); it.setPicked(false) }
         editBar.visibility = GONE
         addButton.visibility = if (shown.isEmpty()) VISIBLE else GONE
+        notes()
         return true
     }
 
@@ -600,6 +628,7 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
                 N9Sounds.longPress(cell)
                 live().takeOut(f.id, app.component.flattenToString(), board())?.let(::commit) ?: noRoom()
             })
+        panel.notes(noteMode, ::noteCount)
         // Under the folder's row; near the bottom, as low as it fits.
         panel.root.reveal = 1f
         panel.root.measure(MeasureSpec.makeMeasureSpec(max(0, width - margins.leftMargin - margins.rightMargin), MeasureSpec.EXACTLY),

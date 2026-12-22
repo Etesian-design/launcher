@@ -123,6 +123,24 @@ class LauncherBackupTest {
         assertFalse(e.values.any { "A Person" in String(it) })
     }
 
+    /** Applications → Notification badges is one of the default file's settings: saved and brought back with the rest. */
+    @Test
+    fun notificationBadgesAreInTheBackup() {
+        val from = Fake(LauncherBackup.EDITION_STANDALONE, prefs = mutableMapOf(default to mapOf(Prefs.NOTE_BADGES to Badges.NUMBER)))
+        val saved = JSONObject(String(entries(backup(from)).getValue("prefs/$default.json")))
+        assertTrue(Prefs.NOTE_BADGES in saved.toString())
+        for (edition in listOf(LauncherBackup.EDITION_STANDALONE, LauncherBackup.EDITION_ROM)) {
+            val to = Fake(edition, prefs = mutableMapOf(default to mapOf(Prefs.NOTE_BADGES to Badges.DOT)))
+            LauncherBackup.restore(ByteArrayInputStream(backup(from)), to)
+            assertEquals(Badges.NUMBER, to.prefs.getValue(default)[Prefs.NOTE_BADGES])
+        }
+        // never chosen: not in the file, and a restore leaves the phone at Off
+        val fresh = Fake(LauncherBackup.EDITION_STANDALONE, prefs = mutableMapOf(default to mapOf("grid_columns" to "4")))
+        val to = Fake(LauncherBackup.EDITION_STANDALONE, prefs = mutableMapOf(default to mapOf(Prefs.NOTE_BADGES to Badges.DOT)))
+        LauncherBackup.restore(ByteArrayInputStream(backup(fresh)), to)
+        assertNull(to.prefs.getValue(default)[Prefs.NOTE_BADGES])
+    }
+
     @Test
     fun aRestoreBringsBackEveryValueWithItsType() {
         val from = setup(LauncherBackup.EDITION_STANDALONE)

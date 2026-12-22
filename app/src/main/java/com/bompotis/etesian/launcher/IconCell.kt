@@ -32,13 +32,13 @@ internal class IconCell(ctx: Context, neutral: Boolean = false) {
         ellipsize = TextUtils.TruncateAt.END
         setPadding(ctx.dp(2f), ctx.dp(6f), ctx.dp(2f), 0)
     }
+    private val iconFrame = FrameLayout(ctx).apply {
+        clipChildren = false
+        addView(icon, FrameLayout.LayoutParams(dp(58f), dp(58f), Gravity.CENTER).apply { setMargins(dp(8f), dp(8f), dp(8f), 0) })
+        // N9: the red lit squircle ✕ at the icon's top right.
+        addView(badge, FrameLayout.LayoutParams(dp(26f), dp(26f), Gravity.TOP or Gravity.END))
+    }
     val root = LinearLayout(ctx).apply {
-        val iconFrame = FrameLayout(ctx).apply {
-            clipChildren = false
-            addView(icon, FrameLayout.LayoutParams(dp(58f), dp(58f), Gravity.CENTER).apply { setMargins(dp(8f), dp(8f), dp(8f), 0) })
-            // N9: the red lit squircle ✕ at the icon's top right.
-            addView(badge, FrameLayout.LayoutParams(dp(26f), dp(26f), Gravity.TOP or Gravity.END))
-        }
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
         clipChildren = false
@@ -56,10 +56,49 @@ internal class IconCell(ctx: Context, neutral: Boolean = false) {
         root.setPadding(0, if (fixed) 0 else root.dp(6f), 0, if (fixed) 0 else root.dp(14f))
     }
 
+    /** The notification badge, at the icon's top right where edit mode has its ✕. Not there until one is shown. */
+    private var note: TextView? = null
+
+    /**
+     * Applications → Notification badges ([Badges]): a dot or [count] on the icon, in the Events view's count colours
+     * (white on the accent); nothing for no notifications, or with the option off.
+     */
+    fun note(mode: String, count: Int) {
+        val text = Badges.text(mode, count)
+        if (text == null) { note?.visibility = View.GONE; return }
+        val ctx = root.context
+        val v = note ?: TextView(ctx).apply {
+            tag = "note"
+            setTextColor(N9.TEXT); textSize = 12f; typeface = N9.FONT_BOLD
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            iconFrame.addView(this, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
+            note = this
+        }
+        val dot = text.isEmpty()
+        v.text = text
+        v.contentDescription = if (dot) "New notifications" else "$text notifications"
+        // A black rim keeps it apart from a light icon.
+        v.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = ctx.dp(11f).toFloat(); setColor(N9.ACCENT); setStroke(ctx.dp(1.5f), N9.BACKGROUND)
+        }
+        v.minWidth = ctx.dp(if (dot) 14f else 22f); v.minimumWidth = v.minWidth
+        v.minHeight = ctx.dp(if (dot) 14f else 22f); v.minimumHeight = v.minHeight
+        v.setPadding(if (dot) 0 else ctx.dp(6f), 0, if (dot) 0 else ctx.dp(6f), 0)
+        (v.layoutParams as FrameLayout.LayoutParams).apply {
+            // On the icon's own corner (the icon sits 8 dp inside the frame): a dot further in than a number.
+            val m = ctx.dp(if (dot) 10f else 2f)
+            if (topMargin != m) { topMargin = m; marginEnd = m; v.requestLayout() }
+        }
+        v.alpha = icon.alpha
+        v.visibility = View.VISIBLE
+    }
+
     /** N9: edit mode dims the grid to half; an open folder dims everything but itself. */
     fun dim(on: Boolean) {
         icon.alpha = if (on) 0.5f else 1f
         label.alpha = if (on) 0.5f else 1f
+        note?.alpha = icon.alpha
     }
 }
 
@@ -96,6 +135,12 @@ internal class FolderPanel(ctx: Context, private val rename: (String) -> Unit) {
         imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     }
     val apps = GridLayout(ctx)
+    /** The cells shown, with their applications: the badges change while the panel is open. */
+    private var cells: List<Pair<AppInfo, IconCell>> = emptyList()
+
+    /** Each application's notification badge ([IconCell.note]); [count]: how many it has now. */
+    fun notes(mode: String, count: (AppInfo) -> Int) = cells.forEach { (app, c) -> c.note(mode, count(app)) }
+
     val root = RevealLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(N9.BACKGROUND)
@@ -138,7 +183,7 @@ internal class FolderPanel(ctx: Context, private val rename: (String) -> Unit) {
         name.setPadding(ctx.dp(14f), ctx.dp(8f), ctx.dp(14f), ctx.dp(8f))
         apps.removeAllViews()
         apps.columnCount = cols
-        list.forEach { app ->
+        cells = list.map { app ->
             val c = IconCell(ctx, look.neutral)
             c.root.layoutParams = GridLayout.LayoutParams().apply { width = cellWidth }
             c.icon.setImageBitmap(app.icon)
@@ -152,6 +197,7 @@ internal class FolderPanel(ctx: Context, private val rename: (String) -> Unit) {
             c.root.setOnClickListener { onTap(app, c.root) }
             c.root.setOnLongClickListener { onHold(app, c.root); true }
             apps.addView(c.root)
+            app to c
         }
         if (list.isEmpty()) apps.minimumHeight = ctx.dp(64f)
     }

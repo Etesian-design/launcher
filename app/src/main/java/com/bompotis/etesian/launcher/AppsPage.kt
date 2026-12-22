@@ -72,6 +72,24 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         }, order) + private).toMutableList()
     }
 
+    // ---- notification badges (Applications → Notification badges, [Badges]) ----
+    private var noteMode = Prefs.noteBadges(context)
+    private var noteCounts = EventsStore.counts
+    private val me = android.os.Process.myUserHandle()
+    private fun noteCount(app: AppInfo) = if (app.user == me) noteCounts[app.component.packageName] ?: 0 else 0
+    /** What the badge on [e] counts; nothing in edit mode, where the corner is the ✕'s. A folder: its applications' together. */
+    private fun noteCount(e: GridEntry) = when {
+        editMode -> 0
+        e is GridEntry.App -> noteCount(e.app)
+        e is GridEntry.Folder && !e.private -> Badges.folder(noteCounts, e.apps.filter { it.user == me }.map { it.component.packageName })
+        else -> 0
+    }
+    private val notesChanged: () -> Unit = {
+        val now = EventsStore.counts
+        if (now != noteCounts) { noteCounts = now; if (noteMode != Badges.OFF) showNotes() }
+    }
+    private fun showNotes() = adapter.notifyItemRangeChanged(0, rows.size, "note")
+
     /** The folder shown open under its row, if any. */
     private var openFolder: GridEntry.Folder? = null
     /** The folder an application being dragged is over (it goes in when dropped). */
@@ -310,12 +328,14 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow(); launcherApps.registerCallback(callback)
+        EventsStore.addListener(notesChanged); notesChanged()
         context.registerReceiver(privateReceiver, android.content.IntentFilter().apply {
             addAction(PrivateCodeActivity.ACTION_OPEN)
             addAction(android.content.Intent.ACTION_PROFILE_AVAILABLE); addAction(android.content.Intent.ACTION_PROFILE_UNAVAILABLE)
         }, Context.RECEIVER_NOT_EXPORTED)
     }
     override fun onDetachedFromWindow() {
+        EventsStore.removeListener(notesChanged)
         launcherApps.unregisterCallback(callback); runCatching { context.unregisterReceiver(privateReceiver) }; super.onDetachedFromWindow()
     }
 
@@ -389,6 +409,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
                 if (now != items) { items = now; adapter.notifyDataSetChanged() }
             }
         }
+        val notes = Prefs.noteBadges(context)
+        if (notes != noteMode) { noteMode = notes; noteCounts = EventsStore.counts; showNotes() }
         searchEnabled = Prefs.searchEnabled(context)
         val top = Prefs.searchAtTop(context)
         if (top != searchAtTop || !searchEnabled) closeSearch()
@@ -844,7 +866,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         }
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
-            if (payloads.isEmpty() || h !is Holder) onBindViewHolder(h, position)
+            if ("note" in payloads && h is PanelHolder) h.panel.notes(noteMode) { if (editMode) 0 else noteCount(it) }
+            else if (payloads.isEmpty() || h !is Holder) onBindViewHolder(h, position)
             else if ("size" in payloads) bindSize(h)
             else (rows[position] as? GridEntry)?.let { bindMode(h, it) }
         }
@@ -882,6 +905,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             val open = openFolder
             val dim = (open != null && e !== open) || (open == null && editMode)
             h.cell.dim(dim)
+            h.cell.note(noteMode, noteCount(e))
         }
     }
 
@@ -908,6 +932,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             badge = { editMode && it.removable }, onBadge = ::uninstall,
             onTap = { app, cell -> if (!editMode) launch(app, cell) else if (!f.private) edit(app) },
             onHold = { app, cell -> if (!f.private) { N9Sounds.longPress(cell); takeOut(f, app) } })
+        h.panel.notes(noteMode) { if (editMode) 0 else noteCount(it) }
     }
 
     private companion object {

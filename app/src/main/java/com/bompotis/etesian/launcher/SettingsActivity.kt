@@ -1159,6 +1159,9 @@ class SettingsActivity : AppCompatActivity() {
                 arrayOf(AppTweaks.NAMES_SMALL, AppTweaks.NAMES_MEDIUM, AppTweaks.NAMES_LARGE), AppTweaks.NAMES_MEDIUM)
                 .also { if (section == "apps") it.dependency = Prefs.APP_NAMES }
             page(gridCat, "hidden", "Applications kept out of the grid and its folders")
+            // From the notifications the Events view already has; nothing new to allow.
+            list(gridCat, Prefs.NOTE_BADGES, "Notification badges", arrayOf("Off", "Dot", "Number"),
+                arrayOf(Badges.OFF, Badges.DOT, Badges.NUMBER), Badges.OFF)
             switch(search, Prefs.SEARCH_HIDDEN, "Find hidden applications in search",
                 "A search also shows the applications you have hidden", false).also { if (section == "apps") it.dependency = Prefs.SEARCH_ENABLED }
             // Applications → Hidden applications: every application with a switch; on is hidden.

@@ -42,7 +42,11 @@ open class DeviceKit {
         error("no field $name")
     }
 
-    protected fun <T> main(block: () -> T): T { var r: T? = null; inst.runOnMainSync { r = block() }; @Suppress("UNCHECKED_CAST") return r as T }
+    /** On the main thread (at once when already there). */
+    protected fun <T> main(block: () -> T): T {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return block()
+        var r: T? = null; inst.runOnMainSync { r = block() }; @Suppress("UNCHECKED_CAST") return r as T
+    }
     protected fun paneId(): Int = main {
         val pages = home!!.field<List<Pair<Int, HomePage>>>("pages")
         pages.getOrNull(home!!.field<HomePager>("pager").currentPage)?.first ?: -1

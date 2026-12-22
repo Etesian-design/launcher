@@ -32,6 +32,8 @@ class SettingsActivity : AppCompatActivity() {
         const val WEATHER_LOCATION_ROW = "weather_location_row"
         /** Title of a pinned setting to scroll to on its sub page. */
         const val EXTRA_FOCUS = "focus"
+        /** Home screen and gestures, in the standalone app: the accessibility service that swipes applications away. */
+        const val SWIPES_SERVICE_ROW = "swipes_service_row"
         private const val PINS = "settings_pins"
 
         /** Settings pinned to the main page, as "section\u0001title", oldest first. */
@@ -228,6 +230,8 @@ class SettingsActivity : AppCompatActivity() {
             super.onResume()
             if (arguments?.getString(EXTRA_SECTION) == "sidesense") fillBreeze()
             onOrderShown?.invoke()
+            // Back from Android's accessibility page: whether the swipe service is on now.
+            findPreference<Preference>(SWIPES_SERVICE_ROW)?.summary = DeckEditor.serviceSummary(GestureService.isEnabled(requireContext()))
             // Back from the place page: the place picked.
             findPreference<Preference>(WEATHER_LOCATION_ROW)?.summary = Prefs.weatherCity(requireContext()).ifBlank { if (Weather.place(requireContext()) == null) "Not chosen: the weather shows NO DATA" else "Your location (found once)" }
             // Back from a Feeds connection dialog (or its sign-in, still going): what is connected now.
@@ -724,7 +728,23 @@ class SettingsActivity : AppCompatActivity() {
                 category("Taps and pinches on the home screen").addPreference(HomeGesturesRow(ctx))
                 category("Swipes on a Home view").addPreference(HomeGesturesRow(ctx, HomeGesturesRow.paneSwipes(ctx)))
             }
-            if (!SystemTasks.available(ctx)) taps()
+            // The standalone app, on another system: the views of the deck only ([DeckEditor]), then how they look, then
+            // the taps and pinches. A swipe over an application is the accessibility service's there, with nothing to
+            // set: its row says whether it is on, and opens Android's page for it.
+            if (DeckEditor.parts(SystemTasks.available(ctx)).serviceRow) {
+                val views = category("Gestures")
+                views.title = null
+                views.addPreference(GestureDeckView.Row(ctx, swipes = false))
+                views.addPreference(Preference(ctx).apply {
+                    key = SWIPES_SERVICE_ROW; title = "Swipes over applications"; isIconSpaceReserved = false; isPersistent = false
+                    summary = DeckEditor.serviceSummary(GestureService.isEnabled(ctx))
+                    intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+                if (owner[home.title.toString()] == section) {
+                    screen.removePreference(home); home.order = Preference.DEFAULT_ORDER; screen.addPreference(home)
+                }
+                taps()
+            }
 
             // Built into the ROM, Etesian owns the system gestures.
             if (SystemTasks.available(ctx)) {

@@ -36,8 +36,11 @@ import com.bompotis.etesian.launcher.GestureDeck.Type
  *
  * Every valid change is saved at once. While Applications or the task list is missing the deck stays here only, and
  * nothing but moving those two may change; leaving the page drops it (the saved deck is still the last valid one).
+ *
+ * [swipes] false (the standalone app, [DeckEditor]): the deck and the pages to add only; no hooks, fingers, actions or
+ * shortcuts. The hooks a deck came with are kept as they are.
  */
-class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
+class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : LinearLayout(ctx) {
     private val d = resources.displayMetrics.density
     private fun px(v: Float) = (v * d).toInt()
 
@@ -83,14 +86,15 @@ class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
         if (first) prefs.edit().putBoolean(GUIDES_SEEN, true).apply()
 
         // No title of its own: the page is "Home screen and gestures". The finger buttons, then its info button.
-        header(null, "deck", "About home screen and swipes", first, beside = fingerBox)
+        header(null, if (swipes) "deck" else "views", if (swipes) "About home screen and swipes" else "About the home screen's pages", first,
+            beside = if (swipes) fingerBox else fingerNote)   // no fingers to pick: the note takes their place
         fingerNote.apply { textSize = 12f; setTextColor(DIM); typeface = N9.FONT; contentDescription = "finger note" }
-        addView(fingerNote, LayoutParams(-1, -2).apply { bottomMargin = px(6f) })
+        if (swipes) addView(fingerNote, LayoutParams(-1, -2).apply { bottomMargin = px(6f) })
         addView(board(), LayoutParams(-1, -2))
         // The palette: one group at a time behind grouped buttons, so nothing is below the fold.
-        addView(tabBox, LayoutParams(-1, -2).apply { topMargin = px(14f) })
+        if (swipes) addView(tabBox, LayoutParams(-1, -2).apply { topMargin = px(14f) })
         tabNote.apply { textSize = 12f; setTextColor(DIM); typeface = N9.FONT; contentDescription = "palette note" }
-        addView(tabNote, LayoutParams(-1, -2).apply { topMargin = px(6f); bottomMargin = px(6f) })
+        addView(tabNote, LayoutParams(-1, -2).apply { topMargin = px(if (swipes) 6f else 14f); bottomMargin = px(6f) })
         trayRow.orientation = HORIZONTAL
         trayRow.gravity = Gravity.CENTER_VERTICAL
         trayRow.setPadding(px(4f), px(8f), px(4f), px(8f))
@@ -194,9 +198,9 @@ class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
             zone("hook:${e.id}", body, dashed = true)
             return body
         }
-        board.addView(hook(Edge.TOP), LayoutParams(-1, -2))
+        if (swipes) board.addView(hook(Edge.TOP), LayoutParams(-1, -2))
         val mid = LinearLayout(context).apply { orientation = HORIZONTAL }
-        mid.addView(hook(Edge.LEFT), LayoutParams(-2, -1))
+        if (swipes) mid.addView(hook(Edge.LEFT), LayoutParams(-2, -1))
         deckRow.orientation = HORIZONTAL
         deckRow.gravity = Gravity.CENTER
         deckRow.setPadding(px(4f), px(10f), px(4f), px(22f))
@@ -214,6 +218,11 @@ class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
             addView(loopLabel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = px(4f) })
         }
         zone("deck", deckFrame, dashed = false)
+        if (!swipes) {
+            // The views only: the deck fills the board.
+            board.addView(deckFrame, LayoutParams(-1, -2))
+            return board
+        }
         mid.addView(deckFrame, LayoutParams(0, -2, 1f).apply { marginStart = px(8f); marginEnd = px(8f) })
         mid.addView(hook(Edge.RIGHT), LayoutParams(-2, -1))
         board.addView(mid, LayoutParams(-1, -2).apply { topMargin = px(8f); bottomMargin = px(8f) })
@@ -236,16 +245,17 @@ class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
         val one = fingers == 1
 
         fingerBox.removeAllViews()
-        fingerBox.addView(N9.segmented(context, listOf("1 finger", "2 fingers", "3 fingers"), fingers - 1) { pickFingers(it + 1) },
+        if (swipes) fingerBox.addView(N9.segmented(context, listOf("1 finger", "2 fingers", "3 fingers"), fingers - 1) { pickFingers(it + 1) },
             FrameLayout.LayoutParams(-1, -2))
-        fingerNote.text = if (one) "Swipes with one finger, and the home screen's pages"
+        fingerNote.text = if (!swipes) "The home screen's pages, in the order you swipe through them"
+            else if (one) "Swipes with one finger, and the home screen's pages"
             else "Swipes with $fingers fingers. The home screen's pages are one finger's: here only the swipes change"
         defaults.text = if (one) "Back to N9 defaults" else "Same as one finger"
         defaults.contentDescription = defaults.text
         tabBox.removeAllViews()
-        tabBox.addView(N9.segmented(context, listOf("Pages", "Actions", "Shortcuts"), tab) { tab = it; refresh() },
+        if (swipes) tabBox.addView(N9.segmented(context, listOf("Pages", "Actions", "Shortcuts"), tab) { tab = it; refresh() },
             FrameLayout.LayoutParams(-1, -2))
-        tabNote.text = TABS[tab]
+        tabNote.text = if (swipes) TABS[tab] else PAGES_ONLY
         tray.visibility = if (tab == 0) VISIBLE else GONE
         actionsRow.visibility = if (tab == 0) GONE else VISIBLE
         val dots = Prefs.pageDots(context)
@@ -264,7 +274,7 @@ class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
         loopLabel.text = if (deck.loops) "↺ loops" else ""
 
         for (e in Edge.entries) {
-            val body = hookBody.getValue(e)
+            val body = hookBody[e] ?: continue   // no hooks on the page ([swipes] false)
             body.removeAllViews()
             val h = deck.hook(e)
             val side = e == Edge.LEFT || e == Edge.RIGHT
@@ -310,7 +320,7 @@ class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
         }
 
         warn.visibility = if (locked) VISIBLE else GONE
-        warn.text = "Place ${miss.joinToString(" and ") { it.title }} on the home screen or a swipe."
+        warn.text = "Place ${miss.joinToString(" and ") { it.title }} on the home screen" + if (swipes) " or a swipe." else "."
         undo.isEnabled = history.isNotEmpty()
         undo.alpha = if (history.isEmpty()) 0.4f else 1f
     }
@@ -322,8 +332,8 @@ class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
         setSpan(ForegroundColorSpan(DIM), at, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
-    /** Cards not in use: every type not placed, Widgets and Home always (each one is a new screen); Glance news only with Glance. */
-    private fun tray() = Type.entries.filter { (it.multi || !deck.placed(it)) && (it != Type.GLANCE || glance) }
+    /** Cards not in use ([DeckEditor.tray]): every type not placed, Widgets and Home always (each one is a new screen); Glance news only with Glance. */
+    private fun tray() = DeckEditor.tray(deck, glance, swipes)
 
     private fun name(c: Card) = c.type.title + if (c.type.multi) " ${c.variant + 1}" else ""
 
@@ -434,7 +444,8 @@ class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
     // ---- Move to… ----
 
     private fun moveTo(g: Drag, title: String) {
-        val targets = if (g.action != null) TARGETS.filter { it.first.startsWith("hook:") } else TARGETS
+        val offered = DeckEditor.zones(swipes)
+        val targets = (if (g.action != null) TARGETS.filter { it.first.startsWith("hook:") } else TARGETS).filter { it.first in offered }
         val off = targets.filter { (z, _) -> !canDrop(deck, g, z) || (g.card != null && g.from == z) }.map { it.second }.toSet()
         val dialog = N9Sheet.show(context, targets.map { (z, l) -> N9Sheet.Item(l) { if (l !in off) set(drop(deck, g, z)) } },
             title = title, label = "Move to")
@@ -522,7 +533,9 @@ class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
         // An empty hook keeps the N9 behaviour, which from an app is the task list (2026-11-25, owner).
         private val GUIDES = mapOf(
             "deck" to "Left to right is the order you swipe through on the home screen; it loops from two cards up. Each hook is a swipe from that edge; an empty one keeps the N9 behaviour: from an app, the task list.",
+            "views" to "Left to right is the order you swipe through on the home screen; it loops from two cards up. Widgets and Home can be added several times: each is a screen of its own.",
         )
+        private const val PAGES_ONLY = "Drop on the deck to add a home page; drop a page here to take it out"
         /** One line under each palette group (2026-11-27, owner: actions and shortcuts shown apart). */
         private val TABS = listOf(
             "Drop on the deck to add a home page, or on a swipe to make a page only it opens",
@@ -532,14 +545,14 @@ class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
     }
 
     /** The page as a settings row; the view is kept, so a rebind keeps the working deck and Undo. */
-    class Row(ctx: Context) : Preference(ctx) {
+    class Row(ctx: Context, private val swipes: Boolean = true) : Preference(ctx) {
         private var view: GestureDeckView? = null
         init { isSelectable = false; isPersistent = false; isIconSpaceReserved = false; key = "gesture_deck_page"; layoutResource = R.layout.pref_preview }
         override fun onBindViewHolder(holder: PreferenceViewHolder) {
             super.onBindViewHolder(holder)
             val root = holder.itemView as ViewGroup
             root.removeAllViews()
-            val v = view ?: GestureDeckView(context).also { view = it }
+            val v = view ?: GestureDeckView(context, swipes).also { view = it }
             (v.parent as? ViewGroup)?.removeView(v)
             root.addView(v, ViewGroup.LayoutParams(-1, -2))
         }

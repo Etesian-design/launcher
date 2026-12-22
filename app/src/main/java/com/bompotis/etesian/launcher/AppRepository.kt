@@ -46,6 +46,9 @@ object AppRepository {
     private fun load(ctx: Context): List<AppInfo> {
         IconFactory.style = Prefs.iconShape(ctx)
         IconFactory.lit = Prefs.iconLighting(ctx)
+        // Themed icons: Android's own pair for a dark home screen (Material You: a deep tile, a light glyph).
+        IconFactory.themed = if (Prefs.themedIcons(ctx)) IconFactory.Themed(
+            ctx.getColor(android.R.color.system_accent2_800), ctx.getColor(android.R.color.system_accent1_100)) else null
         IconFactory.packName = Prefs.iconPack(ctx)
         IconFactory.pack = IconPacks.load(ctx, IconFactory.packName)
         val la = ctx.getSystemService(LauncherApps::class.java)

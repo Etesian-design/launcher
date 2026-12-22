@@ -573,6 +573,8 @@ class SettingsActivity : AppCompatActivity() {
                 isIconSpaceReserved = false
                 look.addPreference(this)
             }
+            switch(look, Prefs.THEMED_ICONS, "Themed icons",
+                "Applications that have a themed icon are drawn in the system's colours; the others keep their own icon", false)
             Preference(ctx).apply {
                 title = "Meeye icons by YeyeBBC"
                 summary = "The preinstalled Harmattan-style icon pack, CC BY-NC 4.0; tap to see their work"

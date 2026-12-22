@@ -52,7 +52,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     private var hiddenApps: List<AppInfo> = emptyList()
     /** The per-application choices the grid was last built from ([gridState]). */
     private var builtFrom = ""
-    private fun gridState() = AppRepository.hiddenStored(context) + "\u0001" + AppRepository.customStored(context)
+    private fun gridState() = AppRepository.hiddenStored(context) + "\u0001" + AppRepository.customStored(context) +
+        "\u0001" + Prefs.themedIcons(context)
     /** The folder shown open under its row, if any. */
     private var openFolder: GridEntry.Folder? = null
     /** The folder an application being dragged is over (it goes in when dropped). */

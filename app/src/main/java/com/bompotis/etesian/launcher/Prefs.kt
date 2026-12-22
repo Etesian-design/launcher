@@ -23,6 +23,8 @@ object Prefs {
     const val ICON_PACK = "icon_pack"
     /** The N9 top light on every icon (IconLighting), off unless chosen. */
     const val ICON_LIGHTING = "icon_lighting"
+    /** Applications with a themed (monochrome) icon are drawn in the system's Material You colours. */
+    const val THEMED_ICONS = "themed_icons"
     const val PAGE_DOTS = "page_dots"
     const val DOTS_HIDDEN = "hidden"
     const val DOTS_TOP = "top"
@@ -212,6 +214,7 @@ object Prefs {
     /** Meeye when the ROM has it (it is preinstalled), else none. */
     fun defaultIconPack(ctx: Context) =
         if (runCatching { ctx.packageManager.getPackageInfo(IconPacks.MEEYE, 0) }.isSuccess) IconPacks.MEEYE else ""
+    fun themedIcons(ctx: Context) = of(ctx).getBoolean(THEMED_ICONS, false)
     fun iconLighting(ctx: Context) = of(ctx).getBoolean(ICON_LIGHTING, false)
     fun iconShape(ctx: Context) = of(ctx).getString(ICON_SHAPE, IconFactory.SHAPE_N9)!!
 }

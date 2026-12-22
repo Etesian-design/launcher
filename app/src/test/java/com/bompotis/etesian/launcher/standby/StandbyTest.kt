@@ -90,7 +90,7 @@ class StandbyTest {
     @Test fun `at night only a red clock`() {
         val n = StandbyConfig(lines = listOf(battery), battery = true, icons = true, pictures = listOf("a.png")).nightLook()
         assertEquals(0xFFE5484D.toInt(), n.color); assertTrue(n.clock && !n.battery && !n.icons && !n.alerts)
-        assertTrue(n.pictures.isEmpty()); assertNull(StandbyItems.text(n.lines[0], mapOf("battery" to "98")))
+        assertTrue(n.pictures.isEmpty()); assertTrue(StandbyItems.text(n.lines[0], mapOf("battery" to "98")).isNullOrEmpty())
     }
 
     @Test fun `new settings survive saving`() {

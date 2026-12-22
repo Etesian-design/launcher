@@ -320,4 +320,21 @@ class LauncherBackupTest {
         json.put("later", JSONObject().put("t", "a-type-of-a-later-version").put("v", 1))
         assertEquals(values, LauncherBackup.decodePrefs(json))
     }
+
+    /** The choices about single applications live in the launcher's preferences: they come back as they were saved. */
+    private fun appChoices(extra: Map<String, Any>): Pair<Map<String, Any>, Map<String, Any>> {
+        val from = setup(LauncherBackup.EDITION_STANDALONE)
+        from.prefs["apps"] = from.prefs.getValue("apps") + extra
+        val to = Fake(LauncherBackup.EDITION_ROM, prefs = mutableMapOf("apps" to mapOf("hidden" to "com.other/com.other.Main")))
+        LauncherBackup.restore(ByteArrayInputStream(backup(from)), to)
+        return from.prefs.getValue("apps") to to.prefs.getValue("apps")
+    }
+
+    @Test
+    fun hiddenApplicationsComeBack() {
+        val hidden = AppTweaks.joinSet(setOf("com.a/com.a.Main", "com.b/com.b.Main"))
+        val (saved, restored) = appChoices(mapOf("hidden" to hidden))
+        assertEquals(saved, restored)
+        assertEquals(setOf("com.a/com.a.Main", "com.b/com.b.Main"), AppTweaks.parseSet(restored["hidden"] as String))
+    }
 }

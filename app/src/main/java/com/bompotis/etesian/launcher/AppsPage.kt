@@ -47,6 +47,11 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     private val adapter = Adapter()
     private var items = mutableListOf<GridEntry>()
     private var editMode = false
+    /** Applications → Hidden applications: out of the grid and its folders; a search finds them only when asked to. */
+    private var hiddenApps: List<AppInfo> = emptyList()
+    /** The per-application choices the grid was last built from ([gridState]). */
+    private var builtFrom = ""
+    private fun gridState() = AppRepository.hiddenStored(context)
     /** The folder shown open under its row, if any. */
     private var openFolder: GridEntry.Folder? = null
     /** The folder an application being dragged is over (it goes in when dropped). */
@@ -305,6 +310,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     }
 
     private fun reload() = AppRepository.loadAsync(context) { apps ->
+        builtFrom = gridState()
         items = arrange(apps)
         openFolder = openFolder?.let { f -> items.firstOrNull { it.key == f.key } as? GridEntry.Folder }
         if (openPrivate) (items.lastOrNull() as? GridEntry.Folder)?.takeIf { it.private && it.apps.isNotEmpty() }?.let {
@@ -334,7 +340,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
 
     @SuppressLint("NotifyDataSetChanged")
     fun reloadSettings() {
-        if (Prefs.iconShape(context) != IconFactory.style || Prefs.iconPack(context) != IconFactory.packName) reload()
+        if (Prefs.iconShape(context) != IconFactory.style || Prefs.iconPack(context) != IconFactory.packName ||
+            gridState() != builtFrom) reload()
         val cols = Prefs.gridColumns(context)
         val rows = Prefs.gridRows(context)
         val icon = Prefs.iconSizeDp(context)
@@ -453,7 +460,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     private fun filter(q: String) {
         query = q.trim()
         val n = normalize(query)
-        filtered = items.flatMap { e -> if (e is GridEntry.Folder) e.apps.map { GridEntry.App(it) } else listOf(e) }
+        val hidden = if (Prefs.searchHidden(context)) hiddenApps.map { GridEntry.App(it) } else emptyList()
+        filtered = (items.flatMap { e -> if (e is GridEntry.Folder) e.apps.map { GridEntry.App(it) } else listOf(e) } + hidden)
             .filter { normalize(it.label).contains(n) }
             .sortedBy { if (normalize(it.label).startsWith(n)) 0 else 1 }
         everything = emptyList()
@@ -581,7 +589,10 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     }
 
     /** Places folders and applications in the stored order; new installs go at the end. */
-    private fun arrange(apps: List<AppInfo>): MutableList<GridEntry> {
+    private fun arrange(all: List<AppInfo>): MutableList<GridEntry> {
+        val hidden = AppRepository.hidden(context)
+        val apps = AppTweaks.shown(all, hidden) { it.component.flattenToString() }
+        hiddenApps = all - apps.toSet()
         val byKey = apps.associateBy { it.component.flattenToString() }
         val stored = Folders.load(context)
         val inFolder = stored.values.flatMap { it.second }.toSet()
@@ -609,7 +620,9 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     }
 
     private fun saveLayout() {
-        AppRepository.saveLayout(context, items.filterNot { (it as? GridEntry.Folder)?.private == true }.map { it.key })
+        // Hidden applications are not in the grid: they keep the places they had.
+        AppRepository.saveLayout(context, AppTweaks.keepPlaces(AppRepository.order(context),
+            items.filterNot { (it as? GridEntry.Folder)?.private == true }.map { it.key }, AppRepository.hidden(context)))
         Folders.save(context, items.filterIsInstance<GridEntry.Folder>())
     }
 

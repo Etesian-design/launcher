@@ -15,6 +15,8 @@ object Prefs {
     const val SEARCH_KEYBOARD = "search_keyboard"
     /** The applications search also shows Glance's results (contacts, messages...), when Glance is installed. */
     const val SEARCH_EVERYTHING = "search_everything"
+    /** The applications search also finds the hidden applications (Applications → Hidden applications). */
+    const val SEARCH_HIDDEN = "search_hidden"
     /** Glance's news as a screen, left of the others. */
     const val ICON_SHAPE = "icon_shape"
     /** Package name of the chosen ADW/Nova-format icon pack; "" for none. */
@@ -133,6 +135,7 @@ object Prefs {
     fun searchAtTop(ctx: Context) = of(ctx).getString(SEARCH_POSITION, "top") == "top"
     fun searchKeyboard(ctx: Context) = of(ctx).getBoolean(SEARCH_KEYBOARD, true)
     fun searchEverything(ctx: Context) = of(ctx).getBoolean(SEARCH_EVERYTHING, true) && Glance.available(ctx)
+    fun searchHidden(ctx: Context) = of(ctx).getBoolean(SEARCH_HIDDEN, false)
     fun gridColumns(ctx: Context) = of(ctx).getString(GRID_COLUMNS, "4")!!.toInt()
     /** 0 = automatic spacing. */
     fun gridRows(ctx: Context) = of(ctx).getString(GRID_ROWS, "0")!!.toInt()

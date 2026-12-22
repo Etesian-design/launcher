@@ -63,6 +63,7 @@ class SettingsActivity : AppCompatActivity() {
             Section("priority", "Priority people", "", 0, main = false),
             Section("dismissed", "Dismissed notifications", "", 0, main = false),
             Section("feeds", "Feeds", "", 0, main = false),
+            Section("hidden", "Hidden applications", "", 0, main = false),
         )
         /** Pages that start with a live preview of what their settings change. */
         val PREVIEWS = setOf("apps", "events", "status", "open", "lock", "emergency", "sharing", "priority", "dismissed")
@@ -505,7 +506,8 @@ class SettingsActivity : AppCompatActivity() {
                 "Medical details" to "emergency", "Emergency contacts" to "emergency", "Share sheet" to "sharing",
                 "Networks" to "sharing", "Priority people" to "priority", "Dismissed notifications" to "dismissed",
                 "Feeds" to "feeds", "Feeds shown in Events" to "feeds", "Notifications shown as feeds" to "feeds",
-                "Connections" to "feeds", "Desktop menu" to "desktop", "Backup and restore" to "backup")
+                "Connections" to "feeds", "Desktop menu" to "desktop", "Backup and restore" to "backup",
+                "Hidden applications" to "hidden")
             val hidden = preferenceManager.createPreferenceScreen(ctx)
             fun category(title: String) = PreferenceCategory(ctx).apply {
                 this.title = title
@@ -1084,6 +1086,22 @@ class SettingsActivity : AppCompatActivity() {
             extra(split, Extras.SPLIT_MERGE, "Two-finger merge", "In edit mode, pull two cards together with two fingers; pull a pair apart to separate")
 
             // Applications
+            page(gridCat, "hidden", "Applications kept out of the grid and its folders")
+            switch(search, Prefs.SEARCH_HIDDEN, "Find hidden applications in search",
+                "A search also shows the applications you have hidden", false).also { if (section == "apps") it.dependency = Prefs.SEARCH_ENABLED }
+            // Applications → Hidden applications: every application with a switch; on is hidden.
+            val hiddenApps = category("Hidden applications")
+            if (section == "hidden") {
+                hiddenApps.title = null
+                val off = AppRepository.hidden(ctx)
+                AppRepository.activities(ctx).map { it.componentName.flattenToString() to it.label.toString() }
+                    .sortedBy { it.second.lowercase() }.forEach { (component, label) ->
+                        hiddenApps.addPreference(InfoSwitch(ctx).apply {
+                            title = label; isPersistent = false; isChecked = component in off
+                            setOnPreferenceChangeListener { _, v -> AppRepository.setHidden(ctx, component, v as Boolean); true }
+                        })
+                    }
+            }
             val priv = category("Private space")
             extra(priv, Extras.PRIVATE, "Private space", "Android's private space as a locked folder at the end of the grid")
 

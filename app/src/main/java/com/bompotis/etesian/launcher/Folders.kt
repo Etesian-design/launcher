@@ -55,9 +55,13 @@ object Folders {
 
     fun save(ctx: Context, folders: List<GridEntry.Folder>) {
         val o = JSONObject()
+        // A hidden application is not among a folder's applications: it stays in the folder it was in.
+        val before = load(ctx)
+        val hidden = AppRepository.hidden(ctx)
         folders.forEach { f ->
             o.put(f.id, JSONObject().put("name", f.name)
-                .put("apps", JSONArray(f.apps.map { it.component.flattenToString() })))
+                .put("apps", JSONArray(AppTweaks.keepPlaces(before[f.id]?.second.orEmpty(),
+                    f.apps.map { it.component.flattenToString() }, hidden))))
                 .also { if (f.private) o.remove(f.id) }
         }
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, o.toString()).apply()

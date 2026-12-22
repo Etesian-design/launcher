@@ -24,6 +24,7 @@ object AppRepository {
     /** LineageOS for PCs: the Linux-app bridge, whose launcher activities are empty slots. */
     private const val PC_LINUX_APPS = "org.lineageos.pcwayland"
     private const val KEY_ORDER = "order"
+    private const val KEY_HIDDEN = "hidden"
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
@@ -51,11 +52,7 @@ object AppRepository {
         // Rendered at the largest icon size so every size setting stays sharp.
         val size = ctx.dp(Prefs.ICON_SIZE_MAX.toFloat())
         val density = ctx.resources.displayMetrics.densityDpi
-        val all = la.getActivityList(null, user)
-            // Hide the launcher itself, but keep its "Etesian settings" entry.
-            .filter { it.componentName.className != HomeActivity::class.java.name }
-            // PC builds: PcWayland's launcher activities only hold its Linux apps' shortcuts.
-            .filter { it.componentName.packageName != PC_LINUX_APPS }
+        val all = activities(ctx)
             .map {
                 AppInfo(
                     it.componentName,
@@ -79,6 +76,22 @@ object AppRepository {
         val fresh = all.filter { it.component.flattenToString() !in index }
             .sortedBy { it.label.lowercase() }
         return known + fresh
+    }
+
+    /** Every application the grid can show, the hidden ones too. */
+    fun activities(ctx: Context): List<android.content.pm.LauncherActivityInfo> =
+        ctx.getSystemService(LauncherApps::class.java).getActivityList(null, Process.myUserHandle())
+            // Hide the launcher itself, but keep its "Etesian settings" entry.
+            .filter { it.componentName.className != HomeActivity::class.java.name }
+            // PC builds: PcWayland's launcher activities only hold its Linux apps' shortcuts.
+            .filter { it.componentName.packageName != PC_LINUX_APPS }
+
+    /** Applications → Hidden applications: components kept out of the grid and its folders. */
+    fun hiddenStored(ctx: Context): String = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_HIDDEN, "").orEmpty()
+    fun hidden(ctx: Context): Set<String> = AppTweaks.parseSet(hiddenStored(ctx))
+    fun setHidden(ctx: Context, component: String, on: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_HIDDEN, AppTweaks.joinSet(AppTweaks.withHidden(hidden(ctx), component, on))).apply()
     }
 
     /** The grid's stored order: application components and "folder:<id>" entries. */

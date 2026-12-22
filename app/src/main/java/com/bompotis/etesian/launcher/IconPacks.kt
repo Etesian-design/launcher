@@ -42,6 +42,9 @@ object IconPacks {
             return runCatching { res.getDrawable(id, null) }.getOrNull()
         }
 
+        /** Every icon the pack names, for choosing one. */
+        val names: List<String> get() = items.values.distinct().sorted()
+
         fun iconFor(cn: ComponentName): Drawable? = items[cn.flattenToString()]?.let { drawable(it) }
 
         /** Composes a pack-styled icon for an app the pack doesn't cover, or null when it can't. */
@@ -95,6 +98,17 @@ object IconPacks {
         cached = runCatching { parse(pm.getResourcesForApplication(pkg), pkg, updated) }.getOrNull()
         return cached
     }
+
+    /** Any installed pack, read to choose single icons from; the chosen pack ([load]) stays as it is. */
+    fun read(ctx: Context, pkg: String): Pack? =
+        runCatching { parse(ctx.packageManager.getResourcesForApplication(pkg), pkg, 0L) }.getOrNull()
+
+    /** One icon of an installed pack, by its name. */
+    fun drawable(ctx: Context, pkg: String, name: String): Drawable? = runCatching {
+        val res = ctx.packageManager.getResourcesForApplication(pkg)
+        val id = res.getIdentifier(name, "drawable", pkg).takeIf { it != 0 } ?: res.getIdentifier(name, "mipmap", pkg)
+        res.getDrawable(id, null)
+    }.getOrNull()
 
     /** Forgets the cached pack when its package changes or goes away. */
     @Synchronized

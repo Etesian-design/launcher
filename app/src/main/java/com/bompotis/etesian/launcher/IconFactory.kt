@@ -130,6 +130,24 @@ object IconFactory {
         return runCatching { p.compose(d, px, cn?.hashCode() ?: 0) }.getOrNull() ?: shaped(d, px)
     }
 
+    /**
+     * The icon the user chose for one application ([AppTweaks.Custom.icon]): a pack's icon as the pack drew it, or a
+     * picture cut to the tile shape. Null when there is none, or it can't be had any more (the pack is gone).
+     */
+    fun custom(ctx: android.content.Context, icon: String?, px: Int): Bitmap? {
+        val bmp = AppTweaks.packIconOf(icon)?.let { (pack, name) ->
+            IconPacks.drawable(ctx, pack, name)?.let { d ->
+                Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { d.setBounds(0, 0, px, px); d.draw(Canvas(it)) }
+            }
+        } ?: AppTweaks.imageOf(icon)?.let { data ->
+            runCatching {
+                val bytes = android.util.Base64.decode(data, android.util.Base64.DEFAULT)
+                squircled(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size), px)
+            }.getOrNull()
+        } ?: return null
+        return if (lit) IconLighting.apply(bmp) else bmp
+    }
+
     fun render(d: Drawable, px: Int): Bitmap = shaped(d, px).let { if (lit) IconLighting.apply(it) else it }
 
     private fun shaped(d: Drawable, px: Int): Bitmap {

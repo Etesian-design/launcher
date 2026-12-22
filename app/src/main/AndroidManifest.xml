@@ -233,6 +233,17 @@
             android:label="Backup and restore"
             android:theme="@style/Theme.EtesianSettings" />
 
+        <!-- The grid's edit mode → tap an application: its name and icon. The launcher's own in the ROM too (its grid,
+             its preferences), opened only by the launcher. -->
+        <activity
+            android:name=".AppEditActivity"
+            android:exported="false"
+            android:taskAffinity="com.bompotis.etesian.launcher.appedit"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:label="Edit application"
+            android:theme="@style/Theme.EtesianSettings" />
+
         <!-- settings-app:begin -->
         <activity
             android:name=".ToolbarSettingsActivity"

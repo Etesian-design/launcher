@@ -25,6 +25,7 @@ object AppRepository {
     private const val PC_LINUX_APPS = "org.lineageos.pcwayland"
     private const val KEY_ORDER = "order"
     private const val KEY_HIDDEN = "hidden"
+    private const val KEY_CUSTOM = "custom"
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
@@ -52,12 +53,17 @@ object AppRepository {
         // Rendered at the largest icon size so every size setting stays sharp.
         val size = ctx.dp(Prefs.ICON_SIZE_MAX.toFloat())
         val density = ctx.resources.displayMetrics.densityDpi
+        val custom = custom(ctx)
+        val ownLabel = HashMap<String, String>()
         val all = activities(ctx)
             .map {
+                val key = it.componentName.flattenToString()
+                ownLabel[key] = it.label.toString()
                 AppInfo(
                     it.componentName,
-                    it.label.toString(),
-                    IconFactory.render(it.getIcon(density), size, it.componentName),
+                    // The user's own name and icon for it (edit mode → tap the application), else the application's.
+                    AppTweaks.label(custom, key, it.label.toString()),
+                    IconFactory.custom(ctx, AppTweaks.icon(custom, key), size) ?: IconFactory.render(it.getIcon(density), size, it.componentName),
                     (it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) == 0,
                     user,
                 )
@@ -73,8 +79,9 @@ object AppRepository {
         // Known apps keep their place; new installs are appended at the end, as on the N9.
         val known = all.filter { it.component.flattenToString() in index }
             .sortedBy { index[it.component.flattenToString()] }
+        // By the application's own name: giving one another name does not move it.
         val fresh = all.filter { it.component.flattenToString() !in index }
-            .sortedBy { it.label.lowercase() }
+            .sortedBy { ownLabel[it.component.flattenToString()].orEmpty().lowercase() }
         return known + fresh
     }
 
@@ -92,6 +99,13 @@ object AppRepository {
     fun setHidden(ctx: Context, component: String, on: Boolean) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_HIDDEN, AppTweaks.joinSet(AppTweaks.withHidden(hidden(ctx), component, on))).apply()
+    }
+
+    /** Edit mode → tap an application: the names and icons the user gave single applications ([AppTweaks.Custom]). */
+    fun customStored(ctx: Context): String = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CUSTOM, "").orEmpty()
+    fun custom(ctx: Context): Map<String, AppTweaks.Custom> = AppTweaks.parseCustom(customStored(ctx))
+    fun setCustom(ctx: Context, custom: Map<String, AppTweaks.Custom>) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_CUSTOM, AppTweaks.storeCustom(custom)).apply()
     }
 
     /** The grid's stored order: application components and "folder:<id>" entries. */

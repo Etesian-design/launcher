@@ -1,5 +1,7 @@
 package com.bompotis.etesian.launcher
 
+import org.json.JSONObject
+
 /**
  * The user's choices about single applications in the grid, as plain values (no Android): the launcher reads them in
  * [AppRepository] and [AppsPage], the unit tests with fakes. Applications are named by their flattened component.
@@ -33,4 +35,54 @@ object AppTweaks {
     /** What a search looks through: the grid's applications, and the hidden ones only when the user asked for them. */
     fun <T> searched(items: List<T>, hidden: Set<String>, findHidden: Boolean, key: (T) -> String): List<T> =
         if (findHidden) items else shown(items, hidden, key)
+
+    // ---- an application's own name and icon ----
+
+    /**
+     * What the user gave one application in the grid's edit mode: a [name], an [icon], or both. The icon is
+     * "pack:<package>:<drawable>" (one icon of an installed icon pack) or "image:<the picture, base64>".
+     */
+    data class Custom(val name: String? = null, val icon: String? = null)
+
+    const val ICON_PACK = "pack:"
+    const val ICON_IMAGE = "image:"
+
+    fun packIcon(pack: String, drawable: String) = "$ICON_PACK$pack:$drawable"
+    /** (package, drawable) of a pack icon, null for anything else. */
+    fun packIconOf(icon: String?): Pair<String, String>? = icon?.takeIf { it.startsWith(ICON_PACK) }?.removePrefix(ICON_PACK)
+        ?.let { it.substringBefore(':') to it.substringAfter(':', "") }?.takeIf { it.first.isNotEmpty() && it.second.isNotEmpty() }
+    fun imageIcon(base64: String) = "$ICON_IMAGE$base64"
+    fun imageOf(icon: String?): String? = icon?.takeIf { it.startsWith(ICON_IMAGE) }?.removePrefix(ICON_IMAGE)?.takeIf { it.isNotEmpty() }
+
+    /** component → its [Custom]; what can't be read is no choice at all. */
+    fun parseCustom(stored: String?): Map<String, Custom> = runCatching {
+        val o = JSONObject(stored.orEmpty().ifEmpty { "{}" })
+        o.keys().asSequence().mapNotNull { key ->
+            val c = o.optJSONObject(key) ?: return@mapNotNull null
+            val custom = Custom(c.optString("name").takeIf { it.isNotBlank() }, c.optString("icon").takeIf { it.isNotBlank() })
+            if (custom == Custom()) null else key to custom
+        }.toMap()
+    }.getOrDefault(emptyMap())
+
+    fun storeCustom(custom: Map<String, Custom>): String = JSONObject().apply {
+        custom.toSortedMap().forEach { (key, c) ->
+            if (c != Custom()) put(key, JSONObject().apply { c.name?.let { put("name", it) }; c.icon?.let { put("icon", it) } })
+        }
+    }.toString()
+
+    /** [name] for [key]; null, blank or the application's [original] name is "Reset": its own name again. */
+    fun withName(custom: Map<String, Custom>, key: String, name: String?, original: String): Map<String, Custom> {
+        val n = name?.trim()?.takeIf { it.isNotEmpty() && it != original }
+        return with(custom, key, (custom[key] ?: Custom()).copy(name = n))
+    }
+
+    /** [icon] for [key]; null is "Reset": its own icon again. */
+    fun withIcon(custom: Map<String, Custom>, key: String, icon: String?): Map<String, Custom> =
+        with(custom, key, (custom[key] ?: Custom()).copy(icon = icon?.takeIf { it.isNotBlank() }))
+
+    private fun with(custom: Map<String, Custom>, key: String, c: Custom) = if (c == Custom()) custom - key else custom + (key to c)
+
+    /** The name the launcher shows for [key]: the user's, else the application's [original]. */
+    fun label(custom: Map<String, Custom>, key: String, original: String): String = custom[key]?.name ?: original
+    fun icon(custom: Map<String, Custom>, key: String): String? = custom[key]?.icon
 }

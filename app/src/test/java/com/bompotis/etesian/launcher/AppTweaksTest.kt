@@ -1,6 +1,8 @@
 package com.bompotis.etesian.launcher
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppTweaksTest {
@@ -38,6 +40,58 @@ class AppTweaksTest {
         assertEquals(listOf("a", "c", "b"), AppTweaks.keepPlaces(listOf("a", "b", "c"), listOf("c", "b"), setOf("a")))
         // nothing hidden: the saved order as it is
         assertEquals(listOf("c", "a"), AppTweaks.keepPlaces(before, listOf("c", "a"), emptySet()))
+    }
+
+    // ---- names and icons ----
+
+    @Test fun anApplicationKeepsItsOwnNameAndIconUntilGivenOthers() {
+        val none = AppTweaks.parseCustom(null)
+        assertEquals("Chrome", AppTweaks.label(none, "a/.Main", "Chrome"))
+        assertNull(AppTweaks.icon(none, "a/.Main"))
+        assertEquals("{}", AppTweaks.storeCustom(none))
+    }
+
+    @Test fun aCustomNameIsShownAndResetBringsTheOwnNameBack() {
+        var c = AppTweaks.withName(emptyMap(), "a/.Main", "  Web  ", original = "Chrome")
+        assertEquals("Web", AppTweaks.label(c, "a/.Main", "Chrome"))
+        assertEquals("Drive", AppTweaks.label(c, "b/.Main", "Drive"))
+        c = AppTweaks.withName(c, "a/.Main", null, original = "Chrome")
+        assertEquals("Chrome", AppTweaks.label(c, "a/.Main", "Chrome"))
+        assertTrue(c.isEmpty())
+        // an empty name, or the application's own, is no custom name
+        assertTrue(AppTweaks.withName(emptyMap(), "a/.Main", "   ", "Chrome").isEmpty())
+        assertTrue(AppTweaks.withName(emptyMap(), "a/.Main", "Chrome", "Chrome").isEmpty())
+    }
+
+    @Test fun aCustomIconIsAPackIconOrAPicture() {
+        var c = AppTweaks.withIcon(emptyMap(), "a/.Main", AppTweaks.packIcon("org.example.pack", "ic_browser"))
+        assertEquals("org.example.pack" to "ic_browser", AppTweaks.packIconOf(AppTweaks.icon(c, "a/.Main")))
+        assertNull(AppTweaks.imageOf(AppTweaks.icon(c, "a/.Main")))
+        c = AppTweaks.withIcon(c, "a/.Main", AppTweaks.imageIcon("QUJD"))
+        assertEquals("QUJD", AppTweaks.imageOf(AppTweaks.icon(c, "a/.Main")))
+        assertNull(AppTweaks.packIconOf(AppTweaks.icon(c, "a/.Main")))
+        // Reset
+        assertTrue(AppTweaks.withIcon(c, "a/.Main", null).isEmpty())
+        assertNull(AppTweaks.packIconOf("pack:"))
+        assertNull(AppTweaks.packIconOf("pack:org.example.pack"))
+    }
+
+    @Test fun nameAndIconAreKeptApartAndStoredTogether() {
+        var c = AppTweaks.withName(emptyMap(), "a/.Main", "Web", "Chrome")
+        c = AppTweaks.withIcon(c, "a/.Main", "pack:p:d")
+        c = AppTweaks.withIcon(c, "b/.Main", "image:QUJD")
+        // resetting the name keeps the icon
+        val reset = AppTweaks.withName(c, "a/.Main", null, "Chrome")
+        assertEquals(AppTweaks.Custom(null, "pack:p:d"), reset["a/.Main"])
+        val back = AppTweaks.parseCustom(AppTweaks.storeCustom(c))
+        assertEquals(c, back)
+        assertEquals("Web", AppTweaks.label(back, "a/.Main", "Chrome"))
+    }
+
+    @Test fun aStoredValueThatCannotBeReadIsNoChoice() {
+        assertTrue(AppTweaks.parseCustom("not json").isEmpty())
+        assertTrue(AppTweaks.parseCustom("{\"a/.Main\":{}}").isEmpty())
+        assertTrue(AppTweaks.parseCustom("{\"a/.Main\":\"text\"}").isEmpty())
     }
 
     @Test fun anUninstalledHiddenApplicationChangesNothing() {

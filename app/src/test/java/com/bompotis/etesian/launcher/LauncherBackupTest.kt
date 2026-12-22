@@ -331,6 +331,21 @@ class LauncherBackupTest {
     }
 
     @Test
+    fun customNamesAndIconsComeBack() {
+        var custom = AppTweaks.withName(emptyMap(), "com.a/com.a.Main", "Web \"browser\"", "Chrome")
+        custom = AppTweaks.withIcon(custom, "com.a/com.a.Main", AppTweaks.packIcon("org.example.pack", "ic_browser"))
+        // a picture is kept whole, in the preferences themselves
+        val picture = java.util.Base64.getEncoder().encodeToString(ByteArray(20000) { (it * 7).toByte() })
+        custom = AppTweaks.withIcon(custom, "com.b/com.b.Main", AppTweaks.imageIcon(picture))
+        val (saved, restored) = appChoices(mapOf("custom" to AppTweaks.storeCustom(custom)))
+        assertEquals(saved, restored)
+        val back = AppTweaks.parseCustom(restored["custom"] as String)
+        assertEquals(custom, back)
+        assertEquals("Web \"browser\"", AppTweaks.label(back, "com.a/com.a.Main", "Chrome"))
+        assertEquals(picture, AppTweaks.imageOf(AppTweaks.icon(back, "com.b/com.b.Main")))
+    }
+
+    @Test
     fun hiddenApplicationsComeBack() {
         val hidden = AppTweaks.joinSet(setOf("com.a/com.a.Main", "com.b/com.b.Main"))
         val (saved, restored) = appChoices(mapOf("hidden" to hidden))

@@ -38,7 +38,8 @@ import android.widget.GridLayout
 /**
  * The Applications view: a 4-column grid of N9-shaped icons on black, with N9 folders.
  * Long-press (an icon or empty space) is edit mode: icons dim, uninstallable apps get the red ✕,
- * icons can be dragged (onto a folder to put them in it), and the Done / New folder bar shows.
+ * icons can be dragged (onto a folder to put them in it), a tap on an application opens its name and icon,
+ * and the Done / New folder bar shows.
  */
 @SuppressLint("ViewConstructor")
 class AppsPage(context: Context) : FrameLayout(context), HomePage {
@@ -51,7 +52,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     private var hiddenApps: List<AppInfo> = emptyList()
     /** The per-application choices the grid was last built from ([gridState]). */
     private var builtFrom = ""
-    private fun gridState() = AppRepository.hiddenStored(context)
+    private fun gridState() = AppRepository.hiddenStored(context) + "\u0001" + AppRepository.customStored(context)
     /** The folder shown open under its row, if any. */
     private var openFolder: GridEntry.Folder? = null
     /** The folder an application being dragged is over (it goes in when dropped). */
@@ -726,6 +727,13 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             .onFailure { ring?.stop() }
     }
 
+    /** Edit mode: a tap on an application opens its name and icon ([AppEditActivity]); the grid shows them on coming back. */
+    private fun edit(app: AppInfo) {
+        if (app.user != android.os.Process.myUserHandle()) return
+        context.startActivity(Intent(context, AppEditActivity::class.java)
+            .putExtra(AppEditActivity.EXTRA_COMPONENT, app.component.flattenToString()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     private fun uninstall(app: AppInfo) {
         context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.component.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -800,7 +808,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             h.root.setOnClickListener {
                 when (val e = rows.getOrNull(h.bindingAdapterPosition)) {
                     is GridEntry.Folder -> if (e.private) privateTap(e) else toggleFolder(e)
-                    is GridEntry.App -> if (!editMode) launch(e.app, h.root)
+                    is GridEntry.App -> if (!editMode) launch(e.app, h.root) else edit(e.app)
                 }
             }
             h.root.setOnLongClickListener {
@@ -947,7 +955,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             c.icon.layoutParams = (c.icon.layoutParams as FrameLayout.LayoutParams).apply { width = px; height = px }
             c.badge.visibility = if (editMode && app.removable) View.VISIBLE else View.GONE
             c.badge.setOnClickListener { uninstall(app) }
-            c.root.setOnClickListener { if (!editMode) launch(app, c.root) }
+            c.root.setOnClickListener { if (!editMode) launch(app, c.root) else if (!f.private) edit(app) }
             c.root.setOnLongClickListener {
                 if (f.private) return@setOnLongClickListener true
                 N9Sounds.longPress(c.root)

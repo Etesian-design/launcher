@@ -34,6 +34,8 @@ object Prefs {
     const val ICON_SIZE = "icon_size"
     const val ICON_SIZE_MAX = 70
     const val CLOSE_DISTANCE = "close_distance"
+    /** The grid's order: the user's own, or one the launcher keeps ([AppTweaks.ordered]). */
+    const val APP_ORDER = "app_order"
     /** The names under the grid's icons: shown or not, and their size ([AppTweaks.nameSizeSp]). */
     const val APP_NAMES = "app_names"
     const val APP_NAME_SIZE = "app_name_size"
@@ -143,6 +145,7 @@ object Prefs {
     fun searchHidden(ctx: Context) = of(ctx).getBoolean(SEARCH_HIDDEN, false)
     fun appNames(ctx: Context) = of(ctx).getBoolean(APP_NAMES, true)
     fun appNameSize(ctx: Context) = of(ctx).getString(APP_NAME_SIZE, AppTweaks.NAMES_MEDIUM) ?: AppTweaks.NAMES_MEDIUM
+    fun appOrder(ctx: Context) = of(ctx).getString(APP_ORDER, AppTweaks.ORDER_MINE) ?: AppTweaks.ORDER_MINE
     fun gridColumns(ctx: Context) = of(ctx).getString(GRID_COLUMNS, "4")!!.toInt()
     /** 0 = automatic spacing. */
     fun gridRows(ctx: Context) = of(ctx).getString(GRID_ROWS, "0")!!.toInt()

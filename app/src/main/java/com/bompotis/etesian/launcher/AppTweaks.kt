@@ -105,4 +105,32 @@ object AppTweaks {
             else -> medium
         }
     }
+
+    // ---- the grid's order ----
+
+    /** The user's own order, by dragging in edit mode: what the launcher always did. */
+    const val ORDER_MINE = "mine"
+    const val ORDER_AZ = "az"
+    const val ORDER_USED = "used"
+    const val ORDER_NEWEST = "newest"
+
+    /** Whether [order] is the user's own: only then does dragging move things, and only then is the order saved. */
+    fun ownOrder(order: String?) = order != ORDER_AZ && order != ORDER_USED && order != ORDER_NEWEST
+
+    /**
+     * One cell of the grid for ordering: an application, or a folder, which stands where its most used or newest
+     * application would ([used]: time in use; [installed]: when it was installed).
+     */
+    class Ranked<T>(val item: T, val label: String, val used: Long, val installed: Long)
+
+    /**
+     * [cells], given in the user's own order, in [order]. Cells that are equal (never used, the same name) keep the
+     * user's order between them; the user's own order, or one this version does not know, changes nothing.
+     */
+    fun <T> ordered(cells: List<Ranked<T>>, order: String?): List<T> = when (order) {
+        ORDER_AZ -> cells.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+        ORDER_USED -> cells.sortedByDescending { it.used }
+        ORDER_NEWEST -> cells.sortedByDescending { it.installed }
+        else -> cells
+    }.map { it.item }
 }

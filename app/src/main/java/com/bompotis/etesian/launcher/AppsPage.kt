@@ -53,7 +53,25 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     /** The per-application choices the grid was last built from ([gridState]). */
     private var builtFrom = ""
     private fun gridState() = AppRepository.hiddenStored(context) + "\u0001" + AppRepository.customStored(context) +
-        "\u0001" + Prefs.themedIcons(context)
+        "\u0001" + Prefs.themedIcons(context) + "\u0001" + Prefs.appOrder(context)
+    /** Applications → Order: the user's own (dragging moves things and is saved), or one the launcher keeps. */
+    private var order = Prefs.appOrder(context)
+    private val ownOrder get() = AppTweaks.ownOrder(order)
+
+    /** [entries] (in the user's own order) in the chosen order; the private space stays last. */
+    private fun inOrder(entries: List<GridEntry>): MutableList<GridEntry> {
+        if (ownOrder) return entries.toMutableList()
+        val usage = AppRepository.usage
+        fun used(a: AppInfo) = usage[a.component.packageName] ?: 0L
+        val (private, rest) = entries.partition { (it as? GridEntry.Folder)?.private == true }
+        return (AppTweaks.ordered(rest.map { e ->
+            when (e) {
+                is GridEntry.App -> AppTweaks.Ranked<GridEntry>(e, e.label, used(e.app), e.app.installed)
+                is GridEntry.Folder -> AppTweaks.Ranked<GridEntry>(e, e.label, e.apps.maxOfOrNull { used(it) } ?: 0L, e.apps.maxOfOrNull { it.installed } ?: 0L)
+            }
+        }, order) + private).toMutableList()
+    }
+
     /** The folder shown open under its row, if any. */
     private var openFolder: GridEntry.Folder? = null
     /** The folder an application being dragged is over (it goes in when dropped). */
@@ -177,6 +195,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             val f = from.bindingAdapterPosition
             val t = to.bindingAdapterPosition
             if (f !in items.indices || t !in items.indices) return false
+            // An order the launcher keeps: nothing moves aside (an application can still be dropped on a folder).
+            if (!ownOrder) return false
             // Over a folder an application doesn't push it aside: it's dropped in (clearView).
             if (items[f] is GridEntry.App && items[t] is GridEntry.Folder) return false
             // The private space stays last.
@@ -317,6 +337,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
 
     private fun reload() = AppRepository.loadAsync(context) { apps ->
         builtFrom = gridState()
+        order = Prefs.appOrder(context)
         items = arrange(apps)
         openFolder = openFolder?.let { f -> items.firstOrNull { it.key == f.key } as? GridEntry.Folder }
         if (openPrivate) (items.lastOrNull() as? GridEntry.Folder)?.takeIf { it.private && it.apps.isNotEmpty() }?.let {
@@ -360,6 +381,13 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             lastListHeight = 0
             adapter.notifyDataSetChanged()
             fitGrid()
+        }
+        // Most used: what was used since the grid was last shown, unless the user is in the middle of something.
+        if (order == AppTweaks.ORDER_USED) AppRepository.refreshUsage(context) { changed ->
+            if (changed && order == AppTweaks.ORDER_USED && !editMode && openFolder == null && !searching) {
+                val now = inOrder(items)
+                if (now != items) { items = now; adapter.notifyDataSetChanged() }
+            }
         }
         searchEnabled = Prefs.searchEnabled(context)
         val top = Prefs.searchAtTop(context)
@@ -625,10 +653,19 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         // Android extras → Private space: the locked folder, always at the end.
         if (PrivateSpace.on(context) && PrivateSpace.profile(context) != null)
             out += GridEntry.Folder(PrivateSpace.FOLDER_ID, "Private", AppRepository.privateApps.toMutableList(), private = true)
-        return out
+        return inOrder(out)
     }
 
+    @SuppressLint("NotifyDataSetChanged")
     private fun saveLayout() {
+        if (!ownOrder) {
+            // An order the launcher keeps: the user's own stays as it was saved, for when they return to it. Folders
+            // are theirs in any order; what changed (a folder gained or lost an application) takes its place.
+            Folders.save(context, items.filterIsInstance<GridEntry.Folder>())
+            items = inOrder(items)
+            adapter.notifyDataSetChanged()
+            return
+        }
         // Hidden applications are not in the grid: they keep the places they had.
         AppRepository.saveLayout(context, AppTweaks.keepPlaces(AppRepository.order(context),
             items.filterNot { (it as? GridEntry.Folder)?.private == true }.map { it.key }, AppRepository.hidden(context)))

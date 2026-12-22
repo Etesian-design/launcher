@@ -1,6 +1,7 @@
 package com.bompotis.etesian.launcher
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,6 +110,51 @@ class AppTweaksTest {
             // a value this version does not know is Medium
             assertEquals(medium, AppTweaks.nameSizeSp(columns, "huge"))
         }
+    }
+
+    // ---- order ----
+
+    /** The grid in the user's own order: name, time in use, when installed. */
+    private val grid = listOf(
+        AppTweaks.Ranked("maps", "Maps", used = 50, installed = 300),
+        AppTweaks.Ranked("clock", "clock", used = 0, installed = 100),
+        AppTweaks.Ranked("folder:games", "Games", used = 900, installed = 400),
+        AppTweaks.Ranked("browser", "Browser", used = 700, installed = 200),
+        AppTweaks.Ranked("notes", "Notes", used = 0, installed = 100),
+    )
+    private val mine = listOf("maps", "clock", "folder:games", "browser", "notes")
+
+    @Test fun myOrderIsLeftAsItIs() {
+        assertEquals(mine, AppTweaks.ordered(grid, AppTweaks.ORDER_MINE))
+        assertEquals(mine, AppTweaks.ordered(grid, null))
+        assertEquals(mine, AppTweaks.ordered(grid, "an-order-of-a-later-version"))
+        assertTrue(AppTweaks.ownOrder(AppTweaks.ORDER_MINE))
+        assertTrue(AppTweaks.ownOrder(null))
+    }
+
+    @Test fun aToZIgnoresCapitals() {
+        assertEquals(listOf("browser", "clock", "folder:games", "maps", "notes"), AppTweaks.ordered(grid, AppTweaks.ORDER_AZ))
+        assertFalse(AppTweaks.ownOrder(AppTweaks.ORDER_AZ))
+    }
+
+    @Test fun mostUsedComeFirstAndTheUnusedKeepMyOrder() {
+        assertEquals(listOf("folder:games", "browser", "maps", "clock", "notes"), AppTweaks.ordered(grid, AppTweaks.ORDER_USED))
+        assertFalse(AppTweaks.ownOrder(AppTweaks.ORDER_USED))
+    }
+
+    @Test fun withoutUsageAccessMostUsedIsMyOrder() {
+        val unknown = grid.map { AppTweaks.Ranked(it.item, it.label, used = 0, installed = it.installed) }
+        assertEquals(mine, AppTweaks.ordered(unknown, AppTweaks.ORDER_USED))
+    }
+
+    @Test fun newestComeFirstAndTheSameDayKeepsMyOrder() {
+        assertEquals(listOf("folder:games", "maps", "browser", "clock", "notes"), AppTweaks.ordered(grid, AppTweaks.ORDER_NEWEST))
+        assertFalse(AppTweaks.ownOrder(AppTweaks.ORDER_NEWEST))
+    }
+
+    @Test fun anAutomaticOrderNeverChangesTheListItIsGiven() {
+        listOf(AppTweaks.ORDER_AZ, AppTweaks.ORDER_USED, AppTweaks.ORDER_NEWEST).forEach { AppTweaks.ordered(grid, it) }
+        assertEquals(mine, grid.map { it.item })
     }
 
     @Test fun anUninstalledHiddenApplicationChangesNothing() {

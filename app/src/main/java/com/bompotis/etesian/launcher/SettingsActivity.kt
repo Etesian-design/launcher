@@ -191,6 +191,15 @@ class SettingsActivity : AppCompatActivity() {
 
         private var shownPins: List<Pair<String, String>>? = null
 
+        /** Applications → Order: its summary and the Usage access row, again on coming back from Android's page. */
+        private var onOrderShown: (() -> Unit)? = null
+
+        /** Android's usage access, at the launcher's own entry where Android has one. */
+        private fun openUsageAccess() {
+            val own = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, android.net.Uri.parse("package:${SharedPrefsProvider.LAUNCHER}"))
+            runCatching { startActivity(own) }.onFailure { runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) } }
+        }
+
         /** Every choice in Etesian settings opens the N9 selection sheet, not Android's radio-button dialog. */
         override fun onDisplayPreferenceDialog(preference: Preference) {
             val ctx = requireContext()
@@ -218,6 +227,7 @@ class SettingsActivity : AppCompatActivity() {
         override fun onResume() {
             super.onResume()
             if (arguments?.getString(EXTRA_SECTION) == "sidesense") fillBreeze()
+            onOrderShown?.invoke()
             // Back from the place page: the place picked.
             findPreference<Preference>(WEATHER_LOCATION_ROW)?.summary = Prefs.weatherCity(requireContext()).ifBlank { if (Weather.place(requireContext()) == null) "Not chosen: the weather shows NO DATA" else "Your location (found once)" }
             // Back from a Feeds connection dialog (or its sign-in, still going): what is connected now.
@@ -1088,6 +1098,30 @@ class SettingsActivity : AppCompatActivity() {
             extra(split, Extras.SPLIT_MERGE, "Two-finger merge", "In edit mode, pull two cards together with two fingers; pull a pair apart to separate")
 
             // Applications
+            // Order: the user's own (dragging in edit mode), or one the launcher keeps. Most used needs Android's
+            // usage access: without it the summary says so, and the row under it opens Android's page for it.
+            val usageRow = Preference(ctx).apply {
+                key = "usage_access"; title = "Usage access"; isIconSpaceReserved = false; isPersistent = false
+                summary = "Not allowed: Most used can't tell which applications you use. Tap to open Android's usage access"
+                setOnPreferenceClickListener { openUsageAccess(); true }
+            }
+            val orderPref = list(gridCat, Prefs.APP_ORDER, "Order", arrayOf("My order", "A to Z", "Most used", "Newest first"),
+                arrayOf(AppTweaks.ORDER_MINE, AppTweaks.ORDER_AZ, AppTweaks.ORDER_USED, AppTweaks.ORDER_NEWEST), AppTweaks.ORDER_MINE)
+            fun showOrder(value: String?) {
+                val blocked = value == AppTweaks.ORDER_USED && !AppRepository.usageAccess(ctx)
+                usageRow.isVisible = blocked
+                orderPref.summaryProvider = Preference.SummaryProvider<ListPreference> { p ->
+                    if (blocked) "Most used: usage access is not allowed, so this is your own order" else p.entry
+                }
+            }
+            orderPref.setOnPreferenceChangeListener { _, v ->
+                showOrder(v as String)
+                if (v == AppTweaks.ORDER_USED && !AppRepository.usageAccess(ctx)) openUsageAccess()
+                true
+            }
+            gridCat.addPreference(usageRow)
+            showOrder(Prefs.appOrder(ctx))
+            if (section == "apps") onOrderShown = { showOrder(Prefs.appOrder(ctx)) }
             switch(gridCat, Prefs.APP_NAMES, "Application names", "The name under each icon and folder", true)
             list(gridCat, Prefs.APP_NAME_SIZE, "Name size", arrayOf("Small", "Medium", "Large"),
                 arrayOf(AppTweaks.NAMES_SMALL, AppTweaks.NAMES_MEDIUM, AppTweaks.NAMES_LARGE), AppTweaks.NAMES_MEDIUM)

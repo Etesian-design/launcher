@@ -57,8 +57,11 @@ open class HomeActivity : ComponentActivity() {
             GestureDeck.Type.EVENTS -> PAGE_EVENTS; GestureDeck.Type.APPS -> PAGE_APPS; GestureDeck.Type.TASKS -> PAGE_SWITCHER
             GestureDeck.Type.GLANCE -> PAGE_NEWS
             GestureDeck.Type.WIDGETS -> if (c.variant == 0) PAGE_WIDGETS else PAGE_WIDGETS_BASE + c.variant
+            GestureDeck.Type.HOME -> PAGE_HOME_BASE + c.variant
         }
         private const val PAGE_WIDGETS_BASE = 100
+        /** The Home views ([HomePanePage]): one page id per card, from here up. */
+        const val PAGE_HOME_BASE = 200
 
         /**
          * The home view an application swiped away from [edge] lands on (Etesian settings → Gestures, [GestureDeck]):
@@ -123,6 +126,8 @@ open class HomeActivity : ComponentActivity() {
     /** One view per Widgets card, by its variant (2026-11-25: several Widgets cards, each with its own widgets). */
     private var widgets: Map<Int, WidgetsPage> = emptyMap()
     private var widgetsKey = ""
+    /** One view per Home card, by its variant (2026-12-22: [HomePanePage], each with its own contents). */
+    private var homes: Map<Int, HomePanePage> = emptyMap()
 
     /** Visible views in swipe order, as (page id, view). */
     private var pages: List<Pair<Int, HomePage>> = emptyList()
@@ -270,6 +275,12 @@ open class HomeActivity : ComponentActivity() {
             widgets = variants.associateWith { WidgetsPage(this, it, fixed) }
             if (resumed) widgets.values.forEach { it.startListening() }
         }
+        // Home: one view per card too; a card's view is kept while the card is there.
+        val homeVariants = all.filter { it.type == GestureDeck.Type.HOME }.map { it.variant }.distinct().sorted()
+        if (homeVariants != homes.keys.sorted()) {
+            homes = homeVariants.associateWith { v -> homes[v] ?: HomePanePage(this, v).also { it.onTarget = ::runHomeTarget } }
+            if (resumed) homes.values.forEach { it.startListening() }
+        }
         val wantEvents = all.any { it.type == GestureDeck.Type.EVENTS }
         val wantNews = all.any { it.type == GestureDeck.Type.GLANCE }
         if (wantEvents && events == null) events = EventsPage(this)
@@ -280,6 +291,7 @@ open class HomeActivity : ComponentActivity() {
         fun view(c: GestureDeck.Card): HomePage? = when (c.type) {
             GestureDeck.Type.EVENTS -> events; GestureDeck.Type.APPS -> apps; GestureDeck.Type.TASKS -> switcher
             GestureDeck.Type.GLANCE -> news; GestureDeck.Type.WIDGETS -> widgets[c.variant]
+            GestureDeck.Type.HOME -> homes[c.variant]
         }
         if (sheetPage >= 0) closeSheet(animate = false)
         edgeViews = deck.swipeOnly.values.distinct().mapNotNull { c -> view(c)?.let { pageOf(c) to it } }.toMap()
@@ -358,6 +370,7 @@ open class HomeActivity : ComponentActivity() {
         PAGE_EVENTS -> "events"; PAGE_APPS -> "apps"; PAGE_SWITCHER -> "switcher"; PAGE_WIDGETS -> "widgets"
         PAGE_NEWS -> "news"
         in PAGE_WIDGETS_BASE + 1..PAGE_WIDGETS_BASE + 99 -> "widgets#${id - PAGE_WIDGETS_BASE}"
+        in PAGE_HOME_BASE..PAGE_HOME_BASE + 99 -> "home#${id - PAGE_HOME_BASE}"
         else -> null
     }
 
@@ -642,6 +655,7 @@ open class HomeActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         widgets.values.forEach { it.startListening() }
+        homes.values.forEach { it.startListening() }
         deskWidgets?.startListening()
     }
 
@@ -650,6 +664,7 @@ open class HomeActivity : ComponentActivity() {
         // back in, through pageAfterLeaving).
         closeSheet(animate = false)
         widgets.values.forEach { it.stopListening() }
+        homes.values.forEach { it.stopListening() }
         deskWidgets?.stopListening()
         super.onStop()
     }
@@ -684,7 +699,8 @@ open class HomeActivity : ComponentActivity() {
         pager.perPage = if (mode == Backgrounds.HOME_PER_PAGE) pages.map { (id, _) ->
             when (id) {
                 PAGE_WIDGETS, in PAGE_WIDGETS_BASE + 1..PAGE_WIDGETS_BASE + 99 -> "page_widgets"; PAGE_EVENTS, PAGE_NEWS -> "page_events"
-                PAGE_APPS -> "page_apps"; else -> "page_switcher"
+                // a Home view is mostly applications: their picture
+                PAGE_APPS, in PAGE_HOME_BASE..PAGE_HOME_BASE + 99 -> "page_apps"; else -> "page_switcher"
             }.let(::load)
         } else emptyList()
         if (mode != Backgrounds.HOME_SAME) {
@@ -707,6 +723,7 @@ open class HomeActivity : ComponentActivity() {
         syncDeskPanes()
         applyBackground()
         apps.reloadSettings()
+        homes.values.forEach { it.refresh() }
         RunningApps.prune(this)
         N9Defaults.applyOnce(this)
         pages.getOrNull(pager.currentPage)?.second?.onShown()
@@ -757,6 +774,7 @@ open class HomeActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         widgets.values.forEach { it.onActivityResult(requestCode, resultCode) }
+        homes.values.forEach { it.onActivityResult(requestCode, resultCode) }
         deskWidgets?.onActivityResult(requestCode, resultCode)
     }
 }

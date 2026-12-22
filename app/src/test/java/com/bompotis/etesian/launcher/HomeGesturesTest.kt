@@ -27,14 +27,15 @@ class HomeGesturesTest {
     private val all = listOf(
         HomeTarget.Act(Action.TORCH), HomeTarget.Act(Action.STATUS), HomeTarget.View(Card(Type.EVENTS)),
         HomeTarget.View(Card(Type.APPS)), HomeTarget.View(Card(Type.TASKS)), HomeTarget.View(Card(Type.GLANCE)),
-        HomeTarget.View(Card(Type.WIDGETS, 0)), HomeTarget.View(Card(Type.WIDGETS, 2)), HomeTarget.Search, HomeTarget.Settings,
+        HomeTarget.View(Card(Type.WIDGETS, 0)), HomeTarget.View(Card(Type.WIDGETS, 2)),
+        HomeTarget.View(Card(Type.HOME, 0)), HomeTarget.View(Card(Type.HOME, 3)), HomeTarget.Search, HomeTarget.Settings,
         HomeTarget.App("com.example.app/com.example.app.Main\$Inner"), HomeTarget.App("com.a/.Main"),
     )
 
     @Test fun everyTargetIsReadBackAsStored() {
         for (t in all) assertEquals(t, HomeTarget.of(t.id))
         assertEquals(
-            listOf("torch", "status", "view:events", "view:apps", "view:tasks", "view:glance", "view:widgets#0", "view:widgets#2",
+            listOf("torch", "status", "view:events", "view:apps", "view:tasks", "view:glance", "view:widgets#0", "view:widgets#2", "view:home#0", "view:home#3",
                 "search", "settings", "app:com.example.app/com.example.app.Main\$Inner", "app:com.a/.Main"),
             all.map { it.id })
         // every action a home swipe could always do is still a target under its old id
@@ -42,7 +43,7 @@ class HomeGesturesTest {
     }
 
     @Test fun whatCannotBeReadIsNothing() {
-        for (bad in listOf(null, "", "nope", "close", "back", "view:", "view:nope", "view:events#1", "view:widgets", "view:widgets#x",
+        for (bad in listOf(null, "", "nope", "close", "back", "view:", "view:nope", "view:events#1", "view:widgets", "view:widgets#x", "view:home", "view:home#x",
             "view:widgets#-1", "app:", "app:nocomponent", "app:a/b,c", "app:a/b=c", "app:a b/c", "Search"))
             assertNull(bad, HomeTarget.of(bad))
     }

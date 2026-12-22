@@ -322,10 +322,10 @@ class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
         setSpan(ForegroundColorSpan(DIM), at, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
-    /** Cards not in use: every type not placed, Widgets always (each one is a new screen); Glance news only with Glance. */
+    /** Cards not in use: every type not placed, Widgets and Home always (each one is a new screen); Glance news only with Glance. */
     private fun tray() = Type.entries.filter { (it.multi || !deck.placed(it)) && (it != Type.GLANCE || glance) }
 
-    private fun name(c: Card) = c.type.title + if (c.type == Type.WIDGETS) " ${c.variant + 1}" else ""
+    private fun name(c: Card) = c.type.title + if (c.type.multi) " ${c.variant + 1}" else ""
 
     /** A hook's shortcut: the whole block, its name (the status menu with its drawing), × to take it off. */
     private fun shortcutTile(e: Edge, a: Action, side: Boolean): View = LinearLayout(context).apply {
@@ -406,7 +406,7 @@ class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
         val c: Card = when {
             g.from == "deck" -> x.cards[g.index].also { x = x.withCards(x.cards.toMutableList().apply { removeAt(g.index) }) }
             g.from.startsWith("hook:") -> edge(g.from)!!.let { e -> x.hook(e).card!!.also { x = x.setHookCard(e, null) } }
-            else -> g.card!!.type.let { t -> if (t.multi) Card(t, x.nextWidgets()) else Card(t) }
+            else -> g.card!!.type.let { t -> if (t.multi) Card(t, x.next(t)) else Card(t) }
         }
         if (z == "tray") return x
         if (z == "deck") return x.withCards(x.cards.toMutableList().apply { add((at ?: size).coerceIn(0, size), c) })
@@ -708,6 +708,11 @@ class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
                     // One scrolling list (Home screen views → Widgets layout): its scroll bar; fixed screens have none.
                     if (scrolls) { rr(c, 57.5f, 4f, 1.5f, 82f, 0.75f, 0xFF333333.toInt()); rr(c, 57.5f, 6f, 1.5f, 26f, 0.75f, 0xFFAAAAAA.toInt()) }
                 }
+                // A Home view: a widget among application icons, placed freely (gaps where nothing is).
+                "home" -> {
+                    rr(c, 5f, 8f, 36f, 25f, 4f, 0xFF1C3A5C.toInt()); l(c, 9f, 13f, 14f, WHITE, 1.6f)
+                    HOME[variant % 2].forEachIndexed { i, (k, r) -> sq(c, 5 + k * 13.2f, 8 + r * 15.5f, 9.5f, ICON[(i * 3 + variant) % 8]) }
+                }
                 "glance" -> {
                     l(c, 5f, 6f, 30f, WHITE, 3f)
                     for (i in 0 until 3) {
@@ -730,6 +735,10 @@ class GestureDeckView(ctx: Context) : LinearLayout(ctx) {
             const val WHITE = 0xFFFFFFFF.toInt()
             val ICON = intArrayOf(0xFF0082C9.toInt(), 0xFFE36F1E.toInt(), 0xFF3B8C5A.toInt(), 0xFF8A5AD6.toInt(),
                 0xFFC23B5A.toInt(), 0xFFD6A21E.toInt(), 0xFF2AA7A0.toInt(), 0xFF6C7A89.toInt())
+            // A Home view's icons, as column and row of the Applications drawing's grid: two arrangements.
+            val HOME = listOf(
+                listOf(3 to 0, 3 to 1, 0 to 2, 1 to 2, 3 to 2, 2 to 3, 0 to 4, 1 to 4, 2 to 4, 3 to 4),
+                listOf(3 to 1, 0 to 2, 2 to 2, 1 to 3, 3 to 3, 0 to 4, 1 to 4, 2 to 4, 3 to 4))
             // The three widget screens: blocks x, y, w, h and their colour.
             class B(val x: Float, val y: Float, val w: Float, val h: Float, val color: Int)
             val WIDGETS = listOf(

@@ -352,4 +352,88 @@ class LauncherBackupTest {
         assertEquals(saved, restored)
         assertEquals(setOf("com.a/com.a.Main", "com.b/com.b.Main"), AppTweaks.parseSet(restored["hidden"] as String))
     }
+
+    // ---------------------------------------------------------------- Home views
+
+    private val pane0 = """{"label":"of a later version","items":[
+        {"id":"1","type":"app","col":0,"row":0,"app":"com.a/com.a.Main","up":"torch","down":"view:home#1"},
+        {"id":"2","type":"folder","col":1,"row":0,"name":"Games","apps":["com.b/com.b.Main","com.gone/com.gone.Main"],"up":"search"},
+        {"id":"3","type":"widget","col":0,"row":1,"cols":4,"rows":2,"widget":21},
+        {"id":"4","type":"widget","col":0,"row":3,"cols":2,"rows":2,"widget":22,"tint":"kept"},
+        {"id":"5","type":"widget","col":2,"row":3,"cols":2,"rows":2,"widget":23,"pending":"com.wait/com.wait.Widget"},
+        {"id":"6","type":"widget","col":0,"row":5,"widget":24},
+        {"id":"7","type":"app","col":3,"row":0,"app":"com.gone/com.gone.Main"},
+        {"id":"8","type":"sticker","col":2,"row":0,"art":"x"}]}"""
+    private val pane1 = """{"items":[{"id":"1","type":"app","col":2,"row":2,"app":"com.c/com.c.Main"}]}"""
+    private val ask = "com.ask/com.ask.Widget"
+
+    /** Two Home views: applications with swipes, a folder, widgets (one still waiting, one whose provider is gone). */
+    private fun withPanes(edition: String) = Fake(edition, prefs = mutableMapOf(
+        default to mapOf("gesture_deck" to "home#0,events,apps,tasks,home#1;|close;;;", "home_pane_swipes" to "up=search,down=torch"),
+        HomePane.PREFS to mapOf(HomePane.key(0) to pane0, HomePane.key(1) to pane1, "a_key_of_a_later_version" to "kept"),
+        "widgets" to mapOf("widget_items" to "5:4:2"),
+    ), providers = mapOf(5 to clock, 21 to clock, 22 to ask))
+
+    @Test
+    fun homeViewsAreInTheBackupWithTheirWidgets() {
+        val e = entries(backup(withPanes(LauncherBackup.EDITION_STANDALONE)))
+        assertTrue("prefs/${HomePane.PREFS}.json" in e)
+        val w = JSONObject(String(e.getValue("widgets.json")))
+        // 24's provider is gone and it never waited: nothing to bring back
+        assertEquals(setOf("5", "21", "22", "23"), w.keys().asSequence().toSet())
+        assertEquals(ask, w.getJSONObject("22").getString("provider")); assertEquals("page", w.getJSONObject("22").getString("host"))
+        assertEquals("com.wait/com.wait.Widget", w.getJSONObject("23").getString("provider"))
+        assertEquals(4, LauncherBackup.inspect(ByteArrayInputStream(backup(withPanes(LauncherBackup.EDITION_ROM)))).widgets)
+    }
+
+    @Test
+    fun aRestoreBringsHomeViewsBackWithWidgetsBoundOrLeftAsCards() {
+        val to = Fake(LauncherBackup.EDITION_STANDALONE, mayBind = { it == clock })
+        val result = LauncherBackup.restore(ByteArrayInputStream(backup(withPanes(LauncherBackup.EDITION_STANDALONE))), to)
+        val d = to.prefs.getValue(default)
+        assertEquals("home#0,events,apps,tasks,home#1;|close;;;", d["gesture_deck"])
+        assertEquals("up=search,down=torch", d["home_pane_swipes"])
+        val stored = to.prefs.getValue(HomePane.PREFS)
+        assertEquals("kept", stored["a_key_of_a_later_version"])
+        assertEquals(HomePane.parse(pane1), HomePane.parse(stored[HomePane.key(1)] as String))
+
+        val p = HomePane.parse(stored[HomePane.key(0)] as String)
+        val was = HomePane.parse(pane0)
+        // applications (one not installed), the folder, their swipes and what a later version added: as they were
+        for (id in listOf("1", "2", "7", "8")) assertEquals(was.item(id)!!.copy(raw = ""), p.item(id)!!.copy(raw = ""))
+        assertEquals(HomeTarget.View(GestureDeck.Card(GestureDeck.Type.HOME, 1)), p.item("1")!!.down)
+        assertEquals("x", JSONObject(p.item("8")!!.raw).getString("art"))
+        assertEquals("of a later version", JSONObject(stored[HomePane.key(0)] as String).getString("label"))
+        // every widget has a new id and its place and size; the old ids are nowhere
+        val ids = to.bound.entries.associate { it.value to it.key }
+        val w3 = p.item("3")!!
+        assertEquals(clock, to.bound[w3.widget]); assertNull(w3.pending)
+        assertEquals(listOf(0, 1, 4, 2), listOf(w3.col, w3.row, w3.cols, w3.rows))
+        // Android did not let this one be added without asking: a card to tap, its provider noted on the item
+        val w4 = p.item("4")!!
+        assertEquals(ask, w4.pending); assertTrue(w4.widget >= 100); assertFalse(w4.widget in to.bound)
+        assertEquals("kept", JSONObject(w4.raw).getString("tint"))
+        // one that was already waiting when the backup was made still waits
+        val w5 = p.item("5")!!
+        assertEquals("com.wait/com.wait.Widget", w5.pending); assertTrue(w5.widget >= 100)
+        assertEquals(listOf(2, 3, 2, 2), listOf(w5.col, w5.row, w5.cols, w5.rows))
+        // the one with nothing to bring back is gone
+        assertNull(p.item("6"))
+        assertEquals(4, listOf(w3.widget, w4.widget, w5.widget, (to.prefs.getValue("widgets")["widget_items"] as String).substringBefore(':').toInt()).toSet().size)
+        assertTrue(ids.isNotEmpty())
+        assertEquals(2, result.widgetsReady); assertEquals(2, result.widgetsWaiting)
+    }
+
+    @Test
+    fun aRestoredHomeViewBacksUpTheSameAgain() {
+        val first = Fake(LauncherBackup.EDITION_STANDALONE)
+        LauncherBackup.restore(ByteArrayInputStream(backup(withPanes(LauncherBackup.EDITION_STANDALONE))), first)
+        // the restored launcher, as a source: its widgets by their new ids
+        val again = Fake(LauncherBackup.EDITION_STANDALONE, prefs = first.prefs, providers = first.bound)
+        val second = Fake(LauncherBackup.EDITION_STANDALONE)
+        LauncherBackup.restore(ByteArrayInputStream(backup(again)), second)
+        fun shape(f: Fake) = HomePane.parse(f.prefs.getValue(HomePane.PREFS)[HomePane.key(0)] as String).items.map { it.copy(raw = "", widget = if (it.widget >= 0) 0 else -1) }
+        assertEquals(shape(first), shape(second))
+        assertEquals(7, shape(second).size)
+    }
 }

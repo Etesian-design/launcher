@@ -60,11 +60,47 @@ class GestureDeckTest {
         assertEquals(n9, GestureDeck.parse(noTasks.serialise()))       // an invalid deck never loads
         val fixed = noTasks.setHookCard(Edge.TOP, Card(Type.TASKS))
         assertTrue(fixed.valid)
-        assertEquals(0, n9.nextWidgets())
+        assertEquals(0, n9.next(Type.WIDGETS))
         val w = n9.withCards(listOf(Card(Type.WIDGETS, 0)) + n9.cards).setHookCard(Edge.RIGHT, Card(Type.WIDGETS, 1))
-        assertEquals(2, w.nextWidgets())
+        assertEquals(2, w.next(Type.WIDGETS))
         assertFalse(w.onDeck(Card(Type.WIDGETS, 1)))
         assertEquals(w, GestureDeck.parse(w.serialise()))
+    }
+
+    /** Home (2026-12-22): not there until added; several, each its own; no other card is limited by it. */
+    @Test fun homeViewsAreAddedSeveralTimesAndNeverByDefault() {
+        assertFalse(n9.placed(Type.HOME))
+        assertFalse(Type.HOME.required); assertTrue(Type.HOME.multi)
+        assertEquals(0, n9.next(Type.HOME))
+        val d = n9.withCards(listOf(Card(Type.HOME, 0)) + n9.cards + Card(Type.HOME, 1) + Card(Type.WIDGETS, 0) + Card(Type.WIDGETS, 1))
+            .setHookCard(Edge.LEFT, Card(Type.HOME, 2))
+        assertTrue(d.valid)
+        assertEquals("home#0,events,apps,tasks,home#1,widgets#0,widgets#1;|close;home#2|;|;|", d.serialise())
+        assertEquals(d, GestureDeck.parse(d.serialise()))
+        assertEquals(3, d.next(Type.HOME)); assertEquals(2, d.next(Type.WIDGETS))      // each type counts its own
+        assertTrue(d.onDeck(Card(Type.HOME, 1))); assertFalse(d.onDeck(Card(Type.HOME, 2)))
+        assertEquals(mapOf(Edge.LEFT to Card(Type.HOME, 2)), d.swipeOnly)
+        assertEquals(Result.SwipeView(Card(Type.HOME, 2)), d.swipe(Edge.LEFT, onHome = true))
+        // a Home view may be the only one beside the two that must be somewhere
+        assertTrue(n9.withCards(listOf(Card(Type.HOME, 0))).setHookCard(Edge.BOTTOM, Card(Type.APPS)).setHookCard(Edge.TOP, Card(Type.TASKS)).valid)
+        // the same card twice in a stored deck is once
+        assertEquals(listOf(Card(Type.HOME, 1), Card(Type.APPS), Card(Type.TASKS)), GestureDeck.parse("home#1,apps,home#1,tasks;;;;").cards)
+        assertEquals(Card(Type.HOME, 0), GestureDeck.parse("home,apps,tasks;;;;").cards.first())
+    }
+
+    /** Decks stored before there were Home views load as they were. */
+    @Test fun olderStoredDecksStillLoad() {
+        for (old in listOf("events,apps,tasks;|close;;;", "events,apps,tasks,widgets#0;|close;;;", "widgets#1,apps,tasks,glance;|status;widgets#0|;|back;events|torch+media",
+            "apps;|close;;;tasks|", "events,apps,tasks;|close;glance|back+torch;;")) {
+            val d = GestureDeck.parse(old)
+            assertTrue(old, d.valid)
+            assertFalse(old, d.placed(Type.HOME))
+            assertEquals(old, old.substringBefore(';'), d.cards.joinToString(","))
+            assertEquals(d, GestureDeck.parse(d.serialise()))
+        }
+        // one finger's cards under two fingers' hooks, a Home view on one of them
+        val two = GestureDeck.withHooks(n9, "|close;home#0|;;")
+        assertEquals(Card(Type.HOME, 0), two.hook(Edge.LEFT).card); assertEquals(n9.cards, two.cards)
     }
 
     @Test fun oneCardDoesNotLoop() {

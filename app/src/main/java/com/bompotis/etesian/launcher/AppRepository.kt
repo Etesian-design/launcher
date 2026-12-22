@@ -41,9 +41,14 @@ object AppRepository {
         val app = ctx.applicationContext
         executor.execute {
             val result = load(app)
-            main.post { apps = result; done(result) }
+            main.post { apps = result; done(result); watchers.toList().forEach { it() } }
         }
     }
+
+    /** Told, on the main thread, each time [apps] has been read again: the Home views show them too ([HomePanePage]). */
+    private val watchers = LinkedHashSet<() -> Unit>()
+    fun watch(w: () -> Unit) { watchers += w }
+    fun unwatch(w: () -> Unit) { watchers -= w }
 
     private fun load(ctx: Context): List<AppInfo> {
         IconFactory.style = Prefs.iconShape(ctx)

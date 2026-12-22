@@ -32,10 +32,14 @@ import java.io.ByteArrayOutputStream
  * The grid's edit mode → tap an application: its name and its icon in the grid, each with Reset. The icon is one of
  * an installed icon pack's (any pack, not only the chosen one) or a picture from the phone (the system's photo
  * picker). Kept by [AppRepository.setCustom]; the grid reads them when it shows again. Always the launcher's own page.
+ * Opened from an icon on a Home view it also has that icon's own swipe up and swipe down there ([HomePane.Item]).
  */
 class AppEditActivity : Activity() {
     companion object {
         const val EXTRA_COMPONENT = "component"
+        /** Opened from an icon on a Home view ([HomePanePage]): the view's variant and the icon's id there. */
+        const val EXTRA_PANE = "pane"
+        const val EXTRA_ITEM = "item"
         private const val REQ_PICTURE = 1
         /** A picture is kept at this size (the largest icon is 70dp), as a JPEG: the tile shape cuts its corners. */
         private const val PICTURE_PX = 192
@@ -79,6 +83,11 @@ class AppEditActivity : Activity() {
     private fun back() { if (choosing) showPage() else { commitName(); finish() } }
 
     private fun custom() = AppRepository.custom(this)
+
+    private val pane get() = intent.getIntExtra(EXTRA_PANE, -1)
+    /** The icon on a Home view this page was opened from, as it is stored now. */
+    private fun paneItem() = intent.getStringExtra(EXTRA_ITEM)?.takeIf { pane >= 0 }
+        ?.let { HomePane.load(this, pane).item(it) }?.takeIf { it.kind == HomePane.Kind.APP }
 
     /** The name field's text becomes the name; empty, or the application's own, is no custom name. */
     private fun commitName() {
@@ -164,6 +173,19 @@ class AppEditActivity : Activity() {
         })
         body.addView(row("Choose a picture", "A picture from the phone, cut to the icon shape") { pickPicture() })
         if (c?.icon != null) body.addView(reset("Reset icon") { setIcon(null) })
+
+        paneItem()?.let { item ->
+            body.addView(N9.header(this, "Swipes on this icon"))
+            body.addView(N9.note(this, "On the Home view it is on. A tap still opens the application."))
+            for (d in HomePane.Dir.entries) body.addView(row(d.title, HomeTargetPicker.title(this, item.swipe(d))) {
+                commitName()
+                HomeTargetPicker.show(this, "$original: ${d.title.lowercase()}", "Swipe") { t ->
+                    HomePane.save(this, pane, HomePane.load(this, pane).withSwipe(item.id, d, t))
+                    name = null
+                    showPage()
+                }
+            })
+        }
 
         content.removeAllViews()
         content.addView(LinearLayout(this).apply {

@@ -12,6 +12,8 @@ package com.bompotis.etesian.launcher
  * - A card not on the deck, on a hook: a view only that swipe opens, like an app but never in the task list; its own
  *   swipe again goes home.
  * - The same card may sit on several hooks; each Widgets card has its own widgets ([Card.variant]).
+ * - Home (2026-12-22, owner): a free view of applications, folders and widgets ([HomePane]); like Widgets it can be
+ *   added several times, each with its own contents. Not there until added.
  * - Status menu is a view and an action in one, top only; it replaces the status-bar tap.
  * - Actions and shortcuts (2026-11-27, owner). An action runs at the end of the swipe and changes nothing else: it
  *   goes with a card and other actions (Close app). A shortcut replaces the swipe: it answers the finger at once (the
@@ -29,9 +31,10 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
 
     enum class Type(val id: String, val title: String) {
         EVENTS("events", "Events"), APPS("apps", "Applications"), TASKS("tasks", "Task list"),
-        WIDGETS("widgets", "Widgets"), GLANCE("glance", "Glance news");
+        WIDGETS("widgets", "Widgets"), GLANCE("glance", "Glance news"), HOME("home", "Home");
         val required get() = this == APPS || this == TASKS
-        val multi get() = this == WIDGETS
+        /** May be on the deck several times, each card with its own contents ([Card.variant]). */
+        val multi get() = this == WIDGETS || this == HOME
         companion object { fun of(id: String) = entries.firstOrNull { it.id == id } }
     }
 
@@ -121,8 +124,9 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
     }
     fun removeAction(e: Edge, a: Action) = withHook(e, hook(e).copy(actions = hook(e).actions - a))
     fun setHookCard(e: Edge, c: Card?) = withHook(e, if (hook(e).alone) Hook(c) else hook(e).copy(card = c))
-    fun nextWidgets(): Int {
-        val used = (cards + hooks.values.mapNotNull { it.card }).filter { it.type == Type.WIDGETS }.map { it.variant }.toSet()
+    /** The variant a new card of [t] gets (a type that can be added several times): the first not in use. */
+    fun next(t: Type): Int {
+        val used = (cards + hooks.values.mapNotNull { it.card }).filter { it.type == t }.map { it.variant }.toSet()
         return generateSequence(0) { it + 1 }.first { it !in used }
     }
 

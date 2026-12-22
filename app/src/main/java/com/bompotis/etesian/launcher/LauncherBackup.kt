@@ -16,6 +16,7 @@ import java.util.zip.ZipOutputStream
  *     prefs/<name>.json    one per SharedPreferences file: every key with its type, known to this version or not
  *     secure.json          the Settings.Secure "etesian_*" settings (the ROM keeps many of its choices there)
  *     widgets.json         widget id → its provider and host: ids do not carry to another install, the providers do
+ *                          (the Widgets views' and the Home views' widgets are both host "page")
  *     files/<dir>/<name>   the pictures the launcher keeps itself (wallpapers and backgrounds, standby pictures)
  *
  * Plain streams in and out: the launcher's side is [Source] and [Target] ([BackupActivity] on a phone, fakes in the
@@ -264,16 +265,21 @@ object LauncherBackup {
                 (provider(id) ?: p["$WIDGET_PENDING$id"] as? String)?.let { out[id] = Widget(it, HOST_PAGE) }
             }
         }
+        // The Home views' widgets ([HomePane]): one that waits for the user has its provider on the item.
+        paneWidgets(prefs).forEach { w -> (provider(w.widget) ?: w.pending)?.let { out[w.widget] = Widget(it, HOST_PAGE) } }
         prefs.filterKeys { it.endsWith("_preferences") }.values.flatMap { ids(it[Prefs.BREEZE_WIDGETS], ',') }
             .forEach { id -> provider(id)?.let { out[id] = Widget(it, HOST_BREEZE) } }
         ids(prefs[DESKTOP_PREFS]?.get(DESKTOP_WIDGETS), ';').forEach { id -> provider(id)?.let { out[id] = Widget(it, HOST_DESKTOP) } }
         return out
     }
 
+    private fun paneWidgets(prefs: Map<String, Map<String, Any>>) = prefs[HomePane.PREFS].orEmpty().filterKeys(HomePane::isKey).values
+        .flatMap { HomePane.parse(it as? String).items }.filter { it.kind == HomePane.Kind.WIDGET }
+
     /**
      * The saved preferences with every widget id replaced by its new one ([bound], by old id). On the Widgets views a
      * widget keeps its place and size whatever happened: one that is not [Bound.ready] becomes a placeholder, its
-     * provider noted under [WIDGET_PENDING]. Elsewhere (Breeze's menu, the desktop) only ready widgets stay. The
+     * provider noted under [WIDGET_PENDING]. The Home views' widgets the same, the provider noted on the item. Elsewhere (Breeze's menu, the desktop) only ready widgets stay. The
      * launcher's own widgets keep their setup under the new id.
      */
     fun remapWidgets(prefs: Map<String, Map<String, Any>>, widgets: Map<Int, Widget>, bound: Map<Int, Bound>): Map<String, Map<String, Any>> {
@@ -292,6 +298,14 @@ object LauncherBackup {
                         if (!b.ready) widgets[old]?.let { out["$WIDGET_PENDING${b.id}"] = it.provider }
                     }
                 }
+            }
+            if (name == HomePane.PREFS) values.filter { HomePane.isKey(it.key) && it.value is String }.forEach { (k, v) ->
+                val pane = HomePane.parse(v as String)
+                out[k] = pane.copy(items = pane.items.mapNotNull { i ->
+                    if (i.kind != HomePane.Kind.WIDGET) return@mapNotNull i
+                    val b = bound[i.widget] ?: return@mapNotNull null
+                    i.copy(widget = b.id, pending = if (b.ready) null else widgets[i.widget]?.provider)
+                }).serialise()
             }
             if (name.endsWith("_preferences") && values[Prefs.BREEZE_WIDGETS] is String)
                 out[Prefs.BREEZE_WIDGETS] = entries(values[Prefs.BREEZE_WIDGETS], ',', placeholders = false)

@@ -1,6 +1,7 @@
 // Etesian launcher as built into the ROM. Compiled against the platform's
 // internal APIs (gesture input monitor, recents animations, task listeners),
-// which the Gradle build can't see. Gradle still builds it as a plain app.
+// which the Gradle build can't see. Gradle still builds it as a plain app,
+// with app/src/standalone in place of app/src/platform.
 android_app {
     name: "EtesianLauncher",
     srcs: [
@@ -101,4 +102,35 @@ android_app {
     dex_preopt: {
         enabled: false,
     },
+}
+
+// Permissions for EtesianLauncher.
+prebuilt_etc {
+    name: "privapp_allowlist_com.bompotis.etesian.launcher.xml",
+    src: "permissions/privapp_allowlist_com.bompotis.etesian.launcher.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+// Permissions for EtesianSettings.
+prebuilt_etc {
+    name: "privapp_allowlist_com.bompotis.etesian.settings.xml",
+    src: "permissions/privapp_allowlist_com.bompotis.etesian.settings.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+// The standby screen's minute alarm runs in deep Doze (power-save allowlist).
+prebuilt_etc {
+    name: "sysconfig_com.bompotis.etesian.launcher.xml",
+    src: "permissions/sysconfig_com.bompotis.etesian.launcher.xml",
+    sub_dir: "sysconfig",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "default-permissions_com.bompotis.etesian.launcher.xml",
+    src: "permissions/default-permissions_com.bompotis.etesian.launcher.xml",
+    sub_dir: "default-permissions",
+    system_ext_specific: true,
 }

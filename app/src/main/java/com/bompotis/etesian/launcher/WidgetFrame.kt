@@ -188,6 +188,13 @@ internal open class WidgetFrame(
         longPressed = true
         hold.run()
     }
+    /**
+     * The page's hold opened a menu on this frame instead of edit mode: the frame keeps the gesture, so its content
+     * does not take the finger lifting for a tap, and [pickUp] carries on from here if the finger moves on.
+     */
+    fun holdForMenu() { longPressed = true }
+    /** That finger lifted with nothing picked up. */
+    fun letGo() { if (!editing) longPressed = false }
     /** In edit mode a frame moves only after a short hold; moving sooner scrolls the page. */
     private var held = false
     private val hold = Runnable {

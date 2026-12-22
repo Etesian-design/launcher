@@ -90,6 +90,55 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     }
     private fun showNotes() = adapter.notifyItemRangeChanged(0, rows.size, "note")
 
+    // ---- the hold menu (Applications → Shortcuts on long press, [AppMenu]) ----
+    private var appMenus = Prefs.appMenus(context)
+    /** The cell held with its menu open while the finger is still down: moving on from there is edit mode's drag. */
+    private var menuHold: RecyclerView.ViewHolder? = null
+    private var menuDialog: android.app.Dialog? = null
+    private var touchX = 0f
+    private var touchY = 0f
+    private var touchDownY = 0f
+    private var holdX = 0f
+    private var holdY = 0f
+
+    /** A hold on [app]'s [cell]: its menu. [held]: its cell in the grid, which the same finger may still drag. */
+    private fun appMenu(app: AppInfo, cell: View, held: RecyclerView.ViewHolder?) {
+        N9Sounds.longPress(cell)
+        menuHold = held; holdX = touchX; holdY = touchY
+        // The finger is still down: the views beside this one, and the pull to search, leave it alone.
+        if (held != null) requestDisallowInterceptTouchEvent(true)
+        menuDialog?.dismiss()
+        menuDialog = showAppMenu(context, app, cell, edit = if (app.user == me) ({ edit(app) }) else null, editHome = { setEditMode(true) })
+    }
+
+    /** The finger that opened a menu moves on: the menu goes, and the icon is dragged in edit mode as a hold always did. */
+    private fun menuTouch(e: MotionEvent) {
+        touchX = e.x; touchY = e.y
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { touchDownY = e.y; menuHold = null }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> menuHold = null
+            MotionEvent.ACTION_MOVE -> {
+                val h = menuHold ?: return
+                // Also before the list would take the same movement for a scroll (its own slop, from where the finger came down).
+                if (abs(e.x - holdX) <= slop && abs(e.y - holdY) <= slop && abs(e.y - touchDownY) <= slop) return
+                menuHold = null
+                menuDialog?.dismiss(); menuDialog = null
+                setEditMode(true)
+                if (openFolder == null) touchHelper.startDrag(h)
+            }
+        }
+    }
+
+    /** Whether an application's icon (in the grid, or in the open folder) is at this place of the list. */
+    private fun appAt(e: MotionEvent): Boolean {
+        val child = list.findChildViewUnder(e.x, e.y) ?: return false
+        return when (val h = list.getChildViewHolder(child)) {
+            is Holder -> rows.getOrNull(h.bindingAdapterPosition) is GridEntry.App
+            is PanelHolder -> h.panel.appAt(e.rawX, e.rawY)
+            else -> false
+        }
+    }
+
     /** The folder shown open under its row, if any. */
     private var openFolder: GridEntry.Folder? = null
     /** The folder an application being dragged is over (it goes in when dropped). */
@@ -307,6 +356,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             // N9: a long-press anywhere (icon, label, gap, empty space, an open folder) puts the
             // grid in edit mode; icons also start dragging from their own long-click.
             override fun onLongPress(e: MotionEvent) {
+                // Shortcuts on long press: a hold on an application is its menu's (the cell's own hold shows it).
+                if (appMenus && !editMode && appAt(e)) return
                 if (!editMode && !searching) {
                     N9Sounds.longPress(list)
                     setEditMode(true)
@@ -314,7 +365,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             }
         })
         list.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
-            override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean { tap.onTouchEvent(e); return false }
+            override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean { tap.onTouchEvent(e); menuTouch(e); return false }
         })
         setOnClickListener { exitModes() }
         setOnLongClickListener { if (!editMode && !searching) setEditMode(true); true }
@@ -336,6 +387,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     }
     override fun onDetachedFromWindow() {
         EventsStore.removeListener(notesChanged)
+        menuHold = null; menuDialog?.dismiss(); menuDialog = null
         launcherApps.unregisterCallback(callback); runCatching { context.unregisterReceiver(privateReceiver) }; super.onDetachedFromWindow()
     }
 
@@ -409,6 +461,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
                 if (now != items) { items = now; adapter.notifyDataSetChanged() }
             }
         }
+        appMenus = Prefs.appMenus(context)
         val notes = Prefs.noteBadges(context)
         if (notes != noteMode) { noteMode = notes; noteCounts = EventsStore.counts; showNotes() }
         searchEnabled = Prefs.searchEnabled(context)
@@ -848,6 +901,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             }
             h.root.setOnLongClickListener {
                 if (searching) return@setOnLongClickListener false
+                val held = rows.getOrNull(h.bindingAdapterPosition)
+                if (appMenus && !editMode && held is GridEntry.App) { appMenu(held.app, h.root, h); return@setOnLongClickListener true }
                 if (!editMode) {
                     N9Sounds.longPress(h.root)
                     setEditMode(true)
@@ -931,7 +986,10 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             FolderPanel.Look(dp(iconDp.toFloat()), AppTweaks.nameSizeSp(4, nameSize), showNames),
             badge = { editMode && it.removable }, onBadge = ::uninstall,
             onTap = { app, cell -> if (!editMode) launch(app, cell) else if (!f.private) edit(app) },
-            onHold = { app, cell -> if (!f.private) { N9Sounds.longPress(cell); takeOut(f, app) } })
+            onHold = { app, cell ->
+                if (appMenus && !editMode) appMenu(app, cell, null)
+                else if (!f.private) { N9Sounds.longPress(cell); takeOut(f, app) }
+            })
         h.panel.notes(noteMode) { if (editMode) 0 else noteCount(it) }
     }
 

@@ -1162,6 +1162,9 @@ class SettingsActivity : AppCompatActivity() {
             // From the notifications the Events view already has; nothing new to allow.
             list(gridCat, Prefs.NOTE_BADGES, "Notification badges", arrayOf("Off", "Dot", "Number"),
                 arrayOf(Badges.OFF, Badges.DOT, Badges.NUMBER), Badges.OFF)
+            switch(gridCat, Prefs.APP_MENUS, "Shortcuts on long press",
+                "A hold on an application opens a menu: its shortcuts, Edit, App info and Edit home screen. " +
+                "A hold on empty space still starts edit mode", false)
             switch(search, Prefs.SEARCH_HIDDEN, "Find hidden applications in search",
                 "A search also shows the applications you have hidden", false).also { if (section == "apps") it.dependency = Prefs.SEARCH_ENABLED }
             // Applications → Hidden applications: every application with a switch; on is hidden.

@@ -31,6 +31,7 @@ class ViewsEditorDeviceTest : DeviceKit() {
     private val service = ComponentName(ctx, GestureService::class.java).flattenToString()
 
     @After fun leave() {
+        prefs.edit().clear().commit()
         shell("settings delete secure enabled_accessibility_services")
         settings?.let { s -> inst.runOnMainSync { s.finish() } }
         home?.let { h -> inst.runOnMainSync { h.finish() } }

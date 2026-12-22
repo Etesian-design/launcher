@@ -40,6 +40,8 @@ class BadgesDeviceTest : DeviceKit() {
 
     @After fun leave() {
         nm.cancelAll()
+        // nothing of this test stays set for the tests after it
+        prefs.edit().clear().commit(); appsPrefs.edit().clear().commit(); panes.edit().clear().commit()
         home?.let { h -> inst.runOnMainSync { h.finish() } }
     }
 

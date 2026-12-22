@@ -115,7 +115,9 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
     private val appsChanged = { refresh() }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); AppRepository.watch(appsChanged); EventsStore.addListener(notesChanged); refresh() }
     override fun onDetachedFromWindow() {
-        AppRepository.unwatch(appsChanged); EventsStore.removeListener(notesChanged); removeCallbacks(editHold); super.onDetachedFromWindow()
+        AppRepository.unwatch(appsChanged); EventsStore.removeListener(notesChanged); removeCallbacks(editHold)
+        menuFrame = null; menuDialog?.dismiss(); menuDialog = null
+        super.onDetachedFromWindow()
     }
 
     // ---- notification badges (Applications → Notification badges, [Badges]), as in the Applications view ----
@@ -456,7 +458,35 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
     private var swipeArmed = false
     /** A swipe ran: the rest of this touch is nobody's. */
     private var swiped = false
+    // ---- the hold menu (Applications → Shortcuts on long press, [AppMenu]) ----
+    /** The icon held with its menu open while the finger is still down: moving on from there picks it up in edit mode. */
+    private var menuFrame: Frame? = null
+    private var menuDialog: android.app.Dialog? = null
+    private var lastX = 0f
+    private var lastY = 0f
+    private var holdX = 0f
+    private var holdY = 0f
+
+    private fun appMenu(app: AppInfo, from: View, item: String?) {
+        N9Sounds.longPress(this)
+        menuDialog?.dismiss()
+        menuDialog = showAppMenu(context, app, from, edit = if (app.user == me) ({ editApp(app, item) }) else null,
+            editHome = { closeFolder(animate = false); enterEdit() })
+    }
+
     private val editHold = Runnable {
+        val held = holdFrame
+        val item = held?.let { f -> shown.firstOrNull { it.id == f.item } }
+        val app = item?.takeIf { it.kind == HomePane.Kind.APP }?.let { apps[it.app] }
+        if (held != null && app != null && Prefs.appMenus(context)) {
+            // A hold on an application: its menu. The finger is still down, and may carry the icon off yet.
+            swipeArmed = false
+            menuFrame = held; holdX = lastX; holdY = lastY
+            held.holdForMenu()
+            parent?.requestDisallowInterceptTouchEvent(true)
+            appMenu(app, held, item.id)
+            return@Runnable
+        }
         N9Sounds.longPress(this)
         closeFolder(animate = false)
         enterEdit()
@@ -469,6 +499,8 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
             MotionEvent.ACTION_DOWN -> {
                 removeCallbacks(editHold)
                 swiped = false; swipeArmed = false; swipeItem = null
+                menuFrame = null
+                lastX = ev.rawX; lastY = ev.rawY
                 downX = ev.rawX; downY = ev.rawY
                 val idle = !editMode && openFolder == null
                 holdFrame = if (idle) frameAt(ev.rawX, ev.rawY) else null
@@ -483,6 +515,15 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
             }
             MotionEvent.ACTION_MOVE -> {
                 if (swiped) return true
+                lastX = ev.rawX; lastY = ev.rawY
+                menuFrame?.let { f ->
+                    if (abs(ev.rawX - holdX) <= slop && abs(ev.rawY - holdY) <= slop) return@let
+                    // The finger that opened a menu moves on: the menu goes, and the icon is carried in edit mode.
+                    menuFrame = null
+                    menuDialog?.dismiss(); menuDialog = null
+                    enterEdit()
+                    f.pickUp()
+                }
                 val dx = ev.rawX - downX; val dy = ev.rawY - downY
                 if (abs(dx) > slop || abs(dy) > slop) removeCallbacks(editHold)
                 if (swipeArmed && ev.pointerCount == 1) HomePane.swipeOf(dx, dy, resources.displayMetrics.density)?.let { dir ->
@@ -500,6 +541,10 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(editHold)
                 if (swiped) { swiped = false; return true }
+                menuFrame?.let { f ->
+                    menuFrame = null
+                    return super.dispatchTouchEvent(ev).also { f.letGo() }
+                }
             }
         }
         return super.dispatchTouchEvent(ev)
@@ -625,6 +670,7 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
             onTap = { app, cell -> if (!editMode) launchApp(context, app, cell) else editApp(app, null) },
             // Held: out of the folder, on to the view (as in Applications).
             onHold = { app, cell ->
+                if (Prefs.appMenus(context) && !editMode) { appMenu(app, cell, null); return@bind }
                 N9Sounds.longPress(cell)
                 live().takeOut(f.id, app.component.flattenToString(), board())?.let(::commit) ?: noRoom()
             })

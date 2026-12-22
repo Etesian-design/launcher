@@ -141,6 +141,21 @@ class LauncherBackupTest {
         assertNull(to.prefs.getValue(default)[Prefs.NOTE_BADGES])
     }
 
+    /** Applications → Shortcuts on long press, a switch of the default file: saved and brought back as a switch. */
+    @Test
+    fun shortcutsOnLongPressIsInTheBackup() {
+        val from = Fake(LauncherBackup.EDITION_ROM, prefs = mutableMapOf(default to mapOf(Prefs.APP_MENUS to true)))
+        for (edition in listOf(LauncherBackup.EDITION_STANDALONE, LauncherBackup.EDITION_ROM)) {
+            val to = Fake(edition, prefs = mutableMapOf(default to mapOf(Prefs.APP_MENUS to false)))
+            LauncherBackup.restore(ByteArrayInputStream(backup(from)), to)
+            assertEquals(true, to.prefs.getValue(default)[Prefs.APP_MENUS])
+        }
+        val off = Fake(LauncherBackup.EDITION_ROM, prefs = mutableMapOf(default to mapOf(Prefs.APP_MENUS to false)))
+        val to = Fake(LauncherBackup.EDITION_STANDALONE, prefs = mutableMapOf(default to mapOf(Prefs.APP_MENUS to true)))
+        LauncherBackup.restore(ByteArrayInputStream(backup(off)), to)
+        assertEquals(false, to.prefs.getValue(default)[Prefs.APP_MENUS])
+    }
+
     @Test
     fun aRestoreBringsBackEveryValueWithItsType() {
         val from = setup(LauncherBackup.EDITION_STANDALONE)

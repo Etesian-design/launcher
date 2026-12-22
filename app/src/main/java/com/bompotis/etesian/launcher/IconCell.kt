@@ -120,6 +120,38 @@ internal fun launchApp(context: Context, app: AppInfo, from: View) {
 }
 
 /**
+ * The menu a hold on [app]'s icon [from] opens (Applications → Shortcuts on long press, [AppMenu]): its shortcuts, Edit
+ * ([edit]; null for an application whose name and icon can't be changed), App info and Edit home screen ([editHome]).
+ * Android gives an application's shortcuts to the default home app only: anywhere else the menu is the same without them.
+ */
+internal fun showAppMenu(context: Context, app: AppInfo, from: View, edit: (() -> Unit)?, editHome: () -> Unit): android.app.Dialog {
+    val la = context.getSystemService(LauncherApps::class.java)
+    val pkg = app.component.packageName
+    val found = runCatching {
+        if (!la.hasShortcutHostPermission()) null
+        else la.getShortcuts(LauncherApps.ShortcutQuery().setPackage(pkg).setActivity(app.component)
+            .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC), app.user)
+    }.getOrNull()
+    val rows = AppMenu.rows(found?.map {
+        AppMenu.Found(it.id, (it.shortLabel ?: it.longLabel)?.toString().orEmpty(), it.isDeclaredInManifest, it.rank, it.isEnabled)
+    }, own = edit != null)
+    val icon = from.findViewWithTag<View>("icon") ?: from
+    fun bounds() = IntArray(2).also { icon.getLocationOnScreen(it) }.let { Rect(it[0], it[1], it[0] + icon.width, it[1] + icon.height) }
+    return N9Sheet.show(context, rows.map { r ->
+        N9Sheet.Item(AppMenu.title(r), AppMenu.subtitle(r)) {
+            when (r) {
+                is AppMenu.Row.Shortcut -> runCatching {
+                    la.startShortcut(pkg, r.id, bounds(), ActivityOptions.makeScaleUpAnimation(icon, 0, 0, icon.width, icon.height).toBundle(), app.user)
+                }.onSuccess { RunningApps.touch(context, pkg) }
+                AppMenu.Row.Edit -> edit?.invoke()
+                AppMenu.Row.Info -> runCatching { la.startAppDetailsActivity(app.component, app.user, bounds(), null) }
+                AppMenu.Row.EditHome -> editHome()
+            }
+        }
+    }, title = app.label, label = "Application menu")
+}
+
+/**
  * An open folder: the rule with its notch pointing at the folder, the name (a field while editing), and the folder's
  * applications as cells. [rename] hears the name once the user is done with it.
  */
@@ -137,6 +169,15 @@ internal class FolderPanel(ctx: Context, private val rename: (String) -> Unit) {
     val apps = GridLayout(ctx)
     /** The cells shown, with their applications: the badges change while the panel is open. */
     private var cells: List<Pair<AppInfo, IconCell>> = emptyList()
+
+    /** Whether an application's cell is at this place on the screen. */
+    fun appAt(rawX: Float, rawY: Float): Boolean {
+        val at = IntArray(2)
+        return root.isShown && cells.any { (_, c) ->
+            c.root.getLocationOnScreen(at)
+            rawX >= at[0] && rawX < at[0] + c.root.width && rawY >= at[1] && rawY < at[1] + c.root.height
+        }
+    }
 
     /** Each application's notification badge ([IconCell.note]); [count]: how many it has now. */
     fun notes(mode: String, count: (AppInfo) -> Int) = cells.forEach { (app, c) -> c.note(mode, count(app)) }

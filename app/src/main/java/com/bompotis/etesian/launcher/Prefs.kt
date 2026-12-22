@@ -148,6 +148,9 @@ object Prefs {
     /** Applications → Notification badges: [Badges.OFF] (a fresh phone), [Badges.DOT] or [Badges.NUMBER]. */
     const val NOTE_BADGES = "note_badges"
     fun noteBadges(ctx: Context) = of(ctx).getString(NOTE_BADGES, Badges.OFF) ?: Badges.OFF
+    /** Applications → Shortcuts on long press: a hold on an application opens its menu ([AppMenu]), not edit mode. */
+    const val APP_MENUS = "app_menus"
+    fun appMenus(ctx: Context) = of(ctx).getBoolean(APP_MENUS, false)
     fun appOrder(ctx: Context) = of(ctx).getString(APP_ORDER, AppTweaks.ORDER_MINE) ?: AppTweaks.ORDER_MINE
     fun gridColumns(ctx: Context) = of(ctx).getString(GRID_COLUMNS, "4")!!.toInt()
     /** 0 = automatic spacing. */

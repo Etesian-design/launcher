@@ -14,8 +14,8 @@ app without them: Android does not give them to an app you install.
 
 ## Installing
 
-Download the latest `EtesianLauncher-<version>.apk` from
-[Releases](https://github.com/Etesian-design/launcher/releases) and open it. Each release lists the APK's SHA-256.
+There is no released APK yet for other phones: the launcher is still being prepared for them. Until then it can be
+built from this repository (see Building) and installed.
 Then press Home and choose Etesian, or pick it in Android's Settings under Apps, Default apps, Home app.
 
 On the Etesian ROM the launcher is part of the system and arrives with the ROM's updates.
@@ -40,7 +40,6 @@ APIs.
 ## Contributing
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org) (`npm install` adds the local check).
-`feat` and `fix` commits make a release.
 
 ## Licence
 

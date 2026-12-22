@@ -32,6 +32,9 @@ object GestureActions {
         }
     }
 
+    /** Opens an application by its launcher activity ("package/class"), as a toolbar button does ([HomeTarget.App]). */
+    fun openApp(ctx: Context, component: String) = ToolbarActions.run(ctx, step("app").put("c", component))
+
     private fun step(t: String) = JSONObject().put("t", t)
 
     /** Silent and back: the N9's profile switch between Silent and the ringing profile. */

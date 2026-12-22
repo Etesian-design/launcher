@@ -405,6 +405,23 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         return true
     }
 
+    /** Empty space: outside every icon's cell, with nothing being edited, searched or open. */
+    override fun emptyAt(rawX: Float, rawY: Float): Boolean {
+        if (editMode || searching || openFolder != null) return false
+        val at = IntArray(2).also { list.getLocationOnScreen(it) }
+        return list.findChildViewUnder(rawX - at[0], rawY - at[1]) == null
+    }
+
+    /** The grid has no pinch of its own. */
+    override fun pinchFree() = !editMode && !searching
+
+    /** Opens the search, as pulling the view down does ([HomeTarget.Search]). */
+    fun search() {
+        if (searching) return
+        exitModes()
+        openSearch()
+    }
+
     // ---- pull down to search ----
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {

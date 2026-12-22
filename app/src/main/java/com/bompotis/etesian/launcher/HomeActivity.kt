@@ -508,24 +508,72 @@ open class HomeActivity : ComponentActivity() {
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         if (Platform.edgeGestureActive) return true
         if (edgeViews.isNotEmpty() && edgeSwipeOnHome(ev)) return true
+        watchDoubleTap(ev)
         if (homeSwipes.onTouch(ev)) return true
         return super.dispatchTouchEvent(ev)
+    }
+
+    /** The home view the finger is on: an edge's own view while it is in, else the row's. */
+    private fun shownPage(): HomePage? = edgeViews[sheetPage] ?: pages.getOrNull(pager.currentPage)?.second
+
+    private val doubleTap by lazy {
+        val c = android.view.ViewConfiguration.get(this)
+        HomeTouch.DoubleTap(c.scaledTouchSlop.toFloat(), c.scaledDoubleTapSlop.toFloat())
+    }
+    /** This touch is watched for a double tap: one is assigned ([HomeGestures]). Otherwise nothing looks at it. */
+    private var tapWatched = false
+
+    /**
+     * A double tap on a view's empty space ([HomePage.emptyAt]). Only watches: every touch goes on to the view as
+     * always. Runs once the second tap's touch is over.
+     */
+    private fun watchDoubleTap(ev: android.view.MotionEvent) {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                tapWatched = HomeGestures.get(this, HomeGestures.Gesture.DOUBLE_TAP) != null
+                if (tapWatched) doubleTap.down(ev.eventTime, ev.rawX, ev.rawY, shownPage()?.emptyAt(ev.rawX, ev.rawY) == true)
+                else doubleTap.cancel()
+            }
+            android.view.MotionEvent.ACTION_MOVE -> if (tapWatched) doubleTap.move(ev.rawX, ev.rawY)
+            android.view.MotionEvent.ACTION_POINTER_DOWN, android.view.MotionEvent.ACTION_CANCEL -> doubleTap.cancel()
+            android.view.MotionEvent.ACTION_UP -> if (tapWatched && doubleTap.up(ev.eventTime)) {
+                val t = HomeGestures.get(this, HomeGestures.Gesture.DOUBLE_TAP) ?: return
+                window.decorView.post { runHomeTarget(t) }
+            }
+        }
+    }
+
+    /** What a gesture on the home screen does ([HomeTarget]): [HomeSwipes]' swipes and [HomeGestures]. */
+    private fun runHomeTarget(t: HomeTarget) {
+        window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.GESTURE_END)
+        when (t) {
+            is HomeTarget.Act ->
+                if (t.action == GestureDeck.Action.STATUS) startActivity(Intent(this, StatusMenuActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
+                else GestureActions.run(this, listOf(t.action), false)
+            // a view no longer on the deck or an edge: nothing
+            is HomeTarget.View -> pageOf(t.card).let { id -> if (id in edgeViews || pages.any { it.first == id }) showPage(id) }
+            HomeTarget.Search -> { showPage(PAGE_APPS); apps.search() }
+            HomeTarget.Settings -> startActivity(RemotePrefs.settingsIntent(this))
+            is HomeTarget.App -> GestureActions.openApp(this, t.component)
+        }
     }
 
     /** Two and three finger swipes in the Applications view and the task list (2026-11-27, owner): [HomeSwipes]. */
     private val homeSwipes by lazy {
         HomeSwipeDetector(resources.displayMetrics.density,
-            view = {
-                val shown = edgeViews[sheetPage] ?: pages.getOrNull(pager.currentPage)?.second
-                when (shown) { is AppsPage -> HomeSwipes.View.APPS; is SwitcherPage -> HomeSwipes.View.TASKS; else -> null }
-            },
+            view = { when (shownPage()) { is AppsPage -> HomeSwipes.View.APPS; is SwitcherPage -> HomeSwipes.View.TASKS; else -> null } },
             assigned = { v, n, d -> HomeSwipes.get(this, v, n, d) },
+            pinch = {
+                shownPage()?.pinchFree() == true && (HomeGestures.get(this, HomeGestures.Gesture.PINCH_IN) != null ||
+                    HomeGestures.get(this, HomeGestures.Gesture.PINCH_OUT) != null)
+            },
             forward = { super.dispatchTouchEvent(it) },
-            run = { a ->
-                window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.GESTURE_END)
-                if (a == GestureDeck.Action.STATUS) startActivity(Intent(this, StatusMenuActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
-                else GestureActions.run(this, listOf(a), false)
+            run = ::runHomeTarget,
+            runPinch = { out ->
+                val t = HomeGestures.get(this, if (out) HomeGestures.Gesture.PINCH_OUT else HomeGestures.Gesture.PINCH_IN)
+                if (t != null) runHomeTarget(t)
+                t != null
             })
     }
 

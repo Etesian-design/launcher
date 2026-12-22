@@ -179,6 +179,10 @@ interface HomePage {
     fun onShown() {}
     /** True while the view needs horizontal swipes for itself (e.g. dismissing entries). */
     fun holdsPaging(): Boolean = false
+    /** True where a touch at this place on the screen lands on nothing of the view's, with no mode on ([HomeGestures]' double tap). */
+    fun emptyAt(rawX: Float, rawY: Float): Boolean = false
+    /** True while two fingers pinching here mean nothing to the view itself ([HomeGestures]' pinches). */
+    fun pinchFree(): Boolean = false
 }
 
 /**

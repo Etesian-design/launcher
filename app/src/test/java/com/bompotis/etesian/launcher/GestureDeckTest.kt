@@ -127,7 +127,7 @@ class GestureDeckTest {
 
     @Test fun homeSwipesParse() {
         val m = HomeSwipes.parse("apps.2.up=torch,tasks.3.left=status,apps.2.down=close,bad,apps.3.up=nope")
-        assertEquals(mapOf("apps.2.up" to Action.TORCH, "tasks.3.left" to Action.STATUS), m)
+        assertEquals(mapOf("apps.2.up" to HomeTarget.Act(Action.TORCH), "tasks.3.left" to HomeTarget.Act(Action.STATUS)), m)
         assertEquals("apps.2.up", HomeSwipes.key(HomeSwipes.View.APPS, 2, HomeSwipes.Dir.UP))
     }
 }

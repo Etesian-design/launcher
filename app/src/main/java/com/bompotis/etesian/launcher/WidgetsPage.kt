@@ -203,6 +203,17 @@ class WidgetsPage(private val activity: Activity, private val screen: Int = 0, p
         super.onWindowVisibilityChanged(visibility)
     }
 
+    /** Empty space: off every widget and the Add widget button, while not editing. */
+    override fun emptyAt(rawX: Float, rawY: Float): Boolean {
+        if (editMode || frameAt(rawX, rawY) != null) return false
+        if (addButton.visibility != VISIBLE) return true
+        val at = IntArray(2).also { addButton.getLocationOnScreen(it) }
+        return !(rawX >= at[0] && rawX < at[0] + addButton.width && rawY >= at[1] && rawY < at[1] + addButton.height)
+    }
+
+    /** Widgets take no pinch, and the view has none of its own. */
+    override fun pinchFree() = !editMode
+
     private fun frameAt(rawX: Float, rawY: Float): WidgetFrame? {
         val loc = IntArray(2)
         return frames.values.firstOrNull { f ->

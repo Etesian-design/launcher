@@ -1,8 +1,6 @@
 package com.bompotis.etesian.launcher
 
 import android.view.MotionEvent
-import kotlin.math.abs
-import kotlin.math.hypot
 
 /**
  * Two and three finger swipes inside the Applications view or the task list ([HomeSwipes], 2026-11-27, owner). Sits in
@@ -13,34 +11,42 @@ import kotlin.math.hypot
  * they started, is the swipe: its action runs and the rest of the touch is ours. Anything else (a pinch: fingers moving
  * apart or together; fingers going different ways) is handed back to the view as if the fingers had just come down,
  * so pinching the task list and scrolling work as before. Nothing assigned: the touch is never seen here.
+ *
+ * Pinch in and pinch out ([HomeGestures]) are told apart here too, so one touch is never both: with a pinch assigned
+ * on the view shown, two fingers are held back the same way, and a clear pinch (the fingers' distance changing by
+ * [HomeTouch.PINCH_DP], far more than they travel together) runs it. The telling apart itself is [HomeTouch.fingers].
  */
 class HomeSwipeDetector(
     private val density: Float,
     /** The view the touch is on, or null when it is neither the Applications view nor the task list. */
     private val view: () -> HomeSwipes.View?,
-    private val assigned: (HomeSwipes.View, Int, HomeSwipes.Dir) -> GestureDeck.Action?,
+    private val assigned: (HomeSwipes.View, Int, HomeSwipes.Dir) -> HomeTarget?,
+    /** A pinch is assigned, and the view the touch is on has no pinch of its own. */
+    private val pinch: () -> Boolean,
     /** The view's own handling (the activity's super.dispatchTouchEvent). */
     private val forward: (MotionEvent) -> Boolean,
-    private val run: (GestureDeck.Action) -> Unit,
+    private val run: (HomeTarget) -> Unit,
+    /** Runs the pinch in or out; false when that one has nothing assigned. */
+    private val runPinch: (out: Boolean) -> Boolean,
 ) {
     private enum class State { IDLE, HOLDING, TAKEN }
     private var state = State.IDLE
     private var on: HomeSwipes.View? = null
     private var fingers = 0
     private val start = HashMap<Int, Pair<Float, Float>>()
-    private var startSpan = 0f
-
-    private val travel get() = 40 * density
+    /** Two fingers held back with a pinch assigned. */
+    private var pinching = false
 
     /** True when the event is ours (the view must not see it). */
     fun onTouch(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> { reset(); on = view(); return false }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                val v = on ?: return state != State.IDLE
+                val v = on
                 val n = ev.pointerCount
                 if (state == State.TAKEN) return true
-                if (n > 3 || HomeSwipes.Dir.entries.none { assigned(v, n, it) != null }) {
+                pinching = n == 2 && pinch()
+                if (!pinching && (v == null || n > 3 || HomeSwipes.Dir.entries.none { assigned(v, n, it) != null })) {
                     // more fingers than a swipe has, or nothing on this count: the view's (handed back if held)
                     if (state == State.HOLDING) { handBack(ev); return true }   // handed back with every finger
                     return false
@@ -75,45 +81,32 @@ class HomeSwipeDetector(
         return state != State.IDLE
     }
 
-    private fun reset() { state = State.IDLE; start.clear(); fingers = 0 }
+    private fun reset() { state = State.IDLE; start.clear(); fingers = 0; pinching = false }
 
     private fun baseline(ev: MotionEvent) {
         fingers = ev.pointerCount
         start.clear()
         for (i in 0 until ev.pointerCount) start[ev.getPointerId(i)] = ev.getX(i) to ev.getY(i)
-        startSpan = span(ev)
-    }
-
-    private fun span(ev: MotionEvent): Float {
-        var m = 0f
-        for (i in 0 until ev.pointerCount) for (j in i + 1 until ev.pointerCount)
-            m = maxOf(m, hypot(ev.getX(i) - ev.getX(j), ev.getY(i) - ev.getY(j)))
-        return m
     }
 
     private fun decide(ev: MotionEvent) {
         if (ev.pointerCount != fingers) return
-        var sx = 0f; var sy = 0f
-        val dirs = HashSet<HomeSwipes.Dir>()
-        var least = Float.MAX_VALUE
+        val from = ArrayList<HomeTouch.Pt>(fingers); val now = ArrayList<HomeTouch.Pt>(fingers)
         for (i in 0 until ev.pointerCount) {
             val (x0, y0) = start[ev.getPointerId(i)] ?: return
-            val dx = ev.getX(i) - x0; val dy = ev.getY(i) - y0
-            sx += dx; sy += dy
-            dirs += if (abs(dx) > abs(dy)) (if (dx > 0) HomeSwipes.Dir.RIGHT else HomeSwipes.Dir.LEFT)
-                else (if (dy > 0) HomeSwipes.Dir.DOWN else HomeSwipes.Dir.UP)
-            least = minOf(least, hypot(dx, dy))
+            from += HomeTouch.Pt(x0, y0); now += HomeTouch.Pt(ev.getX(i), ev.getY(i))
         }
-        val moved = hypot(sx, sy) / fingers
-        val spread = abs(span(ev) - startSpan)
-        // A pinch: the fingers' distance changes more than they travel together. Or they go different ways.
-        if (spread > 24 * density && spread > moved * 0.5f || (dirs.size > 1 && moved > travel / 2)) { handBack(ev); return }
-        if (moved < travel || least < travel / 2) return
-        val d = dirs.single()
-        val v = on ?: return handBack(ev)
-        val a = assigned(v, fingers, d) ?: return handBack(ev)
-        state = State.TAKEN
-        run(a)
+        when (val f = HomeTouch.fingers(from, now, density, pinching)) {
+            HomeTouch.Fingers.Wait -> Unit
+            HomeTouch.Fingers.HandBack -> handBack(ev)
+            is HomeTouch.Fingers.Pinch -> if (runPinch(f.out)) state = State.TAKEN else handBack(ev)
+            is HomeTouch.Fingers.Swipe -> {
+                val v = on ?: return handBack(ev)
+                val a = assigned(v, fingers, f.dir) ?: return handBack(ev)
+                state = State.TAKEN
+                run(a)
+            }
+        }
     }
 
     /**

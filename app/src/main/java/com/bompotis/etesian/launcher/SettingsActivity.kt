@@ -44,7 +44,7 @@ class SettingsActivity : AppCompatActivity() {
                 .putString(PINS, list.distinct().joinToString("\n") { "${it.first}\u0001${it.second}" }).apply()
         val SECTIONS = listOf(
             // Home screen and gestures are one page (2026-11-27, owner): the home views' options sit with the deck.
-            Section("gestures", "Home screen and gestures", "Views, edge swipes, swipes with two and three fingers", R.drawable.ic_set_home),
+            Section("gestures", "Home screen and gestures", "Views, edge swipes, swipes with two and three fingers, taps and pinches", R.drawable.ic_set_home),
             Section("desktop", "Desktop", "The desktop menu's panes: order, add, remove", R.drawable.ic_set_open),
             Section("apps", "Applications", "Grid, icons, search, private space", R.drawable.ic_set_apps),
             Section("events", "Events and notifications", "Feeds, weather, notifications", R.drawable.ic_set_events),
@@ -504,7 +504,8 @@ class SettingsActivity : AppCompatActivity() {
 
             /** Which sub page each category belongs to; the others are built but not shown. */
             val owner = mapOf(
-                "Home screen views" to "gestures", "Swipes on the home screen" to "gestures", "Appearance" to "apps", "App grid" to "apps", "Search" to "apps",
+                "Home screen views" to "gestures", "Swipes on the home screen" to "gestures",
+                "Taps and pinches on the home screen" to "gestures", "Appearance" to "apps", "App grid" to "apps", "Search" to "apps",
                 "Backgrounds" to "wallpapers", "Home wallpaper" to "wallpapers", "Events view" to "events",
                 "Gestures" to "gestures", "Single hand mode" to "singlehand", "Breeze" to "sidesense", "Breeze gestures" to "sidesense",
                 "Breeze shortcuts" to "sidesense", "Breeze widgets" to "sidesense", "Notifications on the lock screen" to "lock",
@@ -715,6 +716,11 @@ class SettingsActivity : AppCompatActivity() {
             // Desktop: the desktop menu's panes, as the home screen's deck (owner 2026-12-15).
             category("Desktop menu").also { if (section == "desktop") it.title = null }.addPreference(DesktopPanesView.Row(ctx))
 
+            // A double tap on empty space, pinch in and pinch out ([HomeGestures]): nothing until one is chosen. In the
+            // ROM under the swipes with two and three fingers; in the standalone app, which has none of those, here.
+            fun taps() = category("Taps and pinches on the home screen").addPreference(HomeGesturesRow(ctx))
+            if (!SystemTasks.available(ctx)) taps()
+
             // Built into the ROM, Etesian owns the system gestures.
             if (SystemTasks.available(ctx)) {
                 val gestures = category("Gestures")
@@ -735,6 +741,7 @@ class SettingsActivity : AppCompatActivity() {
                 // (2026-11-27, owner, as other launchers have them): one of the deck's actions or shortcuts, or nothing.
                 val swipes = category("Swipes on the home screen")
                 swipes.addPreference(HomeSwipesRow(ctx))
+                taps()
                 // Single hand mode, its own page (2026-11-27, owner). Size and height, live: the small screen changes
                 // as a slider moves (also while on), and the two combine.
                 val single = category("Single hand mode")

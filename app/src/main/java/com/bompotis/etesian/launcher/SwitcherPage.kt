@@ -209,6 +209,19 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
 
     override fun onShown() = refresh()
 
+    /** Empty space: off every card, the workspaces' row and the bars, while nothing is being closed or moved. */
+    override fun emptyAt(rawX: Float, rawY: Float): Boolean {
+        if (closeMode || dragging || merge.busy) return false
+        val at = IntArray(2)
+        for (v in listOfNotNull(header, bottomBar, actionRow)) {
+            if (v.visibility != VISIBLE) continue
+            v.getLocationOnScreen(at)
+            if (rawX >= at[0] && rawX < at[0] + v.width && rawY >= at[1] && rawY < at[1] + v.height) return false
+        }
+        list.getLocationOnScreen(at)
+        return list.findChildViewUnder(rawX - at[0], rawY - at[1]) == null
+    }
+
     /** The carousel owns every horizontal swipe; it is left by pinching out or by edge swipes. */
     override fun holdsPaging(): Boolean = (carousel && RunningApps.entries.isNotEmpty()) || dragging || merge.busy ||
         // Edit mode: a card held for dragging must not page the home views away.

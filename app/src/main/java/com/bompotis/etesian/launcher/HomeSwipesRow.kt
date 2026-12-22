@@ -11,7 +11,7 @@ import androidx.preference.PreferenceViewHolder
 /**
  * Etesian settings → Home screen and gestures → Swipes on the home screen (2026-11-27, owner): two and three finger
  * swipes inside the application list or the task list ([HomeSwipes]). Grouped buttons pick the view and the number of
- * fingers; each direction's row opens the selection sheet of actions and shortcuts, or Nothing.
+ * fingers; each direction's row opens the sheet of what it can do ([HomeTargetPicker]), or Nothing.
  */
 class HomeSwipesRow(ctx: Context) : Preference(ctx) {
     private var view = HomeSwipes.View.APPS
@@ -55,13 +55,13 @@ class HomeSwipesRow(ctx: Context) : Preference(ctx) {
                         text = dir.title; textSize = N9.TITLE_SP; setTextColor(N9.TEXT); typeface = N9.FONT_BOLD
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                     addView(TextView(ctx).apply {
-                        text = a?.title ?: "Nothing"; textSize = N9.SUMMARY_SP; typeface = N9.FONT
+                        text = HomeTargetPicker.title(ctx, a); textSize = N9.SUMMARY_SP; typeface = N9.FONT
                         setTextColor(if (a == null) N9.TEXT_SECONDARY else N9.SELECTED)
                     })
                     setOnClickListener {
-                        val items = listOf(N9Sheet.Item("Nothing") { HomeSwipes.set(ctx, view, fingers, dir, null); notifyChanged() }) +
-                            HomeSwipes.CHOICES.map { c -> N9Sheet.Item(c.title) { HomeSwipes.set(ctx, view, fingers, dir, c); notifyChanged() } }
-                        N9Sheet.show(ctx, items, title = "${view.title}: $fingers fingers ${dir.title.lowercase()}", label = "Swipe")
+                        HomeTargetPicker.show(ctx, "${view.title}: $fingers fingers ${dir.title.lowercase()}", "Swipe") {
+                            HomeSwipes.set(ctx, view, fingers, dir, it); notifyChanged()
+                        }
                     }
                 }, LinearLayout.LayoutParams(-1, -2))
             }

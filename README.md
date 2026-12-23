@@ -3,19 +3,27 @@
 The home screen of [Etesian](https://github.com/Etesian-design), in a look inspired by the Nokia N9's Swipe UI: no home
 button and no back button, just swipes.
 
-- **Three home views.** Events, Applications and your open apps, side by side. Swipe between them.
+- **Home views.** Events, Applications and your open apps, side by side. Swipe between them, and put them in the
+  order you like.
 - **Events.** Notifications, today's calendar and your feeds in one list, with the weather.
-- **Widgets.** An optional fourth view with Belle-style clocks, mail, feeds and toggles.
-- **Standby screen.** The time and what you missed, on a dark screen.
+- **More views.** Add Widgets (Belle-style clocks, notes, music and more), Home views that hold the applications,
+  folders and widgets you place on them, and the pages of Glance and Smartspacer when those apps are installed.
+- **Gestures.** Double tap, pinches and swipes on the home screen open an application or run an action.
 
-It is the home app of the Etesian ROM, where it also draws the edge swipes, the open-apps view, the lock screen and
-the status menu. Those need access only a system app has. Installed on another phone (Android 12 or later) it is a home
-app without them: Android does not give them to an app you install.
+It is the home app of the Etesian ROM, and installs on other phones (Android 12 or later) as an ordinary home app.
+
+Some features need access that Android gives only to a system app, so they are only in the Etesian ROM and are not
+shown elsewhere: the edge swipes with their actions (back, lock, screenshot and the others), the status menu, the lock
+screen and the standby screen, the toolbar, single hand mode, the private space, split view, pop-up and pinning in the
+task list, the notification extras (inline reply, snooze, ongoing notifications), the share sheet, Wi-Fi sharing,
+emergency information and the widgets that switch Wi-Fi, mobile data, Bluetooth or flight mode. On other phones,
+swiping an application away to the task list works once you turn on "Etesian swipe gestures" in Android's
+accessibility settings; Etesian settings, under System, lists that and the other permissions you can allow.
 
 ## Installing
 
-There is no released APK yet for other phones: the launcher is still being prepared for them. Until then it can be
-built from this repository (see Building) and installed.
+Download the latest `EtesianLauncher-<version>.apk` from
+[Releases](https://github.com/Etesian-design/launcher/releases) and open it. Each release lists the APK's SHA-256.
 Then press Home and choose Etesian, or pick it in Android's Settings under Apps, Default apps, Home app.
 
 On the Etesian ROM the launcher is part of the system and arrives with the ROM's updates.
@@ -40,6 +48,7 @@ APIs.
 ## Contributing
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org) (`npm install` adds the local check).
+`feat` and `fix` commits make a release.
 
 ## Licence
 

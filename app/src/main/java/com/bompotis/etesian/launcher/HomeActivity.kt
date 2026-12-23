@@ -19,6 +19,8 @@ open class HomeActivity : ComponentActivity() {
         const val PAGE_WIDGETS = 3
         /** Glance's news (Settings → Views → News), furthest left. */
         const val PAGE_NEWS = 4
+        /** Smartspacer's Expanded Smartspace ([SmartspacerPage]). */
+        const val PAGE_SMARTSPACER = 5
         const val EXTRA_PAGE = "etesian.page"
         /** Desktop: open (or, when open, close) the Overview. */
         const val EXTRA_OVERVIEW = "etesian.overview"
@@ -56,6 +58,7 @@ open class HomeActivity : ComponentActivity() {
         fun pageOf(c: GestureDeck.Card): Int = when (c.type) {
             GestureDeck.Type.EVENTS -> PAGE_EVENTS; GestureDeck.Type.APPS -> PAGE_APPS; GestureDeck.Type.TASKS -> PAGE_SWITCHER
             GestureDeck.Type.GLANCE -> PAGE_NEWS
+            GestureDeck.Type.SMARTSPACER -> PAGE_SMARTSPACER
             GestureDeck.Type.WIDGETS -> if (c.variant == 0) PAGE_WIDGETS else PAGE_WIDGETS_BASE + c.variant
             GestureDeck.Type.HOME -> PAGE_HOME_BASE + c.variant
         }
@@ -123,6 +126,9 @@ open class HomeActivity : ComponentActivity() {
     private var desktop: DesktopHome? = null
     private var deskWidgets: DesktopWidgets? = null
     private var news: NewsPage? = null
+    /** Smartspacer's view, and its panel over home while the view is in the row ([SmartspacerHost]). */
+    private var smartspacer: SmartspacerPage? = null
+    private var smartspacerHost: SmartspacerHost? = null
     /** One view per Widgets card, by its variant (2026-11-25: several Widgets cards, each with its own widgets). */
     private var widgets: Map<Int, WidgetsPage> = emptyMap()
     private var widgetsKey = ""
@@ -160,7 +166,9 @@ open class HomeActivity : ComponentActivity() {
         pager = HomePager(this)
         apps = AppsPage(this)
         switcher = SwitcherPage(this)
+        pager.onMoved = { smartspacerHost?.rowMoved(it) }
         pager.onPageSettled = { index ->
+            smartspacerHost?.rowSettled(index)
             describePane(index)
             pages.forEachIndexed { i, p -> if (i != index) p.second.exitModes() }
             pages.getOrNull(index)?.second?.onShown()
@@ -287,11 +295,14 @@ open class HomeActivity : ComponentActivity() {
         if (!wantEvents) events = null
         if (wantNews && news == null) news = NewsPage(this)
         if (!wantNews) news = null
+        val wantSmartspacer = all.any { it.type == GestureDeck.Type.SMARTSPACER }
+        if (wantSmartspacer && smartspacer == null) smartspacer = SmartspacerPage(this)
+        if (!wantSmartspacer) smartspacer = null
 
         fun view(c: GestureDeck.Card): HomePage? = when (c.type) {
             GestureDeck.Type.EVENTS -> events; GestureDeck.Type.APPS -> apps; GestureDeck.Type.TASKS -> switcher
             GestureDeck.Type.GLANCE -> news; GestureDeck.Type.WIDGETS -> widgets[c.variant]
-            GestureDeck.Type.HOME -> homes[c.variant]
+            GestureDeck.Type.HOME -> homes[c.variant]; GestureDeck.Type.SMARTSPACER -> smartspacer
         }
         if (sheetPage >= 0) closeSheet(animate = false)
         edgeViews = deck.swipeOnly.values.distinct().mapNotNull { c -> view(c)?.let { pageOf(c) to it } }.toMap()
@@ -300,9 +311,34 @@ open class HomeActivity : ComponentActivity() {
         pager.loops = deck.loops
         pager.removeAllViews()
         pages.forEach { pager.addView(it.second as View) }
+        placeSmartspacer()
         applyInsets()
         showPage(if (pages.any { it.first == current }) current else pages.firstOrNull { it.first == PAGE_APPS }?.first
             ?: pages.firstOrNull()?.first ?: PAGE_SWITCHER, animate = false)
+    }
+
+    /** Smartspacer's panel goes with its view in the row: bound while the view is there, let go when it is not. */
+    private fun placeSmartspacer() {
+        val page = smartspacer
+        val index = pages.indexOfFirst { it.second === page }
+        if (page == null || index < 0) {
+            smartspacerHost?.release(); smartspacerHost = null
+            page?.show(Smartspacer.Need.EDGE)   // on an edge swipe alone
+            return
+        }
+        val host = smartspacerHost?.takeIf { it.page === page } ?: SmartspacerHost(this, pager, page).also { h ->
+            smartspacerHost?.release()
+            smartspacerHost = h
+            // Smartspacer removed while home shows: its view leaves the row (the card stays stored).
+            h.onGone = { if (!Smartspacer.installed(this)) buildPages() }
+            h.state(started, resumed)
+        }
+        host.place(index, pages.size)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        smartspacerHost?.windowAttached()
     }
 
     /** Brings an edge view in from its edge, over the row (it stays until Back, Home or leaving home). */
@@ -368,7 +404,7 @@ open class HomeActivity : ComponentActivity() {
 
     private fun paneName(id: Int) = when (id) {
         PAGE_EVENTS -> "events"; PAGE_APPS -> "apps"; PAGE_SWITCHER -> "switcher"; PAGE_WIDGETS -> "widgets"
-        PAGE_NEWS -> "news"
+        PAGE_NEWS -> "news"; PAGE_SMARTSPACER -> "smartspacer"
         in PAGE_WIDGETS_BASE + 1..PAGE_WIDGETS_BASE + 99 -> "widgets#${id - PAGE_WIDGETS_BASE}"
         in PAGE_HOME_BASE..PAGE_HOME_BASE + 99 -> "home#${id - PAGE_HOME_BASE}"
         else -> null
@@ -401,7 +437,8 @@ open class HomeActivity : ComponentActivity() {
             // Home pressed while already home: back to Applications, scrolled to the top. Android
             // pauses us before delivering the intent, so "already home" is the window's focus, not
             // [resumed] (2026-11-04: Home on Open applications or Events did nothing).
-            resumed || focused -> if (sheetPage >= 0) closeSheet() else { showPage(PAGE_APPS); apps.scrollToTop() }
+            // (Smartspacer's panel over home has the focus in home's place.)
+            resumed || focused || smartspacerHost?.open == true -> if (sheetPage >= 0) closeSheet() else { showPage(PAGE_APPS); apps.scrollToTop() }
             // Leaving an application minimises it into Open applications, as on the N9.
             RunningApps.entries.isNotEmpty() -> showPage(PAGE_SWITCHER, animate = false)
         }
@@ -649,11 +686,16 @@ open class HomeActivity : ComponentActivity() {
         if (Platform.homeContent === pager) {
             Platform.homeContent = null
         }
+        smartspacerHost?.release()
         super.onDestroy()
     }
 
+    private var started = false
+
     override fun onStart() {
         super.onStart()
+        started = true
+        smartspacerHost?.state(started, resumed)
         widgets.values.forEach { it.startListening() }
         homes.values.forEach { it.startListening() }
         deskWidgets?.startListening()
@@ -666,6 +708,8 @@ open class HomeActivity : ComponentActivity() {
         widgets.values.forEach { it.stopListening() }
         homes.values.forEach { it.stopListening() }
         deskWidgets?.stopListening()
+        started = false
+        smartspacerHost?.state(started, resumed)
         super.onStop()
     }
 
@@ -718,6 +762,7 @@ open class HomeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        smartspacerHost?.state(started, resumed)
         if (Extras.on(this, Extras.GLANCE)) Thread { Agenda.publishGlance(applicationContext) }.start()
         buildPages()
         syncDeskPanes()
@@ -726,6 +771,7 @@ open class HomeActivity : ComponentActivity() {
         homes.values.forEach { it.refresh() }
         RunningApps.prune(this)
         N9Defaults.applyOnce(this)
+        smartspacerHost?.check()
         pages.getOrNull(pager.currentPage)?.second?.onShown()
         eventsShowing(true)
     }
@@ -742,6 +788,7 @@ open class HomeActivity : ComponentActivity() {
         super.onPause()
         pages.getOrNull(pager.currentPage)?.first?.let { lastPage = it }
         resumed = false
+        smartspacerHost?.state(started, resumed)
         eventsShowing(false)
         // An app came up over the Overview: it was opened from it, so it goes. Not at once: Android also pauses home
         // for a moment to hand it a new intent (Super again, which closes it there).

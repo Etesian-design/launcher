@@ -12,6 +12,8 @@ package com.bompotis.etesian.launcher
  * - A card not on the deck, on a hook: a view only that swipe opens, like an app but never in the task list; its own
  *   swipe again goes home.
  * - The same card may sit on several hooks; each Widgets card has its own widgets ([Card.variant]).
+ * - Glance news and Smartspacer are other applications' views: each is there only while its application is installed
+ *   (its card stays stored), at most once, and both may be on the deck together.
  * - Home (2026-12-22, owner): a free view of applications, folders and widgets ([HomePane]); like Widgets it can be
  *   added several times, each with its own contents. Not there until added.
  * - Status menu is a view and an action in one, top only; it replaces the status-bar tap.
@@ -31,7 +33,8 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
 
     enum class Type(val id: String, val title: String) {
         EVENTS("events", "Events"), APPS("apps", "Applications"), TASKS("tasks", "Task list"),
-        WIDGETS("widgets", "Widgets"), GLANCE("glance", "Glance news"), HOME("home", "Home");
+        WIDGETS("widgets", "Widgets"), GLANCE("glance", "Glance news"), HOME("home", "Home"),
+        SMARTSPACER("smartspacer", "Smartspacer");
         val required get() = this == APPS || this == TASKS
         /** May be on the deck several times, each card with its own contents ([Card.variant]). */
         val multi get() = this == WIDGETS || this == HOME
@@ -135,6 +138,12 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
             listOf(Card(Type.EVENTS), Card(Type.APPS), Card(Type.TASKS)),
             mapOf(Edge.TOP to Hook(null, listOf(Action.CLOSE))),
         )
+
+        /** [d] with no card of [t], on the deck or on a hook: a view whose application is not installed. */
+        fun without(d: GestureDeck, t: Type): GestureDeck =
+            Edge.entries.fold(d.withCards(d.cards.filter { it.type != t })) { acc, e ->
+                if (acc.hook(e).card?.type == t) acc.setHookCard(e, null) else acc
+            }
 
         fun parse(s: String?): GestureDeck {
             if (s.isNullOrBlank()) return N9

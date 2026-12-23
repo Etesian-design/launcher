@@ -408,6 +408,21 @@ class LauncherBackupTest {
     ), providers = mapOf(5 to clock, 21 to clock, 22 to ask))
 
     @Test
+    fun theSmartspacerViewIsInTheBackupWithGlanceBesideIt() {
+        val deck = "glance,smartspacer,events,apps,tasks;|close;|;|;|"
+        val from = Fake(LauncherBackup.EDITION_STANDALONE, prefs = mutableMapOf(default to mapOf("gesture_deck" to deck)))
+        val to = Fake(LauncherBackup.EDITION_STANDALONE)
+        LauncherBackup.restore(ByteArrayInputStream(backup(from)), to)
+        val restored = to.prefs.getValue(default)["gesture_deck"] as String
+        assertEquals(deck, restored)
+        val d = GestureDeck.parse(restored)
+        assertEquals(listOf(GestureDeck.Type.GLANCE, GestureDeck.Type.SMARTSPACER), d.cards.take(2).map { it.type })
+        // on a phone without Smartspacer the view is not shown, and the restored deck still has it
+        assertFalse(Smartspacer.only(d, here = false).placed(GestureDeck.Type.SMARTSPACER))
+        assertTrue(d.placed(GestureDeck.Type.SMARTSPACER))
+    }
+
+    @Test
     fun homeViewsAreInTheBackupWithTheirWidgets() {
         val e = entries(backup(withPanes(LauncherBackup.EDITION_STANDALONE)))
         assertTrue("prefs/${HomePane.PREFS}.json" in e)

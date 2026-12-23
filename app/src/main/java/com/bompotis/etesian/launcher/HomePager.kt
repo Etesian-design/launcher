@@ -28,6 +28,8 @@ class HomePager(context: Context) : FrameLayout(context) {
     var topInset = 0
         set(v) { field = v; invalidate() }
     var onPageSettled: ((Int) -> Unit)? = null
+    /** Told where the row is (in views, fractional) whenever it moves: a view another window draws keeps up with it. */
+    var onMoved: ((Float) -> Unit)? = null
 
     private val config = ViewConfiguration.get(context)
     private val slop = config.scaledTouchSlop
@@ -86,6 +88,16 @@ class HomePager(context: Context) : FrameLayout(context) {
             c.visibility = if (abs(d) < 1f) VISIBLE else INVISIBLE
         }
         invalidate()
+        onMoved?.invoke(offset)
+    }
+
+    /** Puts the row at [position] at once, between two views too: it follows a finger that is not on it. */
+    fun follow(position: Float, settled: Boolean) {
+        anim?.cancel()
+        dragging = false
+        offset = if (settled) Math.floorMod(position.roundToInt(), count).toFloat() else position
+        applyOffsets()
+        if (settled) onPageSettled?.invoke(currentPage)
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {

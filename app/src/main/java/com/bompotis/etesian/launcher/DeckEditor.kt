@@ -25,12 +25,13 @@ object DeckEditor {
     fun zones(swipes: Boolean) = listOf("deck") + (if (swipes) HOOKS else emptyList()) + "tray"
 
     /**
-     * The cards offered to add: Widgets and Home always (each one is a new screen), Glance news only with Glance, the
-     * others while not in use. With hooks a card on one is in use; without them only the deck counts, so a view that
+     * The cards offered to add: Widgets and Home always (each one is a new screen), Glance news only with Glance and Smartspacer
+     * only with Smartspacer (both may be on the deck, each once), the others while not in use. With hooks a card on one is in use; without them only the deck counts, so a view that
      * a restored setup has on a swipe alone can still be put on the home screen.
      */
-    fun tray(deck: GestureDeck, glance: Boolean, swipes: Boolean) = Type.entries.filter { t ->
-        (t.multi || if (swipes) !deck.placed(t) else deck.cards.none { it.type == t }) && (t != Type.GLANCE || glance)
+    fun tray(deck: GestureDeck, glance: Boolean, swipes: Boolean, smartspacer: Boolean = false) = Type.entries.filter { t ->
+        (t.multi || if (swipes) !deck.placed(t) else deck.cards.none { it.type == t }) && (t != Type.GLANCE || glance) &&
+            (t != Type.SMARTSPACER || smartspacer)
     }
 
     /** The service row's line under its title. */

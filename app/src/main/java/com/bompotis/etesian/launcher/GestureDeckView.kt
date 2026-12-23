@@ -51,6 +51,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
     private var tab = 0
     private val history = ArrayList<GestureDeck>()
     private val glance = Glance.available(ctx)
+    private val smartspacer = Smartspacer.installed(ctx)
 
     /** What is being dragged or moved: a card (from "deck" at [index], "tray" or "hook:<edge>") or an action. */
     private class Drag(val card: Card? = null, val action: Action? = null, val from: String = "tray", val index: Int = -1)
@@ -332,8 +333,8 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
         setSpan(ForegroundColorSpan(DIM), at, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
-    /** Cards not in use ([DeckEditor.tray]): every type not placed, Widgets and Home always (each one is a new screen); Glance news only with Glance. */
-    private fun tray() = DeckEditor.tray(deck, glance, swipes)
+    /** Cards not in use ([DeckEditor.tray]): every type not placed, Widgets and Home always (each one is a new screen); Glance news only with Glance, Smartspacer only with Smartspacer. */
+    private fun tray() = DeckEditor.tray(deck, glance, swipes, smartspacer)
 
     private fun name(c: Card) = c.type.title + if (c.type.multi) " ${c.variant + 1}" else ""
 
@@ -725,6 +726,10 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
                 "home" -> {
                     rr(c, 5f, 8f, 36f, 25f, 4f, 0xFF1C3A5C.toInt()); l(c, 9f, 13f, 14f, WHITE, 1.6f)
                     HOME[variant % 2].forEachIndexed { i, (k, r) -> sq(c, 5 + k * 13.2f, 8 + r * 15.5f, 9.5f, ICON[(i * 3 + variant) % 8]) }
+                }
+                // Smartspacer draws its own view: the card shows Smartspacer's own icon.
+                "smartspacer" -> runCatching { context.packageManager.getApplicationIcon(Smartspacer.PACKAGE) }.getOrNull()?.let {
+                    it.setBounds(15, 30, 45, 60); it.draw(c)
                 }
                 "glance" -> {
                     l(c, 5f, 6f, 30f, WHITE, 3f)

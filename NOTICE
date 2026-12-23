@@ -7,3 +7,8 @@ terms in ADDITIONAL-TERMS.md (section 7(b) attribution, section 7(e) names and l
 Third-party code under its own licence: the Gradle wrapper (gradlew, gradlew.bat, Apache-2.0); the full-screen icons
 are Material Symbols (Apache-2.0, Google), drawn as strokes.
 No Nokia fonts, icons, wallpapers or sounds are included.
+
+The Smartspacer home view shows Smartspacer (com.kieronquinn.app.smartspacer, by Kieron Quinn, GPL-3.0,
+https://github.com/KieronQuinn/Smartspacer) when the user has installed it. Smartspacer draws its own page; none of
+its code is included or distributed here. The launcher speaks the launcher-overlay binder interface that Smartspacer
+serves (ILauncherOverlay and ILauncherOverlayCallback of Google's launcher client), written from the interface alone.

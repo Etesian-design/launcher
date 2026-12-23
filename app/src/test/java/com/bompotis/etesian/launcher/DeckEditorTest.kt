@@ -126,4 +126,33 @@ class DeckEditorTest {
             assertEquals(Card(Type.HOME, 0), DeckEditor.place(shown.cards, Card(Type.HOME, 0), 0).first())
         }
     }
+
+    // ---- The gap while a card is held over the home views ----
+
+    @Test fun theGapOpensWhereTheCardWillLand() {
+        assertEquals(0, DeckEditor.slot(n9.cards, Card(Type.HOME, 0), 0))
+        assertEquals(2, DeckEditor.slot(n9.cards, Card(Type.HOME, 0), 2))
+        assertEquals(3, DeckEditor.slot(n9.cards, Card(Type.HOME, 0), null))
+        // no gap opens before Smartspacer; its own is always the first place
+        assertEquals(1, DeckEditor.slot(listOf(ss) + n9.cards, Card(Type.HOME, 0), 0))
+        assertEquals(0, DeckEditor.slot(n9.cards, ss, 2))
+        for (at in listOf(0, 1, 2, 3, null))
+            assertEquals(DeckEditor.slot(listOf(ss, events, tasks), apps, at), DeckEditor.place(listOf(ss, events, tasks), apps, at).indexOf(apps))
+    }
+
+    @Test fun aCardOfTheDeckHeldOverItTakesTheGapAndTheOthersCloseUp() {
+        val lefts = listOf(0, 100, 200, 300)
+        assertEquals("held where it is: nothing moves", listOf(0, 0, 0, 0), DeckEditor.aside(lefts, from = 1, slot = 1, step = 100, room = 0))
+        assertEquals("the last to the front", listOf(100, 100, 100, -300), DeckEditor.aside(lefts, from = 3, slot = 0, step = 100, room = 0))
+        assertEquals("the first to the end", listOf(300, -100, -100, -100), DeckEditor.aside(lefts, from = 0, slot = 3, step = 100, room = 0))
+        assertEquals("one place right", listOf(0, 100, -100, 0), DeckEditor.aside(lefts, from = 1, slot = 2, step = 100, room = 0))
+    }
+
+    @Test fun aNewCardHeldOverTheDeckOpensAGapOfItsOwn() {
+        val lefts = listOf(0, 100, 200)
+        assertEquals("with room the row grows from its middle", listOf(-50, 50, 50), DeckEditor.aside(lefts, from = -1, slot = 1, step = 100, room = 400))
+        assertEquals(listOf(50, 50, 50), DeckEditor.aside(lefts, from = -1, slot = 0, step = 100, room = 400))
+        assertEquals(listOf(-50, -50, -50), DeckEditor.aside(lefts, from = -1, slot = 3, step = 100, room = 400))
+        assertEquals("a full row makes room to the right", listOf(0, 100, 100), DeckEditor.aside(lefts, from = -1, slot = 1, step = 100, room = 10))
+    }
 }

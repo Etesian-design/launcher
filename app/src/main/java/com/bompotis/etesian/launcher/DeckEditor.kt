@@ -45,9 +45,28 @@ object DeckEditor {
      * lands first wherever it is dropped; no other card goes in front of it: one dropped before it lands second.
      */
     fun place(cards: List<GestureDeck.Card>, c: GestureDeck.Card, at: Int?): List<GestureDeck.Card> {
+        return GestureDeck.smartspacerFirst(cards.toMutableList().apply { add(slot(cards, c, at), c) })
+    }
+
+    /** Where among [cards] (the deck without [c]) a drop of [c] at [at] lands: [place]'s rule, and where the gap opens. */
+    fun slot(cards: List<GestureDeck.Card>, c: GestureDeck.Card, at: Int?): Int {
         val least = if (!first(c) && cards.firstOrNull()?.let(::first) == true) 1 else 0
-        val i = if (first(c)) 0 else (at ?: cards.size).coerceIn(least, cards.size)
-        return GestureDeck.smartspacerFirst(cards.toMutableList().apply { add(i, c) })
+        return if (first(c)) 0 else (at ?: cards.size).coerceIn(least, cards.size)
+    }
+
+    /**
+     * How far each of the deck's cards moves aside while a card is held over slot [slot] (counted without it): the
+     * row as it will be after the drop. [lefts]: the cards' left edges now, all one [width] wide, [step] from one to
+     * the next. [from]: the held card's own place on the deck (it goes to the gap), or -1 for a new one: then the gap
+     * opens in the middle of the [room] the row has free, or to the right when it has none.
+     */
+    fun aside(lefts: List<Int>, from: Int, slot: Int, step: Int, room: Int): List<Int> {
+        if (from >= 0) return lefts.indices.map { i ->
+            val to = if (i == from) slot else (if (i < from) i else i - 1).let { r -> if (r < slot) r else r + 1 }
+            lefts[to.coerceIn(0, lefts.lastIndex)] - lefts[i]
+        }
+        val before = if (room >= step) step / 2 else 0
+        return lefts.indices.map { i -> if (i < slot) -before else step - before }
     }
 
     /** Whether a card on the deck may be given another place on it: all but the one that is always first. */

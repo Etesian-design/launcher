@@ -271,6 +271,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
         val scrolls = !Prefs.widgetsFixed(context)
 
         deckRow.removeAllViews()
+        gapAt = null
         deck.cards.forEachIndexed { i, c ->
             deckRow.addView(cardView(c, mini = false, desc = "card:$c", drag = Drag(card = c, from = "deck", index = i), scrolls = scrolls).apply {
                 if (!one) alpha = 0.6f   // shown, but the pages are one finger's
@@ -499,17 +500,29 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
             when (e.action) {
                 DragEvent.ACTION_DRAG_STARTED -> true
                 DragEvent.ACTION_DRAG_ENTERED -> { mark(id, canDrop(deck, g, id), dashed); true }
-                DragEvent.ACTION_DRAG_EXITED -> { mark(id, null, dashed); true }
-                DragEvent.ACTION_DRAG_LOCATION -> true
+                DragEvent.ACTION_DRAG_EXITED -> { mark(id, null, dashed); if (id == "deck") gap(g, null); true }
+                // Over the home views the others move aside: the gap is where the card will land.
+                DragEvent.ACTION_DRAG_LOCATION -> { if (id == "deck") gap(g, if (canDrop(deck, g, id)) deckIndex(e.x, g) else null); true }
                 DragEvent.ACTION_DROP -> {
                     mark(id, null, dashed)
                     if (!canDrop(deck, g, id)) return@setOnDragListener false
                     val at = if (id == "deck") deckIndex(e.x, g) else null
-                    // After the drag finishes dispatching: the drop rebuilds the views it is dispatched to.
-                    post { set(drop(deck, g, id, at)) }
+                    // After the drag finishes dispatching: the drop rebuilds the views it is dispatched to. Until
+                    // then the gap stays open, so the card lands in it with nothing moving back first.
+                    dropping = true
+                    post {
+                        dropping = false
+                        val x = drop(deck, g, id, at)
+                        if (x == deck) gap(g, null)
+                        set(x)
+                    }
                     true
                 }
-                DragEvent.ACTION_DRAG_ENDED -> { mark(id, null, dashed); lifted?.alpha = 1f; showFirstNote(null); true }
+                DragEvent.ACTION_DRAG_ENDED -> {
+                    mark(id, null, dashed); lifted?.alpha = 1f; showFirstNote(null)
+                    if (id == "deck" && !dropping) gap(g, null)
+                    true
+                }
                 else -> false
             }
         }
@@ -528,6 +541,32 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
         return n
     }
 
+    /** A drop is on its way to the deck: the gap waits for it. */
+    private var dropping = false
+    /** The slot the gap is open at; null: the row is as it is laid out. */
+    private var gapAt: Int? = null
+
+    /**
+     * Opens the gap for [g] at the deck slot [at] (from [deckIndex]; where it lands is [DeckEditor.slot]'s to say), the
+     * other cards sliding aside; null closes it.
+     */
+    private fun gap(g: Drag, at: Int?) {
+        val c = g.card
+        val from = if (g.from == "deck") g.index else -1
+        val n = deckRow.childCount
+        val slot = if (at == null || c == null || n == 0) null
+            else DeckEditor.slot(if (from >= 0) deck.cards.filterIndexed { i, _ -> i != from } else deck.cards, c, at)
+        if (slot == gapAt) return
+        gapAt = slot
+        val moves = if (slot == null) List(n) { 0 } else {
+            val first = deckRow.getChildAt(0); val last = deckRow.getChildAt(n - 1)
+            val step = first.width + px(2f)
+            val room = deckRow.width - deckRow.paddingLeft - deckRow.paddingRight - (last.right - first.left)
+            DeckEditor.aside(List(n) { deckRow.getChildAt(it).left }, from, slot, step, room)
+        }
+        for (i in 0 until n) deckRow.getChildAt(i).animate().translationX(moves[i].toFloat()).setDuration(GAP_MS).start()
+    }
+
     private fun mark(id: String, ok: Boolean?, dashed: Boolean) {
         val bg = zoneBg[id] ?: return
         val color = when (ok) { true -> OK; false -> DENY; null -> LINE }
@@ -538,6 +577,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
 
     companion object {
         const val GUIDES_SEEN = "gesture_deck_guides_seen"
+        private const val GAP_MS = 140L
         private const val OK = 0xFF00A5E5.toInt()
         private const val DENY = 0xFFFF6B5E.toInt()
         private const val LINE = 0xFF3A3B3E.toInt()

@@ -190,9 +190,9 @@ class SmartspacerHost(private val activity: Activity, private val pager: HomePag
 
     init { launcherApps.registerCallback(packages, main) }
 
-    /** The Smartspacer view is at [index] of the row's [count] views (-1: not in the row). */
-    fun place(index: Int, count: Int) {
-        paging.index = index; paging.count = count
+    /** The Smartspacer view is at [index] of the row's [count] views (-1: not in the row); [loops]: the row goes round. */
+    fun place(index: Int, count: Int, loops: Boolean) {
+        paging.index = index; paging.count = count; paging.loops = loops
         if (index < 0) overlay.unbind() else check()
     }
 

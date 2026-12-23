@@ -37,6 +37,8 @@ class SmartspacerPaging(private val panel: Panel, private val row: Row) {
     /** The Smartspacer view's place in the row of [count] views; -1: not there. */
     var index = -1
     var count = 0
+    /** The row goes round ([HomePager.loops]). False: it stops at both ends, and nothing is beyond its first or last view. */
+    var loops = true
     /** The panel covers the screen (or is on its way, under a finger of its own). */
     var open = false
         private set
@@ -54,6 +56,7 @@ class SmartspacerPaging(private val panel: Panel, private val row: Row) {
     private var swapping = false
 
     private fun wrap(d: Float): Float {
+        if (!loops) return d
         val n = maxOf(count, 1).toFloat()
         return ((d + n / 2f) % n + n) % n - n / 2f
     }
@@ -96,9 +99,13 @@ class SmartspacerPaging(private val panel: Panel, private val row: Row) {
             else if (i == index) openNow() else shut()
         }
         // Ready for the next swipe: Smartspacer is to the right of the view before it, to the left of the one after.
-        if (count > 2 && i != index) when (i) {
+        // A row that does not loop has no view before its first or after its last (and with two views one side only).
+        if (i != index && loops && count > 2) when (i) {
             Math.floorMod(index - 1, count) -> panel.attach(RIGHT)
             Math.floorMod(index + 1, count) -> panel.attach(LEFT)
+        } else if (i != index && !loops) when (i) {
+            index - 1 -> panel.attach(RIGHT)
+            index + 1 -> panel.attach(LEFT)
         }
     }
 
@@ -116,7 +123,8 @@ class SmartspacerPaging(private val panel: Panel, private val row: Row) {
         following = true
         if (p <= 0f) {
             open = false
-            row.follow(Math.floorMod(index - side, maxOf(count, 1)).toFloat(), settled = true)
+            val next = if (loops) Math.floorMod(index - side, maxOf(count, 1)) else (index - side).coerceIn(0, maxOf(count, 1) - 1)
+            row.follow(next.toFloat(), settled = true)
         } else row.follow(index - side * (1f - p), settled = false)
         following = false
         return true

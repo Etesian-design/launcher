@@ -59,8 +59,15 @@ class HomePager(context: Context) : FrameLayout(context) {
         const val PAN_WIDTH = 1.35f
     }
     val currentPage get() = Math.floorMod(offset.roundToInt(), count)
-    /** Two views or more go round (as on the N9, and Sailfish with two); a single view has nothing to swipe to. */
+    /**
+     * Two views or more go round (as on the N9, and Sailfish with two); a single view has nothing to swipe to. False
+     * with several ([GestureDeck.loops]: Smartspacer is among them): the row stops at both ends, and nothing is drawn
+     * past the first view or the last.
+     */
     var loops = true
+
+    /** Where the row may be: anywhere round the loop, or between its first and last view when it does not loop. */
+    private fun bound(position: Float) = if (loops) position else position.coerceIn(0f, (count - 1).toFloat())
 
     init {
         setBackgroundColor(N9.BACKGROUND)
@@ -68,6 +75,7 @@ class HomePager(context: Context) : FrameLayout(context) {
     }
 
     private fun wrap(d: Float): Float {
+        if (!loops) return d
         val n = count.toFloat()
         val half = n / 2f
         return ((d + half) % n + n) % n - half
@@ -95,7 +103,7 @@ class HomePager(context: Context) : FrameLayout(context) {
     fun follow(position: Float, settled: Boolean) {
         anim?.cancel()
         dragging = false
-        offset = if (settled) Math.floorMod(position.roundToInt(), count).toFloat() else position
+        offset = bound(if (settled) Math.floorMod(position.roundToInt(), count).toFloat() else position)
         applyOffsets()
         if (settled) onPageSettled?.invoke(currentPage)
     }
@@ -140,7 +148,7 @@ class HomePager(context: Context) : FrameLayout(context) {
             MotionEvent.ACTION_MOVE -> {
                 maybeStartDrag(ev)
                 if (dragging) {
-                    offset = startOffset - (ev.x - downX) / width
+                    offset = bound(startOffset - (ev.x - downX) / width)
                     applyOffsets()
                 }
             }
@@ -165,8 +173,7 @@ class HomePager(context: Context) : FrameLayout(context) {
             else -> offset.roundToInt().toFloat()
         }
         target = min(base + 1f, max(base - 1f, target))
-        if (!loops) target = base.toFloat()   // one view: it springs back
-        animateTo(target)
+        animateTo(bound(target))   // no loop: the ends hold
     }
 
     private fun animateTo(target: Float) {

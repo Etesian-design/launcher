@@ -333,7 +333,7 @@ open class HomeActivity : ComponentActivity() {
             h.onGone = { if (!Smartspacer.installed(this)) buildPages() }
             h.state(started, resumed)
         }
-        host.place(index, pages.size)
+        host.place(index, pages.size, pager.loops)
     }
 
     override fun onAttachedToWindow() {

@@ -228,4 +228,66 @@ class SmartspacerTest {
         assertTrue(panel.calls.isEmpty() && row.calls.isEmpty())
         assertEquals(0f, p.shown(0f))
     }
+
+    // ------------------------------------------------------------ no loop while Smartspacer is a home view
+
+    @Test fun theViewsDoNotLoopWhileSmartspacerIsAmongThem() {
+        assertTrue(n9.loops)
+        val with = n9.withCards(listOf(s) + n9.cards)
+        assertFalse(with.loops)
+        assertFalse("with Glance too", n9.withCards(listOf(s, g) + n9.cards).loops)
+        assertTrue("Glance alone changes nothing", n9.withCards(listOf(g) + n9.cards).loops)
+        // taken out, the loop is back; nothing about it is stored
+        assertTrue(with.withCards(with.cards - s).loops)
+        assertEquals("smartspacer,events,apps,tasks;|close;|;|;|", with.serialise())
+        // on a swipe alone it is not a home view: the row loops
+        assertTrue(n9.setHookCard(Edge.BOTTOM, s).loops)
+        // Smartspacer not installed: its card is not shown, and the views loop as they did
+        assertTrue(Smartspacer.only(GestureDeck.parse("events,smartspacer,apps,tasks;|close;|;|;|"), here = false).loops)
+        assertFalse(Smartspacer.only(GestureDeck.parse("events,smartspacer,apps,tasks;|close;|;|;|"), here = true).loops)
+    }
+
+    @Test fun theEditorSaysTheViewsDoNotLoop() {
+        assertEquals("While Smartspacer is here the views do not loop.", DeckEditor.SMARTSPACER_NO_LOOP)
+        assertEquals("${DeckEditor.SMARTSPACER_FIRST} ${DeckEditor.SMARTSPACER_NO_LOOP}", DeckEditor.firstNote(listOf(s) + n9.cards))
+        assertEquals("in the hand it is not here yet", DeckEditor.SMARTSPACER_FIRST, DeckEditor.firstNote(n9.cards, dragged = s))
+        assertEquals("one view alone never looped", DeckEditor.SMARTSPACER_FIRST, DeckEditor.firstNote(listOf(s)))
+        assertEquals(null, DeckEditor.firstNote(n9.cards))
+    }
+
+    /** Smartspacer, Events, Applications, Task list, and no loop: nothing is left of Smartspacer or right of the task list. */
+    private fun ends(panel: FakePanel = FakePanel(), row: FakeRow = FakeRow()) =
+        Triple(SmartspacerPaging(panel, row).apply { index = 0; count = 4; loops = false }, panel, row)
+
+    @Test fun withoutALoopTheLastViewIsNotBesideSmartspacer() {
+        val (p, panel, _) = ends()
+        assertEquals(1f, p.shown(0f)); assertEquals(0.5f, p.shown(0.5f)); assertEquals(0f, p.shown(1f))
+        assertEquals("the last view, and past it", 0f, p.shown(3f)); assertEquals(0f, p.shown(3.5f))
+        // the row on the last view, and held against its end: the panel hears nothing, and is not made ready for the right
+        p.rowSettled(3); p.rowMoved(3f); p.rowMoved(3f); p.rowSettled(3)
+        assertEquals(emptyList<String>(), panel.take())
+        assertFalse(p.open)
+        // beside Smartspacer (Events) it is ready from the left, as ever
+        p.rowSettled(1); assertEquals(listOf("attach $LEFT"), panel.take())
+    }
+
+    @Test fun withoutALoopTheStartEdgeWorksAsBefore() {
+        val (p, panel, row) = ends()
+        // from Events the row is dragged back to Smartspacer: the panel comes in from the left with the finger
+        p.rowMoved(0.75f); p.rowMoved(0.5f); p.rowMoved(0f); p.rowSettled(0)
+        assertEquals(listOf("start", "scroll 0.25", "scroll 0.5", "scroll 1.0", "scroll 1.0", "end"), panel.take())
+        assertTrue(p.open)
+        // a finger on the panel takes it away to the left, on to Events: the only way out
+        assertTrue(p.panelMoved(1f)); row.calls.clear()
+        assertTrue(p.panelMoved(0.75f)); assertTrue(p.panelMoved(0f))
+        assertEquals(listOf("0.25 false", "1.0 true"), row.calls)
+        assertFalse(p.open)
+    }
+
+    @Test fun withTwoViewsAndNoLoopThePanelIsReadyFromTheLeftOnly() {
+        val panel = FakePanel(); val row = FakeRow()
+        val p = SmartspacerPaging(panel, row).apply { index = 0; count = 2; loops = false }
+        p.rowSettled(1); assertEquals(listOf("attach $LEFT"), panel.take())
+        p.rowMoved(0.5f); assertEquals(listOf("start", "scroll 0.5"), panel.take())
+    }
 }

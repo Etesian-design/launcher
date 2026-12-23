@@ -25,7 +25,8 @@ package com.bompotis.etesian.launcher
  * - Two and three fingers (2026-11-27): each has its own hooks, the same as one finger's until changed; the deck's
  *   cards are one finger's.
  * - Applications and the task list are always on the deck or a hook.
- * - One card does not loop; two or more do.
+ * - One card does not loop; two or more do, but not while Smartspacer is among them (2026-12-23, owner): its page
+ *   is left one way only, so the row stops at both ends, Smartspacer at the start and the last view at the end.
  * - Smartspacer on the deck is always the first view (2026-12-23, owner): its page belongs to Smartspacer's own window
  *   and can only be left by swiping one way. A stored deck with it elsewhere is read with it first ([smartspacerFirst]).
  *
@@ -76,7 +77,7 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
     fun placed(t: Type) = cards.any { it.type == t } || hooks.values.any { it.card?.type == t }
     val missing get() = Type.entries.filter { it.required && !placed(it) }
     val valid get() = missing.isEmpty() && cards.isNotEmpty()
-    val loops get() = cards.size > 1
+    val loops get() = cards.size > 1 && cards.none { it.type == Type.SMARTSPACER }
     val statusOnTop get() = hook(Edge.TOP).status
     /** Views only a swipe opens, by edge. */
     val swipeOnly get() = hooks.filterValues { it.card != null && !onDeck(it.card) }.mapValues { it.value.card!! }

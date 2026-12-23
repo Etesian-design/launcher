@@ -72,9 +72,18 @@ object DeckEditor {
     /** Whether a card on the deck may be given another place on it: all but the one that is always first. */
     fun movable(c: GestureDeck.Card) = !first(c)
 
-    /** The line under the deck: [SMARTSPACER_FIRST] while Smartspacer is among [cards] or is the card being [dragged]. */
-    fun firstNote(cards: List<GestureDeck.Card>, dragged: GestureDeck.Card? = null) =
-        if (cards.any(::first) || dragged?.let(::first) == true) SMARTSPACER_FIRST else null
+    /** What Smartspacer among the home views does to the row ([GestureDeck.loops]): said after [SMARTSPACER_FIRST]. */
+    const val SMARTSPACER_NO_LOOP = "While Smartspacer is here the views do not loop."
+
+    /**
+     * The line under the deck: [SMARTSPACER_FIRST] while Smartspacer is among [cards] or is the card being [dragged],
+     * and [SMARTSPACER_NO_LOOP] while it is among them (with a view beside it: one alone never loops).
+     */
+    fun firstNote(cards: List<GestureDeck.Card>, dragged: GestureDeck.Card? = null) = when {
+        cards.any(::first) -> if (cards.size > 1) "$SMARTSPACER_FIRST $SMARTSPACER_NO_LOOP" else SMARTSPACER_FIRST
+        dragged?.let(::first) == true -> SMARTSPACER_FIRST
+        else -> null
+    }
 
     /** The service row's line under its title. */
     fun serviceSummary(on: Boolean) =

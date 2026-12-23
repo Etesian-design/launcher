@@ -74,6 +74,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
     private val dotsBottom = Dots(ctx)
     private val defaults = TextView(ctx)
     private val warn = TextView(ctx)
+    private val firstNote = TextView(ctx)
     private val undo = TextView(ctx)
     private val bubbles = HashMap<String, View>()
 
@@ -92,6 +93,9 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
         fingerNote.apply { textSize = 12f; setTextColor(DIM); typeface = N9.FONT; contentDescription = "finger note" }
         if (swipes) addView(fingerNote, LayoutParams(-1, -2).apply { bottomMargin = px(6f) })
         addView(board(), LayoutParams(-1, -2))
+        // Why Smartspacer is first and stays: there while it is on the deck or in the hand ([DeckEditor.firstNote]).
+        firstNote.apply { textSize = 12f; setTextColor(DIM); typeface = N9.FONT; contentDescription = "first view note"; visibility = GONE }
+        addView(firstNote, LayoutParams(-1, -2).apply { topMargin = px(6f) })
         // The palette: one group at a time behind grouped buttons, so nothing is below the fold.
         if (swipes) addView(tabBox, LayoutParams(-1, -2).apply { topMargin = px(14f) })
         tabNote.apply { textSize = 12f; setTextColor(DIM); typeface = N9.FONT; contentDescription = "palette note" }
@@ -320,10 +324,17 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
             })
         }
 
+        showFirstNote(null)
         warn.visibility = if (locked) VISIBLE else GONE
         warn.text = "Place ${miss.joinToString(" and ") { it.title }} on the home screen" + if (swipes) " or a swipe." else "."
         undo.isEnabled = history.isNotEmpty()
         undo.alpha = if (history.isEmpty()) 0.4f else 1f
+    }
+
+    private fun showFirstNote(dragged: Card?) {
+        val note = DeckEditor.firstNote(deck.cards, dragged)
+        firstNote.text = note ?: ""
+        firstNote.visibility = if (note != null) VISIBLE else GONE
     }
 
     private fun label(e: Edge, empty: Boolean): CharSequence = SpannableStringBuilder().apply {
@@ -361,7 +372,8 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
 
     private fun cardView(c: Card, mini: Boolean, desc: String, drag: Drag, only: Boolean = false, need: Boolean = false, tray: Boolean = false,
                          scrolls: Boolean = false) =
-        CardView(context, c.type.id, c.variant, if (tray) c.type.title else name(c), mini, c.type.required, only, need, scrolls).apply {
+        CardView(context, c.type.id, c.variant, if (tray) c.type.title else name(c), mini, c.type.required, only, need, scrolls,
+            fixed = DeckEditor.first(c) && drag.from == "deck").apply {
             contentDescription = desc
             setOnLongClickListener { startDrag(it, drag) }
             setOnClickListener { moveTo(drag, "Move ${c.type.title} to…") }
@@ -406,6 +418,8 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
         if (fingers > 1 && (z == "deck" || (z == "tray" && g.from == "deck"))) return false
         if (z == g.from && z != "deck") return false
         if (z == "tray") return g.from != "tray"
+        // The card that is always first has one place on the deck: there it only goes out ([DeckEditor.movable]).
+        if (z == "deck" && g.from == "deck" && !DeckEditor.movable(c)) return false
         if (z == "deck") return g.from == "deck" || c.type.multi || x.cards.none { it.type == c.type }
         return edge(z) != null
     }
@@ -420,7 +434,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
             else -> g.card!!.type.let { t -> if (t.multi) Card(t, x.next(t)) else Card(t) }
         }
         if (z == "tray") return x
-        if (z == "deck") return x.withCards(x.cards.toMutableList().apply { add((at ?: size).coerceIn(0, size), c) })
+        if (z == "deck") return x.withCards(DeckEditor.place(x.cards, c, at))
         // A home view on a hook stays on the deck too.
         if (g.from == "deck") x = x.withCards(x.cards.toMutableList().apply { add(g.index.coerceIn(0, size), c) })
         return x.setHookCard(edge(z)!!, c)
@@ -469,6 +483,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
         // The system drag: a floating copy follows the finger; the zones get the events.
         if (!v.startDragAndDrop(null, View.DragShadowBuilder(v), g, 0)) return false
         lifted = v; v.alpha = 0.25f
+        showFirstNote(g.card)
         return true
     }
 
@@ -494,7 +509,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
                     post { set(drop(deck, g, id, at)) }
                     true
                 }
-                DragEvent.ACTION_DRAG_ENDED -> { mark(id, null, dashed); lifted?.alpha = 1f; true }
+                DragEvent.ACTION_DRAG_ENDED -> { mark(id, null, dashed); lifted?.alpha = 1f; showFirstNote(null); true }
                 else -> false
             }
         }
@@ -632,12 +647,13 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
 
     /**
      * A card: a drawing of its view (a 60 × 90 page, black, as the view looks; ported from XGestureDeck.vue) with its
-     * name under it. [art] is a [Type] id or "status". Required cards get a red dot; a swipe-only one a dashed accent
+     * name under it. [art] is a [Type] id or "status". Required cards get a red dot, the one that is always first ([fixed]) a
+     * blue one; a swipe-only one a dashed accent
      * frame; a missing one a red ring.
      */
     class CardView(ctx: Context, private val art: String, private val variant: Int, private val name: String, mini: Boolean,
                    private val required: Boolean = false, private val only: Boolean = false, private val need: Boolean = false,
-                   private val scrolls: Boolean = false) : View(ctx) {
+                   private val scrolls: Boolean = false, private val fixed: Boolean = false) : View(ctx) {
         private val d = resources.displayMetrics.density
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private val artW = (if (mini) 52 else 78) * d
@@ -677,14 +693,14 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
             c.drawRoundRect(RectF(box).apply { inset(d / 2, d / 2) }, radius, radius, p)
             p.pathEffect = null
             if (isPressed) { p.style = Paint.Style.FILL; p.color = 0x33FFFFFF; c.drawRoundRect(box, radius, radius, p) }
-            // The name under the card; a red dot before a required one. Shrinks to fit, never wraps.
+            // The name under the card; a red dot before a required one, a blue one before the one that cannot move. Shrinks to fit, never wraps.
             p.style = Paint.Style.FILL; p.typeface = N9.FONT; p.textSize = textSize
-            val dot = if (required) "● " else ""
+            val dot = if (required || fixed) "● " else ""
             val full = p.measureText(dot + name)
             if (full > width) p.textSize = textSize * width / full
             val y = box.bottom + 5 * d - p.fontMetrics.ascent
             var x = (width - p.measureText(dot + name)) / 2
-            if (required) { p.color = DENY; c.drawText(dot, x, y, p); x += p.measureText(dot) }
+            if (dot.isNotEmpty()) { p.color = if (required) DENY else OK; c.drawText(dot, x, y, p); x += p.measureText(dot) }
             p.color = 0xFFDDDDDD.toInt(); c.drawText(name, x, y, p)
         }
 

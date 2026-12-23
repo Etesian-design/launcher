@@ -416,7 +416,8 @@ class LauncherBackupTest {
         val restored = to.prefs.getValue(default)["gesture_deck"] as String
         assertEquals(deck, restored)
         val d = GestureDeck.parse(restored)
-        assertEquals(listOf(GestureDeck.Type.GLANCE, GestureDeck.Type.SMARTSPACER), d.cards.take(2).map { it.type })
+        // the backup carries the string as stored; read, Smartspacer is the first view and Glance is beside it
+        assertEquals(listOf(GestureDeck.Type.SMARTSPACER, GestureDeck.Type.GLANCE), d.cards.take(2).map { it.type })
         // on a phone without Smartspacer the view is not shown, and the restored deck still has it
         assertFalse(Smartspacer.only(d, here = false).placed(GestureDeck.Type.SMARTSPACER))
         assertTrue(d.placed(GestureDeck.Type.SMARTSPACER))

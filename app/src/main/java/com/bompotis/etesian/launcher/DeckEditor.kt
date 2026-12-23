@@ -34,6 +34,29 @@ object DeckEditor {
             (t != Type.SMARTSPACER || smartspacer)
     }
 
+    /** Why Smartspacer's card goes first and stays there: shown while it is on the deck or being dragged ([firstNote]). */
+    const val SMARTSPACER_FIRST = "Smartspacer is always the first view. Its page can only be left by swiping one way, so it sits at the start."
+
+    /** A card that is always the first home view: Smartspacer's (2026-12-23, owner). It can be taken out, not moved. */
+    fun first(c: GestureDeck.Card) = c.type == Type.SMARTSPACER
+
+    /**
+     * The home views after [c] is dropped among [cards] (the deck without [c]) at [at], the end if null. Smartspacer
+     * lands first wherever it is dropped; no other card goes in front of it: one dropped before it lands second.
+     */
+    fun place(cards: List<GestureDeck.Card>, c: GestureDeck.Card, at: Int?): List<GestureDeck.Card> {
+        val least = if (!first(c) && cards.firstOrNull()?.let(::first) == true) 1 else 0
+        val i = if (first(c)) 0 else (at ?: cards.size).coerceIn(least, cards.size)
+        return GestureDeck.smartspacerFirst(cards.toMutableList().apply { add(i, c) })
+    }
+
+    /** Whether a card on the deck may be given another place on it: all but the one that is always first. */
+    fun movable(c: GestureDeck.Card) = !first(c)
+
+    /** The line under the deck: [SMARTSPACER_FIRST] while Smartspacer is among [cards] or is the card being [dragged]. */
+    fun firstNote(cards: List<GestureDeck.Card>, dragged: GestureDeck.Card? = null) =
+        if (cards.any(::first) || dragged?.let(::first) == true) SMARTSPACER_FIRST else null
+
     /** The service row's line under its title. */
     fun serviceSummary(on: Boolean) =
         if (on) "On: swipe in from the left or right edge of an application for the task list, down from the top to close it"

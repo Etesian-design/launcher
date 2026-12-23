@@ -28,11 +28,13 @@ class SmartspacerTest {
     }
 
     @Test fun glanceAndSmartspacerAreOnTheDeckTogetherAndStoredSo() {
-        val d = n9.withCards(listOf(g, s) + n9.cards)
+        val d = n9.withCards(listOf(s, g) + n9.cards)
         assertTrue(d.valid)
-        assertEquals("glance,smartspacer,events,apps,tasks;|close;|;|;|", d.serialise())
+        assertEquals("smartspacer,glance,events,apps,tasks;|close;|;|;|", d.serialise())
         assertEquals(d, GestureDeck.parse(d.serialise()))
-        assertEquals(listOf(Type.GLANCE, Type.SMARTSPACER, Type.EVENTS, Type.APPS, Type.TASKS), GestureDeck.parse(d.serialise()).cards.map { it.type })
+        // a deck stored before Smartspacer was always first: read with it first, Glance after it
+        assertEquals(listOf(Type.SMARTSPACER, Type.GLANCE, Type.EVENTS, Type.APPS, Type.TASKS),
+            GestureDeck.parse("glance,smartspacer,events,apps,tasks;|close;|;|;|").cards.map { it.type })
     }
 
     @Test fun smartspacerIsOnTheDeckOnceOnly() {

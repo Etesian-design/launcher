@@ -52,4 +52,78 @@ class DeckEditorTest {
         val off = DeckEditor.serviceSummary(on = false)
         assertTrue(off.startsWith("Off")); assertTrue("accessibility service" in off)
     }
+
+    // ---- Smartspacer is always the first home view (2026-12-23, owner) ----
+
+    private val ss = Card(Type.SMARTSPACER)
+    private val events = Card(Type.EVENTS); private val apps = Card(Type.APPS); private val tasks = Card(Type.TASKS)
+
+    @Test fun smartspacerDroppedAnywhereAmongTheHomeViewsLandsFirst() {
+        for (at in listOf(0, 1, 2, 3, null, 99, -4))
+            assertEquals("dropped at $at", listOf(ss, events, apps, tasks), DeckEditor.place(n9.cards, ss, at))
+        assertEquals(listOf(ss), DeckEditor.place(emptyList(), ss, null))
+    }
+
+    @Test fun noOtherCardGoesInFrontOfSmartspacer() {
+        val rest = listOf(ss, events, tasks)   // the deck while Applications is in the hand
+        assertEquals("before it lands second", listOf(ss, apps, events, tasks), DeckEditor.place(rest, apps, 0))
+        assertEquals(listOf(ss, apps, events, tasks), DeckEditor.place(rest, apps, 1))
+        assertEquals(listOf(ss, events, apps, tasks), DeckEditor.place(rest, apps, 2))
+        assertEquals(listOf(ss, events, tasks, apps), DeckEditor.place(rest, apps, null))
+        assertEquals("a new Widgets card too", listOf(ss, Card(Type.WIDGETS, 0), events, tasks), DeckEditor.place(rest, Card(Type.WIDGETS, 0), 0))
+    }
+
+    @Test fun withoutSmartspacerACardGoesWhereItIsDropped() {
+        val rest = listOf(events, tasks)
+        assertEquals(listOf(apps, events, tasks), DeckEditor.place(rest, apps, 0))
+        assertEquals(listOf(events, apps, tasks), DeckEditor.place(rest, apps, 1))
+        assertEquals(listOf(events, tasks, apps), DeckEditor.place(rest, apps, null))
+    }
+
+    @Test fun smartspacerOnTheDeckCannotBeMovedOnlyTakenOut() {
+        assertTrue(DeckEditor.first(ss)); assertFalse(DeckEditor.movable(ss))
+        for (t in Type.entries.filter { it != Type.SMARTSPACER }) { assertFalse(DeckEditor.first(Card(t))); assertTrue(DeckEditor.movable(Card(t))) }
+        // taken out: the others are as they were, and nothing holds the first place
+        val out = listOf(ss, events, apps, tasks) - ss
+        assertEquals(n9.cards, out)
+        assertEquals(listOf(tasks, events, apps), DeckEditor.place(listOf(events, apps), tasks, 0))
+        val d = n9.withCards(listOf(ss) + n9.cards)
+        assertFalse("on the deck it is not offered again", Type.SMARTSPACER in DeckEditor.tray(d, glance = false, swipes = true, smartspacer = true))
+        assertTrue(Type.SMARTSPACER in DeckEditor.tray(n9, glance = false, swipes = true, smartspacer = true))
+    }
+
+    @Test fun withGlanceToo_SmartspacerIsFirstAndGlanceGoesAnywhereAfterIt() {
+        val glance = Card(Type.GLANCE)
+        assertEquals(listOf(ss, glance, events, apps, tasks), DeckEditor.place(listOf(glance) + n9.cards, ss, null))
+        assertEquals(listOf(ss, glance, events, apps, tasks), DeckEditor.place(listOf(ss) + n9.cards, glance, 0))
+        assertEquals(listOf(ss, events, apps, tasks, glance), DeckEditor.place(listOf(ss) + n9.cards, glance, null))
+    }
+
+    @Test fun theNoteIsThereWhileSmartspacerIsOnTheDeckOrInTheHand() {
+        assertEquals(null, DeckEditor.firstNote(n9.cards))
+        assertEquals(null, DeckEditor.firstNote(n9.cards, dragged = apps))
+        assertEquals(DeckEditor.SMARTSPACER_FIRST, DeckEditor.firstNote(n9.cards, dragged = ss))
+        assertEquals(DeckEditor.SMARTSPACER_FIRST, DeckEditor.firstNote(listOf(ss) + n9.cards))
+        assertEquals("Smartspacer is always the first view. Its page can only be left by swiping one way, so it sits at the start.", DeckEditor.SMARTSPACER_FIRST)
+    }
+
+    @Test fun aStoredDeckWithSmartspacerElsewhereIsReadWithItFirst() {
+        assertEquals("smartspacer,events,apps,tasks", GestureDeck.parse("events,smartspacer,apps,tasks;|close;|;|;|").cards.joinToString(","))
+        assertEquals("smartspacer,events,apps,tasks", GestureDeck.parse("events,apps,tasks,smartspacer;|close;|;|;|").cards.joinToString(","))
+        assertEquals("smartspacer,glance,events,widgets#1,apps,tasks", GestureDeck.parse("glance,events,widgets#1,smartspacer,apps,tasks;|;|;|;|").cards.joinToString(","))
+        // already first, or not there: as stored, and the format does not change
+        for (s in listOf("smartspacer,events,apps,tasks;|close;|;|;|", "events,apps,tasks;|close;glance|;|;|", "glance,events,apps,tasks;|close;|;|;smartspacer|"))
+            assertEquals(s, GestureDeck.parse(s).serialise())
+        assertEquals("smartspacer,events,apps,tasks;|close;events|;|;|", GestureDeck.parse("events,apps,smartspacer,tasks;|close;events|;|;|").serialise())
+    }
+
+    @Test fun withoutSmartspacerInstalledTheDeckShownIsAsItWas() {
+        for (s in listOf("events,smartspacer,apps,tasks;|close;|;|;|", "events,apps,tasks,smartspacer;|close;|;|;|", "glance,events,apps,smartspacer,tasks;|close;|;|;|")) {
+            val shown = Smartspacer.only(GestureDeck.parse(s), here = false)
+            assertEquals(s.substringBefore(';').split(',').filter { it != "smartspacer" }, shown.cards.map { it.toString() })
+            assertEquals(null, DeckEditor.firstNote(shown.cards))
+            // and a card dropped at the front goes to the front
+            assertEquals(Card(Type.HOME, 0), DeckEditor.place(shown.cards, Card(Type.HOME, 0), 0).first())
+        }
+    }
 }

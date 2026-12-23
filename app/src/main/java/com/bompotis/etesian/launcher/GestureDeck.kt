@@ -26,6 +26,8 @@ package com.bompotis.etesian.launcher
  *   cards are one finger's.
  * - Applications and the task list are always on the deck or a hook.
  * - One card does not loop; two or more do.
+ * - Smartspacer on the deck is always the first view (2026-12-23, owner): its page belongs to Smartspacer's own window
+ *   and can only be left by swiping one way. A stored deck with it elsewhere is read with it first ([smartspacerFirst]).
  *
  * Stored as one string: `cards;top;left;right;bottom`, cards `type[#variant],…`, a hook `card|action+action`.
  */
@@ -145,11 +147,15 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
                 if (acc.hook(e).card?.type == t) acc.setHookCard(e, null) else acc
             }
 
+        /** [cards] with Smartspacer's, if there is one, first; the others keep their order. */
+        fun smartspacerFirst(cards: List<Card>): List<Card> =
+            if (cards.firstOrNull()?.type == Type.SMARTSPACER) cards else cards.sortedBy { it.type != Type.SMARTSPACER }
+
         fun parse(s: String?): GestureDeck {
             if (s.isNullOrBlank()) return N9
             val parts = s.split(';')
             val cards = parts[0].split(',').mapNotNull(::card)
-            val d = GestureDeck(cards.distinctBy { if (it.type.multi) it.toString() else it.type.id }, hooks(parts.drop(1)))
+            val d = GestureDeck(smartspacerFirst(cards.distinctBy { if (it.type.multi) it.toString() else it.type.id }), hooks(parts.drop(1)))
             return if (d.valid) d else N9
         }
 

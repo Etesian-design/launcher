@@ -17,20 +17,25 @@ import org.json.JSONObject
 object GestureActions {
 
     fun run(ctx: Context, actions: List<GestureDeck.Action>, inApp: Boolean) {
-        for (a in actions) when (a) {
+        val caps = Capabilities.of(ctx)
+        // An action this install cannot do (kept from a restored setup) does nothing.
+        for (a in actions.filter { Offered.action(caps, it) || it in SWIPE_ITSELF }) when (a) {
             GestureDeck.Action.SCREENSHOT -> ToolbarActions.run(ctx, step("key").put("k", KeyEvent.KEYCODE_SYSRQ))
             GestureDeck.Action.TORCH -> ToolbarActions.run(ctx, step("torch"))
             GestureDeck.Action.ROTATION -> ToolbarActions.run(ctx, step("rotation"))
             GestureDeck.Action.ONE_HAND -> ToolbarActions.run(ctx, step("singlehand"))
             GestureDeck.Action.MEDIA -> ToolbarActions.run(ctx, step("key").put("k", KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
-            GestureDeck.Action.SILENT -> silent(ctx)
+            GestureDeck.Action.SILENT -> runCatching { silent(ctx) }
             GestureDeck.Action.LOCK -> runCatching {
                 Hidden.goToSleep(ctx.getSystemService(PowerManager::class.java), SystemClock.uptimeMillis())
             }
-            GestureDeck.Action.PREVIOUS -> previous(ctx, inApp)
+            GestureDeck.Action.PREVIOUS -> runCatching { previous(ctx, inApp) }
             GestureDeck.Action.CLOSE, GestureDeck.Action.BACK, GestureDeck.Action.STATUS -> Unit
         }
     }
+
+    /** The actions that are the swipe itself (platform EdgeGestures): never run here. */
+    private val SWIPE_ITSELF = setOf(GestureDeck.Action.CLOSE, GestureDeck.Action.BACK, GestureDeck.Action.STATUS)
 
     /** Opens an application by its launcher activity ("package/class"), as a toolbar button does ([HomeTarget.App]). */
     fun openApp(ctx: Context, component: String) = ToolbarActions.run(ctx, step("app").put("c", component))

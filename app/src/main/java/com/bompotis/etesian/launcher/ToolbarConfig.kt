@@ -66,13 +66,13 @@ object ToolbarConfig {
         if (pkg == DEFAULT) root.put("default", arr)
         else if (pkg == BREEZE) root.put("breeze", arr)
         else root.put("apps", (root.optJSONObject("apps") ?: JSONObject()).put(pkg, arr))
-        Settings.Secure.putString(ctx.contentResolver, SETTING, root.toString())
+        runCatching { Settings.Secure.putString(ctx.contentResolver, SETTING, root.toString()) }
     }
 
     fun deleteSet(ctx: Context, pkg: String) {
         val root = read(ctx)
         root.optJSONObject("apps")?.remove(pkg)
-        Settings.Secure.putString(ctx.contentResolver, SETTING, root.toString())
+        runCatching { Settings.Secure.putString(ctx.contentResolver, SETTING, root.toString()) }
     }
 
     /**

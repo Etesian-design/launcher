@@ -6,6 +6,8 @@ android {
     // The system-internal calls of the shared code, looked up by name; the ROM build (Android.bp) has app/src/platform
     // in their place, which only compiles inside an Android tree.
     sourceSets["main"].kotlin.directories.add("src/standalone/java")
+    // What the standalone app's manifest leaves out of the shared one (the ROM build reads only app/src/main's).
+    listOf("debug", "release").forEach { sourceSets[it].manifest.srcFile("src/standalone/AndroidManifest.xml") }
     namespace = "com.bompotis.etesian.launcher"
     compileSdk {
         version = release(37)

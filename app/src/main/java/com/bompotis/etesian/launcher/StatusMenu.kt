@@ -272,7 +272,7 @@ class StatusMenu(base: Context, private val host: Host) : android.content.Contex
             if (!wifi.isWifiEnabled) "Wi-Fi off"
             else wifi.connectionInfo?.ssid?.trim('"')?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" } ?: "Not connected"
         }, { getSystemService(WifiManager::class.java).isWifiEnabled }, {
-            @Suppress("DEPRECATION") getSystemService(WifiManager::class.java).let { it.isWifiEnabled = !it.isWifiEnabled }
+            runCatching { @Suppress("DEPRECATION") getSystemService(WifiManager::class.java).let { it.isWifiEnabled = !it.isWifiEnabled } }
         }, Intent(Settings.ACTION_WIFI_SETTINGS))
         "data" -> Toggle("icon-m-common-cellular", "data", "Mobile data", { if (dataOn()) "On" else "Off" }, ::dataOn, {
             runCatching {
@@ -281,8 +281,10 @@ class StatusMenu(base: Context, private val host: Host) : android.content.Contex
             }
         }, Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS))
         "bt" -> Toggle("icon-m-bluetooth", "bt", "Bluetooth", { if (btOn()) "On" else "Off" }, ::btOn, {
-            @Suppress("DEPRECATION", "MissingPermission")
-            getSystemService(BluetoothManager::class.java).adapter?.let { if (it.isEnabled) it.disable() else it.enable() }
+            runCatching {
+                @Suppress("DEPRECATION", "MissingPermission")
+                getSystemService(BluetoothManager::class.java).adapter?.let { if (it.isEnabled) it.disable() else it.enable() }
+            }
         }, Intent("android.settings.BLUETOOTH_DASHBOARD_SETTINGS"))
         "flight" -> Toggle("icon-m-status-menu-flight-mode", "flight", "Flight mode", { if (flight()) "On" else "Off" }, ::flight, {
             runCatching {
@@ -294,7 +296,7 @@ class StatusMenu(base: Context, private val host: Host) : android.content.Contex
             torchId?.let { id -> runCatching { getSystemService(CameraManager::class.java).setTorchMode(id, !torchOn) } }
         })
         "rotate" -> Toggle("icon-m-image-edit-rotate-right", "rotate", "Auto-rotate", { if (rotate()) "On" else "Off" }, ::rotate, {
-            Settings.System.putInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, if (rotate()) 0 else 1)
+            runCatching { Settings.System.putInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, if (rotate()) 0 else 1) }
         }, settingsOr("android.settings.AUTO_ROTATE_SETTINGS", Settings.ACTION_DISPLAY_SETTINGS))
         // Rows only (no tile): shortcuts to their pages.
         "battery" -> Toggle("icon-m-energy-management-battery", "battery", "Battery", ::batteryStatus, { false }, {},
@@ -338,14 +340,14 @@ class StatusMenu(base: Context, private val host: Host) : android.content.Contex
     /** The N9 row for toggle [id]. */
     private fun addRow(id: String, into: ViewGroup? = null, longPress: (() -> Unit)? = null): View? {
         val t = def(id) ?: return null
-        val tap: () -> Unit = t.settings?.let { i -> { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); close() } }
+        val tap: () -> Unit = t.settings?.let { i -> { runCatching { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; close() } }
             ?: { t.flip(); panel.postDelayed({ refresh() }, 600); Unit }
         return toggle(t.icon, t.title, t.status, t.isOn, tap, longPress, into)
     }
 
     private fun dataOn() = runCatching { getSystemService(TelephonyManager::class.java).isDataEnabled }.getOrDefault(false)
     @SuppressLint("MissingPermission")
-    private fun btOn() = getSystemService(BluetoothManager::class.java).adapter?.isEnabled == true
+    private fun btOn() = runCatching { getSystemService(BluetoothManager::class.java).adapter?.isEnabled == true }.getOrDefault(false)
     private fun flight() = Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
     private fun rotate() = Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
 
@@ -395,6 +397,19 @@ class StatusMenu(base: Context, private val host: Host) : android.content.Contex
         return row
     }
 
+    /**
+     * Silent or Beep. Android lets an ordinary app silence the ringer only with Do Not Disturb access, which the user
+     * allows: without it, Silent opens Android's page for that and the menu closes.
+     */
+    private fun setProfile(mode: Int) {
+        if (mode == AudioManager.RINGER_MODE_SILENT && !Capabilities.of(this).can(Capabilities.Can.SILENCE)) {
+            runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            host.hostFinish()
+            return
+        }
+        runCatching { audio.ringerMode = mode }
+    }
+
     private fun sectionLabel(t: String) = TextView(this).apply {
         text = t; setTextColor(N9.TEXT); textSize = ms(15f); typeface = N9.FONT
         includeFontPadding = false
@@ -408,7 +423,7 @@ class StatusMenu(base: Context, private val host: Host) : android.content.Contex
         private val bar = FillBar(ctx, 0xFFCC00CC.toInt(), {
             audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         }) { f ->
-            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (f * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).roundToInt(), 0)
+            runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, (f * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).roundToInt(), 0) }
         }
 
         init {
@@ -478,7 +493,7 @@ class StatusMenu(base: Context, private val host: Host) : android.content.Contex
                     MotionEvent.ACTION_MOVE -> if (dragging) { setRing(e.x); refreshBar() }
                     MotionEvent.ACTION_UP -> {
                         if (dragging) setRing(e.x)
-                        else runCatching { audio.ringerMode = modes[if (e.x < fixedW(0) + gap) 0 else 1] }
+                        else setProfile(modes[if (e.x < fixedW(0) + gap) 0 else 1])
                         dragging = false
                         refreshBar()
                     }
@@ -532,6 +547,28 @@ class StatusMenu(base: Context, private val host: Host) : android.content.Contex
         private const val MOCK = 1.36f; private const val DIM = 0xA6000000.toInt(); private const val ADD_GREEN = 0xFF5CA834.toInt(); private const val SEL = 0xFF4A9BFF.toInt(); private const val UNSEL = 0xFF23436E.toInt(); private const val UNSEL_TEXT = 0xFF8A9BB4.toInt()
     }
 
+    /**
+     * Sets the screen's brightness. Where the launcher is an ordinary app the user allows that first (Modify system
+     * settings): until then a touch on the bar opens Android's page for it, once, and the menu closes.
+     */
+    private fun setBrightness(f: Float) {
+        if (!Capabilities.of(this).can(Capabilities.Can.SYSTEM_SETTINGS)) {
+            if (askedToWrite) return
+            askedToWrite = true
+            runCatching {
+                startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, android.net.Uri.parse("package:$packageName"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            host.hostFinish()
+            return
+        }
+        runCatching {
+            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, (f * 255).roundToInt().coerceIn(1, 255))
+        }
+    }
+    private var askedToWrite = false
+
     /** Screen brightness: the same flat bar as Volume, N9 Settings blue (mock 1a). */
     private inner class BrightnessBar(ctx: Context) : LinearLayout(ctx) {
         init {
@@ -540,10 +577,7 @@ class StatusMenu(base: Context, private val host: Host) : android.content.Contex
             addView(sectionLabel("Brightness"))
             addView(FillBar(ctx, N9.ACCENT, {
                 Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f
-            }) { f ->
-                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, (f * 255).roundToInt().coerceIn(1, 255))
-            }.apply { contentDescription = "Brightness" }, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, mp(17f)))
+            }) { f -> setBrightness(f) }.apply { contentDescription = "Brightness" }, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, mp(17f)))
         }
     }
 
@@ -640,15 +674,14 @@ class StatusMenu(base: Context, private val host: Host) : android.content.Contex
         id == StatusLayout.NOTIFICATIONS -> if (Extras.on(this, Extras.STATUS_NOTIFICATIONS)) NotificationsBlock().also { notificationsBlock = it } else null
         id == "brightness" -> SliderBlock("Brightness", N9.ACCENT, {
             Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f
-        }) { f ->
-            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, (f * 255).roundToInt().coerceIn(1, 255))
-        }
+        }) { f -> setBrightness(f) }
         id == "alarm" -> SliderBlock("Alarm volume", 0xFFF77219.toInt(), {
             audio.getStreamVolume(AudioManager.STREAM_ALARM).toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
         }) { f ->
-            audio.setStreamVolume(AudioManager.STREAM_ALARM,
-                (f * audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)).roundToInt().coerceAtLeast(1), 0)
+            runCatching {
+                audio.setStreamVolume(AudioManager.STREAM_ALARM,
+                    (f * audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)).roundToInt().coerceAtLeast(1), 0)
+            }
         }
         id.startsWith("row:") -> LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1113,7 +1146,7 @@ class StatusMenu(base: Context, private val host: Host) : android.content.Contex
                     }
                 })
             }
-            val rest = StatusLayout.TOGGLES.filter { it !in on }
+            val rest = StatusLayout.offered(this).filter { it !in on }
             if (rest.isNotEmpty()) col.addView(TextView(this).apply {
                 text = "Available"; setTextColor(0xFFA0A0A0.toInt()); textSize = 15f; typeface = N9.FONT_BOLD; setPadding(0, dp(16f), 0, dp(4f))
             })

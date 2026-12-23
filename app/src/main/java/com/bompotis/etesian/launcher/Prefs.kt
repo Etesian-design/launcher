@@ -87,28 +87,28 @@ object Prefs {
     fun bottomBar(ctx: Context) =
         android.provider.Settings.Secure.getInt(ctx.contentResolver, SECURE_BOTTOM_BAR, 1) == 1
     fun setBottomBar(ctx: Context, on: Boolean) =
-        android.provider.Settings.Secure.putInt(ctx.contentResolver, SECURE_BOTTOM_BAR, if (on) 1 else 0)
+        runCatching { android.provider.Settings.Secure.putInt(ctx.contentResolver, SECURE_BOTTOM_BAR, if (on) 1 else 0) }.getOrDefault(false)
     /** Entries are "pkg/cls" components or "settings:<intent action>". */
     // Which side of the toolbar Back sits on: 0 left, 1 right.
     const val SECURE_TOOLBAR_BACK_SIDE = "etesian_toolbar_back_side"
     fun toolbarBackSide(ctx: Context) =
         android.provider.Settings.Secure.getInt(ctx.contentResolver, SECURE_TOOLBAR_BACK_SIDE, 0)
     fun setToolbarBackSide(ctx: Context, side: Int) =
-        android.provider.Settings.Secure.putInt(ctx.contentResolver, SECURE_TOOLBAR_BACK_SIDE, side)
+        runCatching { android.provider.Settings.Secure.putInt(ctx.contentResolver, SECURE_TOOLBAR_BACK_SIDE, side) }.getOrDefault(false)
 
     // N9 toolbar colours, shared by the system toolbar and the apps' own bars: 0 light, 1 black.
     const val SECURE_TOOLBAR_STYLE = "etesian_toolbar_style"
     fun toolbarStyle(ctx: Context) =
         android.provider.Settings.Secure.getInt(ctx.contentResolver, SECURE_TOOLBAR_STYLE, 0)
     fun setToolbarStyle(ctx: Context, style: Int) =
-        android.provider.Settings.Secure.putInt(ctx.contentResolver, SECURE_TOOLBAR_STYLE, style)
+        runCatching { android.provider.Settings.Secure.putInt(ctx.contentResolver, SECURE_TOOLBAR_STYLE, style) }.getOrDefault(false)
 
     fun bottomBarButtons(ctx: Context): List<String> =
         android.provider.Settings.Secure.getString(ctx.contentResolver, SECURE_BOTTOM_BAR_BUTTONS)
             ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
     fun setBottomBarButtons(ctx: Context, list: List<String>) =
-        android.provider.Settings.Secure.putString(ctx.contentResolver, SECURE_BOTTOM_BAR_BUTTONS,
-            list.joinToString(","))
+        runCatching { android.provider.Settings.Secure.putString(ctx.contentResolver, SECURE_BOTTOM_BAR_BUTTONS,
+            list.joinToString(",")) }.getOrDefault(false)
 
     fun of(ctx: Context): SharedPreferences = PreferenceManager.getDefaultSharedPreferences(ctx)
 

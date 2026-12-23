@@ -25,7 +25,7 @@ object HomeSwipes {
     fun key(v: View, fingers: Int, d: Dir) = "${v.id}.$fingers.${d.id}"
 
     fun get(ctx: Context, v: View, fingers: Int, d: Dir): HomeTarget? =
-        parse(Prefs.of(ctx).getString(KEY, null))[key(v, fingers, d)]
+        Offered.target(Capabilities.of(ctx), parse(Prefs.of(ctx).getString(KEY, null))[key(v, fingers, d)])
 
     fun set(ctx: Context, v: View, fingers: Int, d: Dir, a: HomeTarget?) {
         val m = parse(Prefs.of(ctx).getString(KEY, null)).toMutableMap()

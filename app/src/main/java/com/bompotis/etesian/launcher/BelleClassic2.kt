@@ -163,13 +163,16 @@ class BelleSwitch1Widget : AppWidgetProvider() {
 
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action == BelleClassic.ACTION_TOGGLE) {
-            when (val what = intent.getStringExtra(BelleClassic.EXTRA_WHAT).orEmpty()) {
+            val what = intent.getStringExtra(BelleClassic.EXTRA_WHAT).orEmpty()
+            // A switch placed where this install may not flip it (a restored setup): nothing.
+            if (!Offered.switch(Capabilities.of(ctx), what)) return
+            when (what) {
                 "flight" -> flipFlight(ctx)
                 "5g" -> flipNet(ctx, NR)
                 "4g" -> flipNet(ctx, LTE)
                 "volte" -> flipIms(ctx, volte = true)
                 "wfc" -> flipIms(ctx, volte = false)
-                "vpn" -> ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                "vpn" -> runCatching { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 else -> BelleClassic.flip(ctx, what)
             }
             updateAll(ctx)
@@ -264,7 +267,7 @@ class BelleSwitch1Widget : AppWidgetProvider() {
         fun update(ctx: Context, awm: AppWidgetManager, id: Int) {
             val v = RemoteViews(ctx.packageName, R.layout.bc_switch1)
             val k = kind(ctx, id) ?: KINDS[0]
-            val on = k.on(ctx)
+            val on = runCatching { k.on(ctx) }.getOrDefault(false)
             v.setInt(R.id.bc_face, "setBackgroundResource", if (on) R.drawable.bc_sw_on else R.drawable.bc_sw_off)
             if (k.word != null) {
                 v.setViewVisibility(R.id.bc_word, View.VISIBLE); v.setViewVisibility(R.id.bc_glyph, View.GONE)
@@ -302,7 +305,9 @@ class BelleSwitchConfigActivity : Activity() {
                 setPadding(0, 0, 0, dp(12f))
             })
         }
-        BelleSwitch1Widget.KINDS.filter { it.offered(this) }.forEach { k ->
+        // What the phone has, and what this install may switch ([Offered.switch]).
+        val caps = Capabilities.of(this)
+        BelleSwitch1Widget.KINDS.filter { it.offered(this) && Offered.switch(caps, it.what) }.forEach { k ->
             list.addView(TextView(this).apply {
                 text = k.label; setTextColor(N9.TEXT); textSize = 19f; typeface = N9.FONT
                 gravity = Gravity.CENTER_VERTICAL; minHeight = dp(56f)

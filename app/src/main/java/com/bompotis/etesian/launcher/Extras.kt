@@ -67,10 +67,13 @@ object Extras {
 
     fun key(name: String) = ALL.first { it.name == name }.key
 
-    fun on(ctx: Context, name: String) = Settings.Secure.getInt(ctx.contentResolver, key(name), 0) == 1
+    /** On: switched on, on an install where it can do anything ([Offered.extra]); elsewhere it is off, whatever is stored. */
+    fun on(ctx: Context, name: String) = Settings.Secure.getInt(ctx.contentResolver, key(name), 0) == 1 &&
+        Offered.extra(Capabilities.of(ctx), name)
 
     fun set(ctx: Context, name: String, value: Boolean) {
-        Settings.Secure.putInt(ctx.contentResolver, key(name), if (value) 1 else 0)
+        // Android refuses the write where the launcher is an ordinary app; no switch is shown there.
+        runCatching { Settings.Secure.putInt(ctx.contentResolver, key(name), if (value) 1 else 0) }
         if (name == SHARE) ShareActivity.sync(ctx)
     }
 

@@ -46,24 +46,29 @@ object BelleClassic {
 
     // ---- switch state ----
 
-    fun wifiOn(ctx: Context) = ctx.getSystemService(WifiManager::class.java).isWifiEnabled
+    fun wifiOn(ctx: Context) = runCatching { ctx.getSystemService(WifiManager::class.java).isWifiEnabled }.getOrDefault(false)
     @SuppressLint("MissingPermission")
-    fun btOn(ctx: Context) = ctx.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+    fun btOn(ctx: Context) = runCatching { ctx.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true }.getOrDefault(false)
     fun dataOn(ctx: Context) = runCatching { ctx.getSystemService(TelephonyManager::class.java).isDataEnabled }.getOrDefault(false)
-    fun silentOn(ctx: Context) = ctx.getSystemService(AudioManager::class.java).ringerMode != AudioManager.RINGER_MODE_NORMAL
+    fun silentOn(ctx: Context) = runCatching { ctx.getSystemService(AudioManager::class.java).ringerMode != AudioManager.RINGER_MODE_NORMAL }.getOrDefault(false)
 
     @SuppressLint("MissingPermission")
     fun flip(ctx: Context, what: String) {
+        // A switch this install may not flip (its widget is not offered there) does nothing, and never throws: Android
+        // refuses Bluetooth and Silent to an ordinary app with an exception.
+        if (!Offered.switch(Capabilities.of(ctx), what)) return
         when (what) {
-            "wifi" -> ctx.getSystemService(WifiManager::class.java).let { @Suppress("DEPRECATION") it.setWifiEnabled(!it.isWifiEnabled) }
-            "bluetooth" -> ctx.getSystemService(BluetoothManager::class.java)?.adapter?.let {
-                @Suppress("DEPRECATION") if (it.isEnabled) it.disable() else it.enable()
+            "wifi" -> runCatching { ctx.getSystemService(WifiManager::class.java).let { @Suppress("DEPRECATION") it.setWifiEnabled(!it.isWifiEnabled) } }
+            "bluetooth" -> runCatching {
+                ctx.getSystemService(BluetoothManager::class.java)?.adapter?.let {
+                    @Suppress("DEPRECATION") if (it.isEnabled) it.disable() else it.enable()
+                }
             }
             "data" -> runCatching {
                 val tm = ctx.getSystemService(TelephonyManager::class.java)
                 tm.setDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER, !tm.isDataEnabled)
             }
-            "silent" -> {
+            "silent" -> runCatching {
                 val am = ctx.getSystemService(AudioManager::class.java)
                 am.ringerMode = if (am.ringerMode == AudioManager.RINGER_MODE_NORMAL) AudioManager.RINGER_MODE_SILENT
                     else AudioManager.RINGER_MODE_NORMAL

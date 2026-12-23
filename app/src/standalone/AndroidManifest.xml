@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The standalone app (Gradle), on a phone without the Etesian system: what its manifest leaves out of the shared one.
+     A manifest entry cannot be switched off while the app runs, as the widgets are (Capabilities.syncComponents). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- The icon's "Single hand mode" shortcut: the Etesian system draws the small screen. -->
+        <activity android:name=".HomeActivity">
+            <meta-data android:name="android.app.shortcuts" tools:node="remove" />
+        </activity>
+    </application>
+</manifest>

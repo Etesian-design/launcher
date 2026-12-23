@@ -137,7 +137,7 @@ object Emergency {
     val FIELDS = listOf("blood" to "Blood type", "allergies" to "Allergies", "medication" to "Medication", "notes" to "Notes", "donor" to "Organ donor")
 
     fun get(ctx: Context, k: String) = Settings.Secure.getString(ctx.contentResolver, "etesian_emergency_$k")?.trim().orEmpty()
-    fun put(ctx: Context, k: String, v: String) = Settings.Secure.putString(ctx.contentResolver, "etesian_emergency_$k", v)
+    fun put(ctx: Context, k: String, v: String) = runCatching { Settings.Secure.putString(ctx.contentResolver, "etesian_emergency_$k", v) }.getOrDefault(false)
     fun facts(ctx: Context) = FIELDS.mapNotNull { (k, t) -> get(ctx, k).takeIf { it.isNotEmpty() }?.let { t to it } }
     /** One per line: "Name | relation | number". */
     fun contacts(ctx: Context) = get(ctx, "contacts").lines().mapNotNull { l ->

@@ -49,10 +49,12 @@ object Modes {
     /** The active entry's id: a mode's rule id, [DND] for manual Do Not Disturb, else [OFF]. */
     fun active(ctx: Context): String {
         rules(ctx).keys.firstOrNull { ruleOn(ctx, it) }?.let { return it }
-        return if (Settings.Global.getInt(ctx.contentResolver, "zen_mode", 0) != 0) DND else OFF
+        return if (runCatching { Settings.Global.getInt(ctx.contentResolver, "zen_mode", 0) }.getOrDefault(0) != 0) DND else OFF
     }
 
     fun select(ctx: Context, id: String) {
+        // Switching Do Not Disturb as the system does is the system's own call: nothing to do where it is refused.
+        if (!Capabilities.of(ctx).can(Capabilities.Can.MODES)) return
         val n = nm(ctx)
         rules(ctx).forEach { (rid, r) ->
             val want = rid == id

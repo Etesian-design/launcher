@@ -35,6 +35,9 @@ class SettingsActivity : AppCompatActivity() {
         /** Home screen and gestures, in the standalone app: the accessibility service that swipes applications away. */
         const val SWIPES_SERVICE_ROW = "swipes_service_row"
         private const val PINS = "settings_pins"
+        /** Etesian Shield, the ROM's ad blocker and firewall, and its settings page. */
+        private const val SHIELD = "com.bompotis.etesian.shield"
+        private const val SHIELD_SETTINGS = "com.bompotis.etesian.shield.SETTINGS"
 
         /** Settings pinned to the main page, as "section\u0001title", oldest first. */
         fun pins(ctx: android.content.Context): List<Pair<String, String>> =
@@ -76,6 +79,8 @@ class SettingsActivity : AppCompatActivity() {
         N9Sheet.watch(this)
         // The Home screen page is now Home screen and gestures: old pins and links to it land there.
         if (intent.getStringExtra(EXTRA_SECTION) == "home") intent.putExtra(EXTRA_SECTION, "gestures")
+        // What this install cannot back is not offered to anything else either (widgets, the standby screen).
+        Capabilities.syncComponents(this)
         // Opened from the launcher's own grid, Android treats this as an in-app screen and uses
         // its default slide from the right; like any other N9 application, it comes from the left.
         // A section is a sub page: as on the N9, it pushes in from the right and goes back to the right.
@@ -200,6 +205,20 @@ class SettingsActivity : AppCompatActivity() {
         private fun openUsageAccess() {
             val own = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, android.net.Uri.parse("package:${SharedPrefsProvider.LAUNCHER}"))
             runCatching { startActivity(own) }.onFailure { runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) } }
+        }
+
+        /** A row that opens a page: one this phone does not have (a tablet's mobile network) is no crash. */
+        override fun onPreferenceTreeClick(preference: Preference): Boolean {
+            val i = preference.intent ?: return super.onPreferenceTreeClick(preference)
+            // Android's page for this application alone, or the list where this Android has no such page.
+            runCatching { startActivity(i) }.onFailure { if (i.data != null) runCatching { startActivity(Intent(i.action).addFlags(i.flags)) } }
+            return true
+        }
+
+        /** Android's page where the user allows the launcher to change system settings (brightness, auto-rotate). */
+        private fun openWriteSettings() {
+            val own = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, android.net.Uri.parse("package:${SharedPrefsProvider.LAUNCHER}"))
+            runCatching { startActivity(own) }.onFailure { runCatching { startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)) } }
         }
 
         /** Every choice in Etesian settings opens the N9 selection sheet, not Android's radio-button dialog. */
@@ -360,7 +379,7 @@ class SettingsActivity : AppCompatActivity() {
                 val ok = Backgrounds.setImage(ctx, kind, uri)
                 // A home wallpaper picked straight from the mode choice is also switched on.
                 val home = kind == Backgrounds.HOME_SCROLL_KIND || Backgrounds.PAGES.any { it.first == kind }
-                if (ok && home) android.provider.Settings.Secure.putInt(ctx.contentResolver, Backgrounds.setting(kind), 1)
+                if (ok && home) runCatching { android.provider.Settings.Secure.putInt(ctx.contentResolver, Backgrounds.setting(kind), 1) }
                 activity?.runOnUiThread {
                     if (ok && home) findPreference<ListPreference>("bg_$kind")?.value = "1"
                     android.widget.Toast.makeText(ctx, if (ok) "Wallpaper set" else "Couldn't use that picture",
@@ -392,7 +411,7 @@ class SettingsActivity : AppCompatActivity() {
                 summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
                 setOnPreferenceChangeListener { _, v ->
                     val n = (v as String).toInt()
-                    android.provider.Settings.Secure.putInt(cr, setting, n)
+                    runCatching { android.provider.Settings.Secure.putInt(cr, setting, n) }
                     refresh(n)
                     if (n == wallpaperValue && !Backgrounds.hasImage(ctx, kind)) {
                         pickingFor = kind; pickImage.launch(arrayOf("image/*"))
@@ -420,7 +439,7 @@ class SettingsActivity : AppCompatActivity() {
                 summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
                 setOnPreferenceChangeListener { _, v ->
                     val n = (v as String).toInt()
-                    Thread { android.provider.Settings.Secure.putInt(cr, "etesian_${kind}_bg_effect", n); Backgrounds.process(ctx, kind) }.start()
+                    Thread { runCatching { android.provider.Settings.Secure.putInt(cr, "etesian_${kind}_bg_effect", n); Backgrounds.process(ctx, kind) } }.start()
                     true
                 }
                 cat.addPreference(this)
@@ -433,9 +452,13 @@ class SettingsActivity : AppCompatActivity() {
             val screen = preferenceManager.createPreferenceScreen(ctx)
             preferenceScreen = screen
             val section = arguments?.getString(EXTRA_SECTION)
+            // What this install can do decides what is listed ([Offered]): the rest is not shown at all.
+            val caps = Capabilities.of(ctx)
             if (section == null) {
+                val quick = Offered.quickRows(caps, Extras.on(ctx, Extras.WIFI_QR))
                 // N9 quick rows without icons on top: pinned settings, Flight mode, Internet, Mobile network, Brightness.
-                pins(ctx).forEach { (sec, title) ->
+                // A pin to a page that is not offered here (a setup restored from another phone) is left out.
+                pins(ctx).filter { Offered.section(caps, it.first) }.forEach { (sec, title) ->
                     screen.addPreference(QuickRow(ctx, star = true).apply {
                         this.title = title
                         intent = Intent(ctx, SettingsActivity::class.java).putExtra(EXTRA_SECTION, sec).putExtra(EXTRA_FOCUS, title)
@@ -446,7 +469,7 @@ class SettingsActivity : AppCompatActivity() {
                         }
                     })
                 }
-                screen.addPreference(object : SwitchPreferenceCompat(ctx) {
+                if ("quick_flight" in quick) screen.addPreference(object : SwitchPreferenceCompat(ctx) {
                     override fun onBindViewHolder(holder: androidx.preference.PreferenceViewHolder) {
                         super.onBindViewHolder(holder)
                         holder.findViewById(R.id.quick_chevron)?.visibility = android.view.View.GONE
@@ -467,7 +490,7 @@ class SettingsActivity : AppCompatActivity() {
                     intent = Intent(Settings.ACTION_WIRELESS_SETTINGS)
                 })
                 // Sharing → Share network (mock: Share network on the connected network; scanning is the camera's).
-                if (Extras.on(ctx, Extras.WIFI_QR)) {
+                if ("quick_wifi_share" in quick) {
                     screen.addPreference(QuickRow(ctx).apply {
                         key = "quick_wifi_share"; title = "Share network"
                         setOnPreferenceClickListener { WifiQr.share(ctx); true }
@@ -489,16 +512,24 @@ class SettingsActivity : AppCompatActivity() {
                                     if (user) runCatching { Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, v.coerceAtLeast(1)) }
                                 }
                                 override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
-                                override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
+                                // Not allowed to change system settings yet: Android's page for it, and the slider back
+                                // where the brightness is.
+                                override fun onStopTrackingTouch(b: android.widget.SeekBar) {
+                                    if (Capabilities.of(ctx).can(Capabilities.Can.SYSTEM_SETTINGS)) return
+                                    b.progress = Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS, 128)
+                                    openWriteSettings()
+                                }
                             })
                         }
                     }
                 }.apply { key = "quick_brightness"; layoutResource = R.layout.pref_quick_brightness; isSelectable = false })
                 // Then one row per sub page, N9 style (icon, title, what's inside).
-                SECTIONS.filter { it.main && (it.key !in setOf("singlehand", "lock", "toolbar", "desktop") || SystemTasks.available(ctx)) }.forEach { sec ->
+                val offered = Offered.sections(caps)
+                val shield = ctx.packageManager.resolveActivity(Intent(SHIELD_SETTINGS).setPackage(SHIELD), 0) != null
+                SECTIONS.filter { it.main && it.key in offered }.forEach { sec ->
                     screen.addPreference(Preference(ctx).apply {
                         key = "section_${sec.key}"
-                        title = sec.title; summary = sec.summary
+                        title = sec.title; summary = Offered.summary(caps, sec.key, sec.summary, shield)
                         setIcon(sec.icon)
                         intent = Intent(ctx, SettingsActivity::class.java).putExtra(EXTRA_SECTION, sec.key)
                     })
@@ -507,29 +538,16 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             /** Which sub page each category belongs to; the others are built but not shown. */
-            val owner = mapOf(
-                "Home screen views" to "gestures", "Swipes on the home screen" to "gestures",
-                "Taps and pinches on the home screen" to "gestures", "Swipes on a Home view" to "gestures",
-                "Appearance" to "apps", "App grid" to "apps", "Search" to "apps",
-                "Backgrounds" to "wallpapers", "Home wallpaper" to "wallpapers", "Events view" to "events",
-                "Gestures" to "gestures", "Single hand mode" to "singlehand", "Breeze" to "sidesense", "Breeze gestures" to "sidesense",
-                "Breeze shortcuts" to "sidesense", "Breeze widgets" to "sidesense", "Notifications on the lock screen" to "lock",
-                "Standby screen" to "lock",
-                "Toolbar" to "toolbar", "System" to "system",
-                "Notifications" to "events", "Today" to "events", "Over apps" to "events",
-                "Status menu" to "status", "Arranging" to "open", "Carousel" to "open", "Split screen" to "open",
-                "Private space" to "apps", "Under the clock" to "lock", "Emergency information" to "emergency",
-                "Medical details" to "emergency", "Emergency contacts" to "emergency", "Share sheet" to "sharing",
-                "Networks" to "sharing", "Priority people" to "priority", "Dismissed notifications" to "dismissed",
-                "Feeds" to "feeds", "Feeds shown in Events" to "feeds", "Notifications shown as feeds" to "feeds",
-                "Connections" to "feeds", "Desktop menu" to "desktop", "Backup and restore" to "backup",
-                "Hidden applications" to "hidden")
+            val owner = Offered.OWNER
             val hidden = preferenceManager.createPreferenceScreen(ctx)
+            // A category this install can do nothing with is built, as those of other pages are, and not shown.
             fun category(title: String) = PreferenceCategory(ctx).apply {
                 this.title = title
                 isIconSpaceReserved = false
-                (if (owner[title] == section) screen else hidden).addPreference(this)
+                (if (owner[title] == section && Offered.category(caps, title)) screen else hidden).addPreference(this)
             }
+            /** Where a single row goes that is not offered here: nowhere on the page. */
+            val nowhere = PreferenceCategory(ctx).also { hidden.addPreference(it) }
             fun switch(cat: PreferenceCategory, key: String, title: String, summary: String, default: Boolean) =
                 InfoSwitch(ctx).apply {
                     this.key = key; this.title = title; this.summary = summary
@@ -647,20 +665,20 @@ class SettingsActivity : AppCompatActivity() {
                 summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
                 setOnPreferenceChangeListener { _, v ->
                     val m = (v as String).toInt()
-                    Settings.Secure.putInt(ctx.contentResolver, Backgrounds.SETTING_HOME_MODE, m)
+                    runCatching { Settings.Secure.putInt(ctx.contentResolver, Backgrounds.SETTING_HOME_MODE, m) }
                     showMode(m)
                     if (m == Backgrounds.HOME_SCROLL && !Backgrounds.hasImage(ctx, Backgrounds.HOME_SCROLL_KIND)) {
                         pickingFor = Backgrounds.HOME_SCROLL_KIND; pickImage.launch(arrayOf("image/*"))
                     } else if (m == Backgrounds.HOME_SCROLL) {
                         // The picture is there already: show it (the switch below may have been left off).
-                        Settings.Secure.putInt(ctx.contentResolver, Backgrounds.setting(Backgrounds.HOME_SCROLL_KIND), 1)
+                        runCatching { Settings.Secure.putInt(ctx.contentResolver, Backgrounds.setting(Backgrounds.HOME_SCROLL_KIND), 1) }
                         findPreference<ListPreference>("bg_${Backgrounds.HOME_SCROLL_KIND}")?.value = "1"
                     }
                     true
                 }
                 homeWall.addPreference(this)
             }
-            (if (section == "wallpapers") screen else hidden).apply { addPreference(scrollCat); addPreference(pageCat) }
+            (if (section == "wallpapers" && Offered.category(caps, "Home wallpaper")) screen else hidden).apply { addPreference(scrollCat); addPreference(pageCat) }
             backgroundPrefs(scrollCat, Backgrounds.HOME_SCROLL_KIND, "Wallpaper", Backgrounds.setting(Backgrounds.HOME_SCROLL_KIND),
                 arrayOf("Black", "Wallpaper"), 1)
             Backgrounds.PAGES.forEach { (kind, label) ->
@@ -669,7 +687,7 @@ class SettingsActivity : AppCompatActivity() {
             showMode(Backgrounds.homeMode(ctx))
 
             val events = category("Events view")
-            link(events, "Feeds", "RSS and Atom feeds shown under Feed (the Feeds app)",
+            link(if (Offered.row(caps, "feeds_app")) events else nowhere, "Feeds", "RSS and Atom feeds shown under Feed (the Feeds app)",
                 Feeds.openApp())
             switch(events, Prefs.WEATHER, "Weather", "Current weather next to the date (Open-Meteo), for the place chosen below", true)
             // Owner 2026-12-04: the place page Glance's weather uses (search, pick, or the phone's own location), not
@@ -778,7 +796,7 @@ class SettingsActivity : AppCompatActivity() {
                     value = Settings.Secure.getInt(ctx.contentResolver, "etesian_single_hand_size", 70).coerceIn(50, 90)
                     summary = "The small screen's width; it always sits in a corner, and a tap moves it to the nearest one"
                     setOnPreferenceChangeListener { _, v ->
-                        Settings.Secure.putInt(ctx.contentResolver, "etesian_single_hand_size", v as Int); true
+                        runCatching { Settings.Secure.putInt(ctx.contentResolver, "etesian_single_hand_size", v as Int) }; true
                     }
                     single.addPreference(this)
                 }
@@ -789,7 +807,7 @@ class SettingsActivity : AppCompatActivity() {
                     summary = "Makes the screen shorter without shrinking it: the top comes within reach of your thumb; " +
                         "with Size, both together"
                     setOnPreferenceChangeListener { _, v ->
-                        Settings.Secure.putInt(ctx.contentResolver, "etesian_single_hand_height", v as Int); true
+                        runCatching { Settings.Secure.putInt(ctx.contentResolver, "etesian_single_hand_height", v as Int) }; true
                     }
                     single.addPreference(this)
                 }
@@ -847,7 +865,7 @@ class SettingsActivity : AppCompatActivity() {
                     summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
                     isIconSpaceReserved = false
                     setOnPreferenceChangeListener { _, v ->
-                        android.provider.Settings.Secure.putString(ctx.contentResolver, key, v as String)
+                        runCatching { android.provider.Settings.Secure.putString(ctx.contentResolver, key, v as String) }
                         true
                     }
                     lock.addPreference(this)
@@ -925,20 +943,22 @@ class SettingsActivity : AppCompatActivity() {
                         activity?.requestPermissions(arrayOf(android.Manifest.permission.CALL_PHONE), 7)
                     true
                 }
-                cat.addPreference(this)
+                // A switch that can do nothing on this install is not on the page.
+                (if (Offered.extra(caps, name)) cat else nowhere).addPreference(this)
             }
+            // A page with nothing to show on this install has no row leading to it.
             fun page(cat: PreferenceCategory, key: String, summary: String) = Preference(ctx).apply {
                 this.key = "page_$key"; title = SECTIONS.first { it.key == key }.title; this.summary = summary
                 isIconSpaceReserved = false; isPersistent = false
                 intent = Intent(ctx, SettingsActivity::class.java).putExtra(EXTRA_SECTION, key)
-                cat.addPreference(this)
+                (if (Offered.section(caps, key)) cat else nowhere).addPreference(this)
             }
             fun secureList(cat: PreferenceCategory, k: String, t: String, names: Array<String>, values: Array<String>, def: String) = ListPreference(ctx).apply {
                 key = "secure_$k"; title = t; isIconSpaceReserved = false; isPersistent = false
                 entries = names; entryValues = values
                 value = Settings.Secure.getString(ctx.contentResolver, k)?.takeIf { it in values } ?: def
                 summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
-                setOnPreferenceChangeListener { _, v -> Settings.Secure.putString(ctx.contentResolver, k, v as String); true }
+                setOnPreferenceChangeListener { _, v -> runCatching { Settings.Secure.putString(ctx.contentResolver, k, v as String) }.isSuccess }
                 cat.addPreference(this)
             }
 
@@ -946,11 +966,13 @@ class SettingsActivity : AppCompatActivity() {
             val notes = category("Notifications")
             extra(notes, Extras.ACTIONS, "Actions and snooze", "Long-press a notification: Mark as read, Snooze, Dismiss")
             extra(notes, Extras.INLINE_REPLY, "Inline reply", "Reply to a message from Events")
-            secureList(notes, EventsOptions.ONGOING, "Ongoing notifications", EventsOptions.ONGOING_NAMES, EventsOptions.ONGOING_VALUES,
+            // Kept in the system's store: not on an install that cannot write there.
+            val options = if (Offered.row(caps, "events_options")) notes else nowhere
+            secureList(options, EventsOptions.ONGOING, "Ongoing notifications", EventsOptions.ONGOING_NAMES, EventsOptions.ONGOING_VALUES,
                 EventsOptions.ongoing(ctx))
-            secureList(notes, EventsOptions.OTHER, "Other notifications go to", EventsOptions.OTHER_NAMES, EventsOptions.OTHER_VALUES,
+            secureList(options, EventsOptions.OTHER, "Other notifications go to", EventsOptions.OTHER_NAMES, EventsOptions.OTHER_VALUES,
                 "notifications")
-            secureList(notes, EventsOptions.FEED_FIRST, "Feed position", EventsOptions.FEED_NAMES, EventsOptions.FEED_VALUES, "0")
+            secureList(options, EventsOptions.FEED_FIRST, "Feed position", EventsOptions.FEED_NAMES, EventsOptions.FEED_VALUES, "0")
             page(notes, "priority", "A person's messages, mail and calls first, grouped under them")
             page(notes, "dismissed", "Keep dismissed notifications as faded rows")
             page(notes, "feeds", "How often feeds update; notifications shown as feeds")
@@ -965,7 +987,7 @@ class SettingsActivity : AppCompatActivity() {
                 summary = sum(values)
                 setOnPreferenceChangeListener { p, v ->
                     @Suppress("UNCHECKED_CAST") val set = v as Set<String>
-                    Settings.Secure.putString(ctx.contentResolver, Today.KEY_ITEMS, Today.ALL.map { it.first }.filter { it in set }.joinToString(","))
+                    runCatching { Settings.Secure.putString(ctx.contentResolver, Today.KEY_ITEMS, Today.ALL.map { it.first }.filter { it in set }.joinToString(",")) }
                     p.summary = sum(set); true
                 }
                 today.addPreference(this)
@@ -979,7 +1001,7 @@ class SettingsActivity : AppCompatActivity() {
             fun overOptions(v: String) { shade.isVisible = v == "belle"; colour.isVisible = v == "colour" }
             overOptions(NotifOver.style(ctx))
             style.setOnPreferenceChangeListener { _, v ->
-                Settings.Secure.putString(ctx.contentResolver, NotifOver.STYLE, v as String); overOptions(v); true
+                runCatching { Settings.Secure.putString(ctx.contentResolver, NotifOver.STYLE, v as String) }; overOptions(v as String); true
             }
             extra(over, Extras.COPIED, "“Copied” bubble", "A short bubble when something is copied, instead of the clipboard overlay")
 
@@ -1204,7 +1226,7 @@ class SettingsActivity : AppCompatActivity() {
                 setOnPreferenceChangeListener { p, v ->
                     @Suppress("UNCHECKED_CAST") val set = v as Set<String>
                     val ordered = entryValues.map { it.toString() }.filter { it in set }
-                    Settings.Secure.putString(ctx.contentResolver, "etesian_emergency_show", ordered.joinToString(","))
+                    runCatching { Settings.Secure.putString(ctx.contentResolver, "etesian_emergency_show", ordered.joinToString(",")) }
                     p.summary = sum(set); true
                 }
                 emergency.addPreference(this)
@@ -1236,15 +1258,21 @@ class SettingsActivity : AppCompatActivity() {
 
             val system = category("System")
             // Etesian Shield (ROM only): ad and tracker blocking in the phone's DNS, off until turned on.
-            Intent("com.bompotis.etesian.shield.SETTINGS").setPackage("com.bompotis.etesian.shield").takeIf {
+            Intent(SHIELD_SETTINGS).setPackage(SHIELD).takeIf {
                 ctx.packageManager.resolveActivity(it, 0) != null
             }?.let { link(system, "Ad blocking and firewall", "Blocks ads and trackers; which apps may use the internet", it) }
-            if (!SystemTasks.available(ctx)) {
-                link(system, "Swipe gestures and live previews", "Turn on “Etesian swipe gestures” in Accessibility",
-                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            // What the user allows in Android's own settings ([Offered.grants]): the swipe service and the special
+            // accesses where the launcher is an ordinary app, notification access everywhere.
+            val launcher = android.net.Uri.parse("package:${SharedPrefsProvider.LAUNCHER}")
+            Offered.grants(caps, AppRepository.usageAccess(ctx)).forEach { g ->
+                link(system, g.title, g.summary, when (g.id) {
+                    Offered.GRANT_SWIPES -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    Offered.GRANT_SYSTEM_SETTINGS -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, launcher)
+                    Offered.GRANT_SILENCE -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                    Offered.GRANT_USAGE -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, launcher)
+                    else -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                }).key = g.id
             }
-            link(system, "Notification access", "Lets the Events view show your notifications",
-                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             link(system, "Default home app", "Choose Etesian as your home screen",
                 Intent(Settings.ACTION_HOME_SETTINGS))
         }

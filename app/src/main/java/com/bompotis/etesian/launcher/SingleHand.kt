@@ -16,7 +16,9 @@ object SingleHand {
     fun isOn(ctx: Context) = Settings.Secure.getInt(ctx.contentResolver, SETTING, 0) == 1
 
     fun toggle(ctx: Context) {
-        Settings.Secure.putInt(ctx.contentResolver, SETTING, if (isOn(ctx)) 0 else 1)
+        // The system draws the small screen: nothing to switch where the system is not Etesian's.
+        if (!Capabilities.of(ctx).can(Capabilities.Can.ETESIAN_SYSTEM)) return
+        runCatching { Settings.Secure.putInt(ctx.contentResolver, SETTING, if (isOn(ctx)) 0 else 1) }
     }
 }
 

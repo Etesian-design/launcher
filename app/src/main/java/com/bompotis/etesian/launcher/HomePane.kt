@@ -264,7 +264,8 @@ object HomePaneSwipes {
 
     fun serialise(m: Map<HomePane.Dir, HomeTarget>) = HomeTarget.serialiseMap(m.mapKeys { it.key.id })
 
-    fun all(ctx: android.content.Context) = parse(Prefs.of(ctx).getString(KEY, null))
+    /** What is set, without the actions this install cannot do ([Offered.target]). */
+    fun all(ctx: android.content.Context) = Capabilities.of(ctx).let { c -> parse(Prefs.of(ctx).getString(KEY, null)).filterValues { Offered.target(c, it) != null } }
     fun get(ctx: android.content.Context, d: HomePane.Dir): HomeTarget? = all(ctx)[d]
 
     fun set(ctx: android.content.Context, d: HomePane.Dir, t: HomeTarget?) {

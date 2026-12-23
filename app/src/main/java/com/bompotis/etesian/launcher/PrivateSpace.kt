@@ -37,7 +37,7 @@ object PrivateSpace {
         um.userProfiles.firstOrNull { it != android.os.Process.myUserHandle() && la.getLauncherUserInfo(it)?.userType == TYPE }
     }.getOrNull()
 
-    fun locked(ctx: Context, u: UserHandle) = ctx.getSystemService(UserManager::class.java).isQuietModeEnabled(u)
+    fun locked(ctx: Context, u: UserHandle) = runCatching { ctx.getSystemService(UserManager::class.java).isQuietModeEnabled(u) }.getOrDefault(true)
 
     fun lock(ctx: Context, u: UserHandle) { runCatching { ctx.getSystemService(UserManager::class.java).requestQuietModeEnabled(true, u) } }
     fun unlock(ctx: Context, u: UserHandle) = runCatching { ctx.getSystemService(UserManager::class.java).requestQuietModeEnabled(false, u) }.getOrDefault(false)
@@ -46,7 +46,8 @@ object PrivateSpace {
 
     /** The user whose code opens the space: its own when it has a separate one, else the device's. */
     fun codeUser(ctx: Context, u: UserHandle): Int {
-        val id = Hidden.userId(u)
+        // UserHandle's hash is the user's number: the same answer where the hidden call is refused.
+        val id = runCatching { Hidden.userId(u) }.getOrElse { u.hashCode() }
         return runCatching {
             val l = lpu(ctx)
             if (l.javaClass.getMethod("isSeparateProfileChallengeEnabled", Int::class.javaPrimitiveType).invoke(l, id) as Boolean) id
@@ -68,7 +69,7 @@ object PrivateSpace {
         l.javaClass.getMethod("checkCredential", lc, Int::class.javaPrimitiveType, cb).invoke(l, cred, user, null) as Boolean
     }.getOrDefault(false)
 
-    fun open(ctx: Context) = ctx.startActivity(Intent(ctx, PrivateCodeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    fun open(ctx: Context) { runCatching { ctx.startActivity(Intent(ctx, PrivateCodeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
 }
 
 /** "Private · Enter the security code · ●●○○" (N9 query screen); Done unlocks the space. */
@@ -79,6 +80,8 @@ class PrivateCodeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The code is checked through the system's lock settings, which only the ROM's launcher may ask.
+        if (!Capabilities.of(this).can(Capabilities.Can.PRIVATE_SPACE)) { finish(); return }
         val u = PrivateSpace.profile(this) ?: run { finish(); return }
         val codeUser = PrivateSpace.codeUser(this, u)
         if (!PrivateSpace.locked(this, u)) { done(); return }

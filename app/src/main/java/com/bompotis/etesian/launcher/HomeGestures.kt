@@ -25,7 +25,8 @@ object HomeGestures {
 
     fun serialise(m: Map<Gesture, HomeTarget>) = HomeTarget.serialiseMap(m.mapKeys { it.key.id })
 
-    fun get(ctx: Context, g: Gesture): HomeTarget? = parse(Prefs.of(ctx).getString(KEY, null))[g]
+    /** What [g] does: nothing too for an action this install cannot do ([Offered.target]). */
+    fun get(ctx: Context, g: Gesture): HomeTarget? = Offered.target(Capabilities.of(ctx), parse(Prefs.of(ctx).getString(KEY, null))[g])
 
     fun set(ctx: Context, g: Gesture, t: HomeTarget?) {
         val m = parse(Prefs.of(ctx).getString(KEY, null)).toMutableMap()

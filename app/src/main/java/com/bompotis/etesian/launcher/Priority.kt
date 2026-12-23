@@ -27,7 +27,7 @@ object Priority {
     fun isPriority(ctx: Context, id: Long) = id in ids(ctx)
     fun set(ctx: Context, id: Long, on: Boolean) {
         val s = ids(ctx).toMutableSet().apply { if (on) add(id) else remove(id) }
-        Settings.Secure.putString(ctx.contentResolver, KEY, s.joinToString(","))
+        runCatching { Settings.Secure.putString(ctx.contentResolver, KEY, s.joinToString(",")) }
     }
 
     private fun can(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED

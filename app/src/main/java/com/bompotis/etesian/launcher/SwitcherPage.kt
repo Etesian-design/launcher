@@ -234,7 +234,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
         empty.visibility = if (none) VISIBLE else GONE
         if (none && closeMode) closeMode = false
         updateClearAll()
-        prompt.visibility = if (SystemTasks.available(context) || GestureService.isEnabled(context)) GONE else VISIBLE
+        prompt.visibility = if (Offered.servicePrompt(Capabilities.of(context))) VISIBLE else GONE
     }
 
     /** In the carousel the first and last cards sit centred, so the sides get extra room. */

@@ -65,7 +65,7 @@ object Backgrounds {
         Settings.Secure.getInt(ctx.contentResolver, "etesian_${kind}_bg_effect", EFFECT_AMBIENCE)
 
     fun setEffect(ctx: Context, kind: String, effect: Int) {
-        Settings.Secure.putInt(ctx.contentResolver, "etesian_${kind}_bg_effect", effect)
+        runCatching { Settings.Secure.putInt(ctx.contentResolver, "etesian_${kind}_bg_effect", effect) }
         process(ctx, kind)
     }
 
@@ -97,7 +97,7 @@ object Backgrounds {
             else -> src
         }
         processed(ctx, kind).outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        Settings.Secure.putLong(ctx.contentResolver, SETTING_VERSION, System.currentTimeMillis())
+        runCatching { Settings.Secure.putLong(ctx.contentResolver, SETTING_VERSION, System.currentTimeMillis()) }
     }
 
     private fun dim(src: Bitmap, amount: Float): Bitmap {

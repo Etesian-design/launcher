@@ -55,7 +55,10 @@ object StatusLayout {
     }
     fun setBlocks(ctx: Context, b: List<String>) = sp(ctx).edit().putString(BLOCKS, b.distinct().joinToString(",")).apply()
 
-    fun toggles(ctx: Context): List<String> = list(ctx, STRIP_TOGGLES, DEFAULT_TOGGLES).filter { it in TOGGLES }
+    /** The strip's toggles: the user's, without those this install cannot switch ([Offered.statusToggles]). */
+    fun toggles(ctx: Context): List<String> = offered(ctx).let { ok -> list(ctx, STRIP_TOGGLES, DEFAULT_TOGGLES).filter { it in ok } }
+    /** The toggles the strip can have here. */
+    fun offered(ctx: Context): List<String> = Offered.statusToggles(Capabilities.of(ctx))
     fun setToggles(ctx: Context, t: List<String>) = sp(ctx).edit().putString(STRIP_TOGGLES, t.distinct().joinToString(",")).apply()
 
     /** 0 = all rows. */

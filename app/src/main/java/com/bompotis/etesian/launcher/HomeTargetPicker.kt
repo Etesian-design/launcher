@@ -29,10 +29,9 @@ object HomeTargetPicker {
 
     /**
      * The actions offered: all of [HomeSwipes.CHOICES] in the ROM; in the standalone app, on another system, only
-     * those it may do there.
+     * those it may do there ([Offered.homeActions]: Torch and Play / pause, and what the user has allowed).
      */
-    private fun actions(ctx: Context) = if (SystemTasks.available(ctx)) HomeSwipes.CHOICES
-        else listOf(GestureDeck.Action.TORCH, GestureDeck.Action.MEDIA)
+    private fun actions(ctx: Context) = Offered.homeActions(Capabilities.of(ctx))
 
     fun show(ctx: Context, title: String, label: String, done: (HomeTarget?) -> Unit) {
         val items = mutableListOf(N9Sheet.Item("Nothing") { done(null) })

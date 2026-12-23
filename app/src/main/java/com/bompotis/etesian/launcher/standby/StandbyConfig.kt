@@ -126,14 +126,14 @@ data class StandbyConfig(
         }
 
         fun load(ctx: Context) = fromJson(Settings.Secure.getString(ctx.contentResolver, KEY))
-        fun save(ctx: Context, c: StandbyConfig) { Settings.Secure.putString(ctx.contentResolver, KEY, c.toJson()) }
+        fun save(ctx: Context, c: StandbyConfig) { runCatching { Settings.Secure.putString(ctx.contentResolver, KEY, c.toJson()) } }
 
         /** On: the framework hands the doze screen to [StandbyDream] (etesian_standby_on, on unless the user turned it off;
          *  the framework reads the same key with the same default, so this switch and what the phone does always agree).
          *  2026-12-01: this also needed doze_always_on, off on a fresh install, so settings said off while the standby
          *  screen showed on the first lock. */
         fun isOn(ctx: Context) = Settings.Secure.getInt(ctx.contentResolver, KEY_ON, 1) == 1
-        fun setOn(ctx: Context, on: Boolean) { Settings.Secure.putInt(ctx.contentResolver, KEY_ON, if (on) 1 else 0) }
+        fun setOn(ctx: Context, on: Boolean) { runCatching { Settings.Secure.putInt(ctx.contentResolver, KEY_ON, if (on) 1 else 0) } }
 
         private fun i(s: String, pre: String = "", post: String = "") = Part.Item(s, pre, post)
 

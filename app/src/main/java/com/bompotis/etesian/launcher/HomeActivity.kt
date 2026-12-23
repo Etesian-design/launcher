@@ -154,6 +154,8 @@ open class HomeActivity : ComponentActivity() {
         if (this !is DesktopHomeActivity) live = java.lang.ref.WeakReference(this)
         super.onCreate(savedInstanceState)
         N9Sheet.watch(this)
+        // What this install cannot back is not offered to anything else either (widgets, the standby screen).
+        Capabilities.syncComponents(this)
         ShareActivity.sync(this)
         // Follow the switch even when it is set from outside the settings page.
         Extras.observe(applicationContext, Extras.SHARE) { ShareActivity.sync(applicationContext) }

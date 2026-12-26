@@ -3,7 +3,10 @@
      A manifest entry cannot be switched off while the app runs, as the widgets are (Capabilities.syncComponents). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- Reading the windows of the AI workspace, which are the system's. -->
+    <uses-permission android:name="android.permission.GET_TOP_ACTIVITY_INFO" tools:node="remove" />
     <application>
+        <provider android:name=".platform.WindowsFeature" android:authorities="com.bompotis.etesian.launcher.smart" tools:node="remove" />
         <!-- The icon's "Single hand mode" shortcut: the Etesian system draws the small screen. -->
         <activity android:name=".HomeActivity">
             <meta-data android:name="android.app.shortcuts" tools:node="remove" />

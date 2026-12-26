@@ -148,5 +148,10 @@
     <string name="ai_not_added">%1$s could not be added</string>
     <string name="ai_still_in">%1$s could not be taken out. Try again.</string>
     <string name="ai_button_gone">It could not be opened in %1$s</string>
+    <!-- The windows of the AI workspace, as Messaging names them for the user and the agents -->
+    <string name="ai_windows">Windows</string>
+    <string name="ai_windows_reads">The text in the windows that are in the AI workspace.</string>
+    <string name="ai_window_unreadable">This window can\'t be read</string>
+    <string name="ai_window_gone">This window is not in the workspace any more</string>
     <string name="ai_no_workspace">There is no room for one more workspace. Close one first.</string>
 </resources>

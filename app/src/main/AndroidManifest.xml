@@ -70,6 +70,8 @@
     <!-- Granted only when built into the ROM with the platform key (see SystemTasks). -->
     <uses-permission android:name="android.permission.MANAGE_ACTIVITY_TASKS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.REAL_GET_TASKS" tools:ignore="ProtectedPermissions" />
+    <!-- The text of a window in the AI workspace, as an assistant gets it (ROM only: platform-signed). -->
+    <uses-permission android:name="android.permission.GET_TOP_ACTIVITY_INFO" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.REMOVE_TASKS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.START_TASKS_FROM_RECENTS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.READ_FRAME_BUFFER" tools:ignore="ProtectedPermissions" />
@@ -363,6 +365,16 @@
             android:name=".BackgroundsProvider"
             android:authorities="com.bompotis.etesian.launcher.backgrounds"
             android:exported="true" />
+        <!-- The text of the windows in the AI workspace, for Etesian Messaging alone (it looks who calls). ROM only. -->
+        <provider
+            android:name=".platform.WindowsFeature"
+            android:authorities="com.bompotis.etesian.launcher.smart"
+            android:exported="true"
+            tools:ignore="MissingClass">
+            <intent-filter>
+                <action android:name="com.bompotis.etesian.SMART_FEATURE" />
+            </intent-filter>
+        </provider>
 
 
         <service

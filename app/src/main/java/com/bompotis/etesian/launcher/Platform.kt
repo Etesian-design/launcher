@@ -49,18 +49,23 @@ object Platform {
     class MenuRow(val label: String, val icon: Int = 0, val destructive: Boolean = false, val action: () -> Unit)
 
     /** A workspace (Android's desk) on a display: its id, and its windows as fractions of the display (l, t, r, b). */
-    /** A workspace: its windows' shapes, or `full`, the package of the app that fills it in full screen. */
-    class Desk(val id: Int, val windows: List<android.graphics.RectF>, val full: String? = null)
+    /** A workspace: its windows' shapes and tasks, or `full`, the package of the app that fills it in full screen. */
+    class Desk(val id: Int, val windows: List<android.graphics.RectF>, val full: String? = null, val tasks: List<Int> = emptyList())
 
     /** The desktop's workspaces (21-desktop.md, Workspaces), from the shell. Null in the Gradle build. */
     interface Workspaces {
         /** The display's workspaces in order, and the current one's id; null when it has none. */
         fun desks(displayId: Int): Pair<List<Desk>, Int>?
         fun activate(deskId: Int)
-        fun create(displayId: Int)
+        /** The workspaces of every display. */
+        fun all(): List<Desk>
+        /** A new, empty workspace; [made] is told its id, or null when there is none after a while. */
+        fun create(displayId: Int, made: ((Int?) -> Unit)? = null)
         fun remove(deskId: Int)
         /** Moves a window to a workspace (dropped on its card). */
         fun moveTask(taskId: Int, deskId: Int)
+        /** Switches to a workspace and then does [then]: a window opened by it opens there. */
+        fun inside(deskId: Int, then: () -> Unit)
         /** Called on the main thread whenever workspaces come, go or change. */
         var onChanged: (() -> Unit)?
     }

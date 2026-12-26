@@ -46,6 +46,7 @@ class Workspaces(private val ctx: android.content.Context) : Platform.Workspaces
                 desks.getOrPut(displayId) { mutableListOf() }.let { if (deskId !in it) it += deskId }
                 active.putIfAbsent(displayId, deskId)
             }
+            main.post { waiting.firstOrNull { it.first == displayId }?.let { waiting -= it; it.second?.invoke(deskId) } }
             changed()
         }
         override fun onDeskRemoved(displayId: Int, deskId: Int) {
@@ -58,6 +59,7 @@ class Workspaces(private val ctx: android.content.Context) : Platform.Workspaces
         override fun onActiveDeskChanged(displayId: Int, newActiveDesk: Int, oldActiveDesk: Int) {
             // -1 while home is in front: the Overview still shows the one the windows went back into.
             synchronized(desks) { if (newActiveDesk >= 0) active[displayId] = newActiveDesk }
+            main.post { inside?.takeIf { it.first == newActiveDesk }?.let { inside = null; it.second() } }
             changed()
         }
         override fun onTasksVisibilityChanged(displayId: Int, visibleTasksCount: Int) { changed() }
@@ -79,10 +81,11 @@ class Workspaces(private val ctx: android.content.Context) : Platform.Workspaces
         } ?: return null
         val tasks = runCatching { ActivityTaskManager.getInstance().getTasks(100) }.getOrDefault(emptyList())
         val cards = ids.map { id ->
-            Platform.Desk(id, tasks.filter { it.parentTaskId == id }.reversed().map { t ->
+            val here = tasks.filter { it.parentTaskId == id }.reversed()
+            Platform.Desk(id, here.map { t ->
                 val b = t.configuration.windowConfiguration.bounds
                 RectF(b.left / size.x.toFloat(), b.top / size.y.toFloat(), b.right / size.x.toFloat(), b.bottom / size.y.toFloat())
-            })
+            }, tasks = here.map { it.taskId })
         }
         // A window in true full screen (Super+F) leaves its desk: it is a workspace of its own (21-desktop.md), its
         // card the app's icon and name. Its id is the task's, negated, so activate() can tell it from a desk.
@@ -96,6 +99,8 @@ class Workspaces(private val ctx: android.content.Context) : Platform.Workspaces
         val cur = if (front != null && full.any { it.id == -front.taskId }) -front.taskId else current
         return cards + full to cur
     }
+
+    override fun all(): List<Platform.Desk> = synchronized(desks) { desks.keys.toList() }.flatMap { desks(it)?.first.orEmpty() }
 
     /** The workspace after (or before) the current one on the display, if there is one. */
     fun step(displayId: Int, next: Boolean) {
@@ -112,8 +117,25 @@ class Workspaces(private val ctx: android.content.Context) : Platform.Workspaces
         runCatching { shell!!.activateDesk(deskId, null, -1, DesktopModeTransitionSource.UNKNOWN) }.onFailure { Log.w(TAG, "activate", it) }
     }
 
-    override fun create(displayId: Int) {
+    /** Who waits for a new workspace, by display, in the order they asked: the shell says no more than that there is one. */
+    private val waiting = mutableListOf<Pair<Int, ((Int?) -> Unit)?>>()
+
+    override fun create(displayId: Int, made: ((Int?) -> Unit)?) {
+        val w = displayId to made
+        waiting += w
+        // Android allows only so many: then none comes.
+        main.postDelayed({ if (waiting.removeAll { it === w }) made?.invoke(null) }, 3000)
         runCatching { shell!!.createDesk(displayId) }.onFailure { Log.w(TAG, "create", it) }
+    }
+
+    private var inside: Pair<Int, () -> Unit>? = null
+
+    override fun inside(deskId: Int, then: () -> Unit) {
+        val w = deskId to then
+        inside = w
+        activate(deskId)
+        // It was the current one already, and nothing changes.
+        main.postDelayed({ if (inside === w) { inside = null; then() } }, 700)
     }
 
     override fun remove(deskId: Int) {

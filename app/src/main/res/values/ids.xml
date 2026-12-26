@@ -2,4 +2,5 @@
     <item name="settings_container" type="id" />
     <item name="events_slide" type="id" />
     <item name="feed_post" type="id" />
+    <item name="ai_add_action" type="id" />
 </resources>

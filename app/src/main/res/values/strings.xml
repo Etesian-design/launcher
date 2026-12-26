@@ -67,4 +67,86 @@
     <string name="dock_pin">Pin to the dock</string>
     <string name="dock_unpin">Unpin from the dock</string>
     <string name="dock_close">Close all windows</string>
+    <!-- The AI workspace in the desktop menu (Etesian Messaging has the agents) -->
+    <string name="ai_workspace">AI workspace</string>
+    <string name="ai_empty">Drag agents, windows and events here</string>
+    <string name="ai_empty_plain">Drag agents, apps and events here</string>
+    <string name="ai_in_here">In this workspace</string>
+    <string name="ai_agent">Agent</string>
+    <plurals name="ai_agents"><item quantity="one">%1$d agent</item><item quantity="other">%1$d agents</item></plurals>
+    <string name="ai_take_out">Take %1$s out</string>
+    <string name="ai_send">Send</string>
+    <string name="ai_write_to">Write to %1$s</string>
+    <string name="ai_and">%1$s and %2$s</string>
+    <string name="ai_reads_windows">They can read the windows above and what is listed here, nothing else.</string>
+    <string name="ai_reads">They can read what is listed here, nothing else.</string>
+    <string name="ai_nobody">No agent works here yet. Drag %1$s here to add one.</string>
+    <string name="ai_runs_here">%1$s runs on this device</string>
+    <string name="ai_runs_own">%1$s runs on your own server, %2$s</string>
+    <string name="ai_runs_at">%1$s runs at %2$s</string>
+    <string name="ai_also_here">%1$s on this device</string>
+    <string name="ai_also_own">%1$s on your own server, %2$s</string>
+    <string name="ai_also_at">%1$s at %2$s</string>
+    <string name="ai_not_ready">%1$s can\'t answer yet: that is set up in %2$s.</string>
+    <string name="ai_writing">Writing…</string>
+    <string name="ai_stop">Stop</string>
+    <string name="ai_stopped">Stopped</string>
+    <string name="ai_failed">It could not answer</string>
+    <string name="ai_no_answer">No answer</string>
+    <string name="ai_asks">There is a question for you</string>
+    <string name="ai_answer_in">Answer it in %1$s</string>
+    <string name="ai_open_in">Open in %1$s</string>
+    <string name="ai_more_there">The rest is in %1$s</string>
+    <string name="ai_waiting">%1$s will speak when you let them go on, in %2$s</string>
+    <string name="ai_with">With %1$s</string>
+    <string name="ai_messaging">Messaging</string>
+    <!-- What stands under a thing in the workspace -->
+    <string name="ai_note_event">Event, %1$s</string>
+    <string name="ai_today">today</string>
+    <string name="ai_today_at">today %1$s</string>
+    <string name="ai_event_place">Place: %1$s</string>
+    <string name="ai_text">Text</string>
+    <string name="ai_file">File</string>
+    <string name="ai_picture">Picture</string>
+    <string name="ai_copying">Being added…</string>
+    <string name="ai_cant_read">Can\'t be read</string>
+    <string name="ai_no_pictures">No agent here can see pictures</string>
+    <string name="ai_too_big">Too big</string>
+    <string name="ai_nothing_in_it">There is nothing in it</string>
+    <string name="ai_password">Needs a password</string>
+    <string name="ai_gone">Not there any more</string>
+    <string name="ai_app_gone">Not on this device any more</string>
+    <string name="ai_the_file">The file</string>
+    <string name="ai_the_text">The text</string>
+    <!-- The key, and what it does while something is picked with it -->
+    <string name="ai_hint_key">Ctrl</string>
+    <string name="ai_hint">+ click picks several · drop them on the AI workspace to add them all</string>
+    <!-- The question when an application is dropped -->
+    <string name="ai_add_here">Add to the AI workspace</string>
+    <string name="ai_add_app">Add %1$s</string>
+    <string name="ai_open_here">Open %1$s here</string>
+    <string name="ai_which">Which agents should work here?</string>
+    <string name="ai_no_agents">There is no agent yet</string>
+    <string name="ai_all_here">All agents are here already</string>
+    <string name="ai_here_already">Here already</string>
+    <string name="ai_agent_not_ready">Not set up yet</string>
+    <string name="ai_this_device">On this device</string>
+    <string name="ai_own_server">On your own server</string>
+    <string name="ai_add_agents">Add agents</string>
+    <plurals name="ai_add_agents"><item quantity="one">Add %1$d agent</item><item quantity="other">Add %1$d agents</item></plurals>
+    <string name="ai_looking">Looking at what it offers…</string>
+    <string name="ai_feature_reads">The agents here can read: %1$s</string>
+    <string name="ai_feature_prepares">They can prepare: %1$s</string>
+    <string name="ai_feature_here">What %1$s offers is here already</string>
+    <string name="ai_offers_nothing">%1$s offers agents nothing now</string>
+    <!-- What went wrong -->
+    <string name="ai_silent">%1$s does not answer. What you see may be old.</string>
+    <string name="ai_not_allowed">%1$s does not let the desktop use the AI workspace. You can change that there, under App and AI access.</string>
+    <string name="ai_off">The AI workspace is off now</string>
+    <string name="ai_not_sent">It was not sent. Try again.</string>
+    <string name="ai_did_not_work">That did not work. Try again.</string>
+    <string name="ai_not_added">%1$s could not be added</string>
+    <string name="ai_still_in">%1$s could not be taken out. Try again.</string>
+    <string name="ai_button_gone">It could not be opened in %1$s</string>
+    <string name="ai_no_workspace">There is no room for one more workspace. Close one first.</string>
 </resources>

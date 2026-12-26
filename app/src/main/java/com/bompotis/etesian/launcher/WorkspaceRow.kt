@@ -17,6 +17,7 @@ import android.widget.TextView
  * The Overview's workspace row, along the top of Open windows (etesian-design XWorkspaces): a card per workspace with
  * its windows as plain shapes, the current one lit, '+' adding an empty one. A click switches; a right-click or long
  * press offers Remove; a window dragged from Open windows onto a card moves there. Hidden while there is no shell.
+ * The AI workspace ([ai]) has a card of its own before the '+', which takes events and applications too ([AiCard]).
  */
 class WorkspaceRow(context: Context, private val displayId: () -> Int) : HorizontalScrollView(context) {
     companion object {
@@ -25,7 +26,37 @@ class WorkspaceRow(context: Context, private val displayId: () -> Int) : Horizon
         private const val DIVIDER = 0x29FFFFFF          // --hd-c-divider on dark
         /** The drag label Open windows gives a window card, followed by the task id. */
         const val DRAG_TASK = "etesian-task:"
+
+        /** A workspace's windows as plain shapes on its card. */
+        internal fun shapes(c: Canvas, v: View, windows: List<RectF>, paint: Paint) {
+            val density = v.resources.displayMetrics.density
+            val pad = v.dp(6f).toFloat()
+            val w = v.width - 2 * pad; val h = v.height - 2 * pad
+            windows.forEach { r ->
+                val box = RectF(pad + r.left * w, pad + r.top * h, pad + r.right * w, pad + r.bottom * h)
+                paint.color = 0xFF2A2A2A.toInt(); c.drawRoundRect(box, 4 * density, 4 * density, paint)
+                paint.color = 0xFF555555.toInt(); c.drawRect(box.left, box.top, box.right, box.top + v.dp(4f), paint)
+            }
+        }
     }
+
+    /** The AI workspace, as the row needs it ([AiDesktop]); [state] null: there is none, and the row knows nothing of it. */
+    interface Ai {
+        val state: AiState?
+        /** Its page is open: its card is the lit one. */
+        val open: Boolean
+        fun open(yes: Boolean)
+        fun face(a: AiAgent): android.graphics.Bitmap?
+        fun icon(pkg: String): android.graphics.Bitmap?
+        fun takes(e: DragEvent): Boolean
+        fun drop(e: DragEvent)
+    }
+    var ai: Ai? = null
+    /** Its workspace of the system, as of the last [refresh]; null when it has none. */
+    var aiDesk: Platform.Desk? = null; private set
+    /** Workspaces, or the windows in them, changed. */
+    var onDesks: (() -> Unit)? = null
+    val aiCard by lazy { AiCard(context) { ai } }
 
     private val density = resources.displayMetrics.density
     private fun dp(v: Float) = (v * density).toInt()
@@ -51,17 +82,35 @@ class WorkspaceRow(context: Context, private val displayId: () -> Int) : Horizon
         val ws = Platform.workspaces
         ws?.onChanged = { if (isAttachedToWindow) refresh() }
         val state = ws?.desks(displayId())
-        val shown = if (state == null) GONE else VISIBLE
+        val a = ai?.takeIf { it.state != null }
+        val shown = if (state == null && a == null) GONE else VISIBLE
         if (shown != visibility) { visibility = shown; onShownChanged?.invoke() }
+        val focused = aiCard.takeIf { a != null }?.isFocused == true
+        (aiCard.parent as? android.view.ViewGroup)?.removeView(aiCard)
         row.removeAllViews()
-        state ?: return
-        val (desks, current) = state
-        desks.forEachIndexed { i, d ->
-            val name = d.full?.let { appLabel(it) } ?: "Desktop ${i + 1}"
-            row.addView(item(card(d, d.id == current, ws), name, d.id == current, full = d.full != null))
+        aiDesk = if (a == null || ws == null) null else AiDesk.get(context).of(ws.all())
+        val lit = a?.open == true
+        if (state != null) {
+            val (desks, current) = state
+            desks.filter { it.id != aiDesk?.id }.forEachIndexed { i, d ->
+                val name = d.full?.let { appLabel(it) } ?: "Desktop ${i + 1}"
+                val now = d.id == current
+                row.addView(item(card(d, now && !lit, ws) { if (lit) a?.open(false); if (!now) ws.activate(d.id) }, name, now && !lit, full = d.full != null))
+            }
         }
-        row.addView(item(addCard(ws), "", false))
+        if (a != null) {
+            // Without the system's workspaces there is the one desktop to go back to.
+            if (state == null) row.addView(item(card(Platform.Desk(0, emptyList()), !lit, null) { a.open(false) }, context.getString(R.string.desktop_name), !lit))
+            aiCard.desk = aiDesk
+            row.addView(item(aiCard, context.getString(R.string.ai_workspace), lit))
+            if (focused) aiCard.requestFocus()
+        }
+        if (state != null) row.addView(item(addCard(ws), "", false))
+        onDesks?.invoke()
     }
+
+    /** A drag has begun: the AI workspace's card is brought into sight. */
+    internal fun showAi() { (aiCard.parent as? View)?.let { v -> if (v.right > scrollX + width || v.left < scrollX) smoothScrollTo(v.right - width + dp(20f), 0) } }
 
     private fun appLabel(pkg: String) = runCatching {
         context.packageManager.let { pm -> pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }
@@ -97,7 +146,7 @@ class WorkspaceRow(context: Context, private val displayId: () -> Int) : Horizon
         }
     }
 
-    private fun card(d: Platform.Desk, current: Boolean, ws: Platform.Workspaces) = object : View(context) {
+    private fun card(d: Platform.Desk, current: Boolean, ws: Platform.Workspaces?, onClick: () -> Unit) = object : View(context) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val icon = d.full?.let { runCatching { context.packageManager.getApplicationIcon(it) }.getOrNull() }
         override fun onDraw(c: Canvas) {
@@ -106,31 +155,28 @@ class WorkspaceRow(context: Context, private val displayId: () -> Int) : Horizon
                 ic.setBounds((width - s) / 2, (height - s) / 2, (width + s) / 2, (height + s) / 2); ic.draw(c)
                 return
             }
-            val pad = dp(6f).toFloat()
-            val w = width - 2 * pad; val h = height - 2 * pad
-            d.windows.forEach { r ->
-                val box = RectF(pad + r.left * w, pad + r.top * h, pad + r.right * w, pad + r.bottom * h)
-                paint.color = 0xFF2A2A2A.toInt(); c.drawRoundRect(box, 4 * density, 4 * density, paint)
-                paint.color = 0xFF555555.toInt(); c.drawRect(box.left, box.top, box.right, box.top + dp(4f), paint)
-            }
+            shapes(c, this, d.windows, paint)
         }
     }.apply {
         background = bg(current, false, d.full != null)
         contentDescription = (d.full?.let { "${appLabel(it)}, full screen, " } ?: "") + if (current) "Current workspace" else "Workspace"
         layoutParams = LinearLayout.LayoutParams(dp(176f), dp(99f))
-        setOnClickListener { if (!current) ws.activate(d.id) }
+        setOnClickListener { if (!current) onClick() }
+        if (ws == null) return@apply
         // A full-screen app's workspace goes when the app leaves full screen: nothing to remove, nothing to drop.
         if (d.full == null) {
             setOnLongClickListener { menu(this, d, ws); true }
             setOnContextClickListener { menu(this, d, ws); true }
         }
         setOnDragListener { v, e ->
-            val task = e.clipDescription?.label?.toString()?.removePrefix(DRAG_TASK)?.toIntOrNull()
+            // Several windows picked together go together; what is no window stays out.
+            val load = e.localState as? DeskLoad
+            val task = if (load != null && load.windows == null) null else e.clipDescription?.label?.toString()?.removePrefix(DRAG_TASK)?.toIntOrNull()
             when (e.action) {
                 DragEvent.ACTION_DRAG_STARTED -> task != null && d.full == null
                 DragEvent.ACTION_DRAG_ENTERED -> { v.background = bg(current, true); true }
                 DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> { v.background = bg(current, false, d.full != null); true }
-                DragEvent.ACTION_DROP -> { task?.let { ws.moveTask(it, d.id) }; true }
+                DragEvent.ACTION_DROP -> { (load?.windows ?: listOfNotNull(task)).forEach { ws.moveTask(it, d.id) }; true }
                 else -> true
             }
         }

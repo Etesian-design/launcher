@@ -497,6 +497,21 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         openSearch()
     }
 
+    /** The desktop: applications dragged out of here with the mouse, or picked with Ctrl + click ([DeskPull]). */
+    private var dragOut: DeskPull? = null
+    fun pullable(picks: DeskPicks, add: (List<DeskThing>) -> Unit) {
+        dragOut = DeskPull(list, picks) { v, x, y ->
+            when (val h = list.getChildViewHolder(v)) {
+                is Holder -> (rows.getOrNull(h.bindingAdapterPosition) as? GridEntry.App)?.app
+                is PanelHolder -> h.panel.app(x, y)
+                else -> null
+            }?.let { listOf(DeskThing.App(it)) }.orEmpty()
+        }.also { it.add = add }
+    }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean =
+        !editMode && dragOut?.first(e) { super.dispatchTouchEvent(it) } == true || super.dispatchTouchEvent(e)
+
     // ---- pull down to search ----
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {

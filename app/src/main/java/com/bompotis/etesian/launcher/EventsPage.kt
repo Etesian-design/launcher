@@ -87,7 +87,14 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         }
     }).apply { setIsLongpressEnabled(true) }
 
+    /** The desktop: what is dragged out of here with the mouse, or picked with Ctrl + click ([DeskPull]). */
+    private var dragOut: DeskPull? = null
+    fun pullable(picks: DeskPicks, add: (List<DeskThing>) -> Unit) {
+        dragOut = DeskPull(list, picks) { v, _, _ -> list.getChildAdapterPosition(v).let(adapter::rowAt)?.let(::thingsOf).orEmpty() }.also { it.add = add }
+    }
+
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (!dismissMode && dragOut?.first(e) { longPress.onTouchEvent(it); super.dispatchTouchEvent(it) } == true) return true
         if (e.actionMasked == MotionEvent.ACTION_DOWN) heldDown = false
         longPress.onTouchEvent(e)
         if (heldDown) {
@@ -1279,6 +1286,29 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
                     setOnLongClickListener { onLongPress(e); true }
                 })
             }
+        }
+    }
+
+    /** What of [row] can go into the AI workspace, as texts. */
+    private fun thingsOf(row: Row): List<DeskThing> = when (row) {
+        is Row.AgendaRow -> row.entry.let { e ->
+            val app = Agenda.app(context)
+            listOf(DeskThing.Event("agenda:${e.id}:${e.begin}", e.title, AppRepository.iconFor(context, app)) { Agenda.text(it, e, app) })
+        }
+        is Row.FeedEntry -> row.item.let { i ->
+            val app = Feeds.PACKAGE
+            listOf(DeskThing.Event("feed:${i.id}", i.title, AppRepository.iconFor(context, app)) { c ->
+                AiText(i.title, listOf(i.feedTitle, i.summary, i.link, DeskTime.full(c, i.time)).filter { it.isNotBlank() }.joinToString("\n"), app, DeskTime.note(c, i.time))
+            })
+        }
+        is Row.TodayRow -> listOf(DeskThing.Event("today:${row.item.text}", row.item.text, null) { AiText(row.item.text, row.item.text, "", DeskTime.note(it, null)) })
+        is Row.OngoingRow -> listOf(thingOf(row.item))
+        else -> itemsOf(row).map(::thingOf)
+    }
+
+    private fun thingOf(e: EventItem) = e.title.ifEmpty { e.text }.let { title ->
+        DeskThing.Event(e.key, title, iconFor(e)) { c ->
+            AiText(title, listOf(if (e.title.isEmpty()) "" else e.text, DeskTime.full(c, e.time)).filter { it.isNotBlank() }.joinToString("\n"), e.pkg, DeskTime.note(c, e.time))
         }
     }
 

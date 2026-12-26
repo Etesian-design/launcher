@@ -31,6 +31,27 @@ object Agenda {
         }
     }
 
+    /** The application the user's calendar entries open in: Etesian Calendar where it is there; empty when there is none, or several. */
+    fun app(ctx: Context): String = CALENDARS.firstOrNull { runCatching { ctx.packageManager.getPackageInfo(it, 0) }.isSuccess }
+        ?: Intent(Intent.ACTION_VIEW, CalendarContract.Events.CONTENT_URI.buildUpon().appendPath("1").build())
+            .resolveActivity(ctx.packageManager)?.packageName?.takeIf { it != "android" }.orEmpty()
+    private val CALENDARS = listOf("org.lineageos.etar", "com.bompotis.etesian.calendar")
+
+    /** [e] with its time, place and notes, for the agents of the AI workspace; it is read from the calendar, so not on the main thread. */
+    fun text(ctx: Context, e: Entry, from: String): AiText {
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, e.begin); ContentUris.appendId(it, e.begin + 1) }.build()
+        var end = e.begin; var place = ""; var notes = ""
+        runCatching {
+            ctx.contentResolver.query(uri, arrayOf(CalendarContract.Instances.END, CalendarContract.Instances.EVENT_LOCATION, CalendarContract.Instances.DESCRIPTION),
+                "${CalendarContract.Instances.EVENT_ID} = ? AND ${CalendarContract.Instances.BEGIN} = ?", arrayOf(e.id.toString(), e.begin.toString()), null)?.use { c ->
+                if (c.moveToFirst()) { end = c.getLong(0); place = c.getString(1).orEmpty(); notes = c.getString(2).orEmpty() }
+            }
+        }
+        return AiText(e.title, listOf(DeskTime.range(ctx, e.begin, end, e.allDay),
+            if (place.isBlank()) "" else ctx.getString(R.string.ai_event_place, place.trim()), notes.trim()).filter { it.isNotEmpty() }.joinToString("\n"),
+            from, DeskTime.note(ctx, if (e.allDay) null else e.begin))
+    }
+
     fun today(ctx: Context): List<Entry> {
         if (ctx.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return emptyList()
         val now = System.currentTimeMillis()

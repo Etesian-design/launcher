@@ -171,12 +171,15 @@ internal class FolderPanel(ctx: Context, private val rename: (String) -> Unit) {
     private var cells: List<Pair<AppInfo, IconCell>> = emptyList()
 
     /** Whether an application's cell is at this place on the screen. */
-    fun appAt(rawX: Float, rawY: Float): Boolean {
+    fun appAt(rawX: Float, rawY: Float): Boolean = app(rawX, rawY) != null
+
+    /** The application at this place of the screen. */
+    fun app(rawX: Float, rawY: Float): AppInfo? {
         val at = IntArray(2)
-        return root.isShown && cells.any { (_, c) ->
+        return if (!root.isShown) null else cells.firstOrNull { (_, c) ->
             c.root.getLocationOnScreen(at)
             rawX >= at[0] && rawX < at[0] + c.root.width && rawY >= at[1] && rawY < at[1] + c.root.height
-        }
+        }?.first
     }
 
     /** Each application's notification badge ([IconCell.note]); [count]: how many it has now. */

@@ -41,6 +41,7 @@ class DesktopHome(context: Context, panes: List<View>, widgets: View? = null) : 
         setBackgroundColor(Color.BLACK)          // --hd-surface-home
         visibility = View.GONE
         isClickable = true
+        defaultFocusHighlightEnabled = false     // a key press would light up the whole screen
     }
 
     /** The panes in the user's order (Settings → Desktop); Open windows ([windows]) takes the room the others leave. */
@@ -74,6 +75,17 @@ class DesktopHome(context: Context, panes: List<View>, widgets: View? = null) : 
         return super.onGenericMotionEvent(e)
     }
 
+    /** Puts [v] over the whole Overview, which then has neither the keyboard nor a screen reader until it is gone again (null). */
+    fun over(v: View?) {
+        while (childCount > 0 && getChildAt(childCount - 1) !== overview) removeViewAt(childCount - 1)
+        overview.descendantFocusability = if (v == null) FOCUS_BEFORE_DESCENDANTS else FOCUS_BLOCK_DESCENDANTS
+        overview.importantForAccessibility = if (v == null) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        v?.let { addView(it, LayoutParams(-1, -1)) }
+    }
+
+    /** Esc is first for what lies over the Overview: true when something did. */
+    var onEscape: (() -> Boolean)? = null
+
     val shown get() = overview.visibility == View.VISIBLE
 
     fun show(on: Boolean) {
@@ -104,7 +116,7 @@ class DesktopHome(context: Context, panes: List<View>, widgets: View? = null) : 
         }
         // Esc closes the Overview, as Super does.
         if (shown && k == android.view.KeyEvent.KEYCODE_ESCAPE) {
-            if (event.action == android.view.KeyEvent.ACTION_UP) dismiss()
+            if (event.action == android.view.KeyEvent.ACTION_UP && onEscape?.invoke() != true) dismiss()
             return true
         }
         return false

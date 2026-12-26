@@ -124,6 +124,7 @@ open class HomeActivity : ComponentActivity() {
     private var events: EventsPage? = null
     /** On a desktop display: the desktop, with the Overview's three columns instead of the swipe row. */
     private var desktop: DesktopHome? = null
+    private var aiDesktop: AiDesktop? = null
     private var deskWidgets: DesktopWidgets? = null
     private var news: NewsPage? = null
     /** Smartspacer's view, and its panel over home while the view is in the row ([SmartspacerHost]). */
@@ -208,19 +209,22 @@ open class HomeActivity : ComponentActivity() {
                 Platform.shellMenu?.invoke(this, x, y, listOf(Platform.MenuRow(getString(R.string.desktop_remove_widget), R.drawable.ic_hd_delete, true, remove)))
             }
             desktop = DesktopHome(this, emptyList(), dw).also { d ->
-                d.onShownChanged = { on -> if (on) { RunningApps.sync(this); deskPanes().forEach { it.onShown() }; (switcher.header as? WorkspaceRow)?.refresh() } }
+                d.onShownChanged = { on -> if (on) { RunningApps.sync(this); deskPanes().forEach { it.onShown() }; (switcher.header as? WorkspaceRow)?.refresh() }; aiDesktop?.menu(on) }
+                d.onEscape = { aiDesktop?.escape() == true }
                 d.onContextMenu = { x, y -> Platform.desktopMenu?.invoke(this, x, y) { dw.add(x, y) } }
                 // Back to the window that was in front, over the desktop.
                 d.onDismissed = { SystemTasks.recent(this, 1).firstOrNull()?.let { SystemTasks.start(it.id, DeskMotion.still(this)) } }
             }
             // Workspaces along the top of Open windows (21-desktop.md), where the shell has them.
-            switcher.header = WorkspaceRow(this) { display?.displayId ?: android.view.Display.DEFAULT_DISPLAY }
+            val row = WorkspaceRow(this) { display?.displayId ?: android.view.Display.DEFAULT_DISPLAY }
+            switcher.header = row
+            aiDesktop = AiDesktop(this, desktop!!, row, switcher).also { it.panes(ev, apps) }
             syncDeskPanes()
             setContentView(desktop)
             ViewCompat.setOnApplyWindowInsetsListener(desktop!!) { _, insets ->
                 bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
                 deskInsets()
-                apps.setImeInset(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
+                insets.getInsets(WindowInsetsCompat.Type.ime()).bottom.let { apps.setImeInset(it); aiDesktop?.insets(maxOf(it, bars.bottom)) }
                 insets
             }
             desktop!!.show(intent.getBooleanExtra(EXTRA_OVERVIEW, false))
@@ -689,6 +693,7 @@ open class HomeActivity : ComponentActivity() {
             Platform.homeContent = null
         }
         smartspacerHost?.release()
+        aiDesktop?.destroy()
         super.onDestroy()
     }
 

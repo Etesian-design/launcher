@@ -31,6 +31,11 @@ import androidx.recyclerview.widget.RecyclerView
 @SuppressLint("ViewConstructor")
 class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
 
+    /** The open windows; of those only the ones with a task in [only], when the AI workspace is open. */
+    private val entries: List<RunningApps.Entry> get() = only.let { o -> if (o == null) RunningApps.entries else RunningApps.entries.filter { it.taskId in o || it.second?.taskId?.let(o::contains) == true } }
+    var only: Set<Int>? = null
+        set(v) { if (v != field) { field = v; if (closeMode) exitModes(); refresh() } }
+
     private val prefs = context.getSharedPreferences("switcher", Context.MODE_PRIVATE)
     private val grid = GridLayoutManager(context, prefs.getInt("span", 2).coerceIn(2, 3))
     private val carouselLayout = androidx.recyclerview.widget.LinearLayoutManager(context, androidx.recyclerview.widget.LinearLayoutManager.HORIZONTAL, false)
@@ -46,7 +51,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
     private fun barButton(label: String, onClick: () -> Unit) = N9.editButton(context, label, onClick)
     private val clearAll = barButton("Close all") {
         N9Sounds.play(context, N9Sounds.CLOSE_MULTIPLE)
-        RunningApps.entries.toList().forEach { RunningApps.close(context, it.pkg) }
+        entries.toList().forEach { RunningApps.close(context, it.pkg) }
     }
     /** Leaves edit mode. */
     private val done = barButton("Done") { exitModes() }
@@ -128,7 +133,8 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
             val f = from.bindingAdapterPosition; val t = to.bindingAdapterPosition
             if (f < 0 || t < 0) return false
             android.util.Log.i("EtesianSwitcher", "move $f->$t")
-            RunningApps.move(context, f, t)
+            val all = RunningApps.entries; val seen = entries
+            RunningApps.move(context, all.indexOf(seen.getOrNull(f) ?: return false), all.indexOf(seen.getOrNull(t) ?: return false))
             adapter.notifyItemMoved(f, t)
             return true
         }
@@ -178,7 +184,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
             }
             // N9: holding anywhere on the view (not only on a card) enters edit mode, when apps are open.
             override fun onLongPress(e: MotionEvent) {
-                if (closeMode || merge.busy || dragging || RunningApps.entries.isEmpty()) return
+                if (closeMode || merge.busy || dragging || entries.isEmpty()) return
                 N9Sounds.longPress(list)
                 closeMode = true; adapter.notifyItemRangeChanged(0, adapter.itemCount, "mode"); updateClearAll()
             }
@@ -192,7 +198,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
     /** A card's toolbar changed: rebind that card. */
     private val toolbarListener: (Int) -> Unit = toolbar@{ task ->
         if (dragging || merge.busy) { pendingRefresh = true; return@toolbar }
-        val i = RunningApps.entries.indexOfFirst { it.taskId == task }
+        val i = entries.indexOfFirst { it.taskId == task }
         if (i >= 0) adapter.notifyItemChanged(i)
     }
 
@@ -213,7 +219,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
     override fun emptyAt(rawX: Float, rawY: Float): Boolean {
         if (closeMode || dragging || merge.busy) return false
         val at = IntArray(2)
-        for (v in listOfNotNull(header, bottomBar, actionRow)) {
+        for (v in listOfNotNull(header, bottomBar, actionRow, footer)) {
             if (v.visibility != VISIBLE) continue
             v.getLocationOnScreen(at)
             if (rawX >= at[0] && rawX < at[0] + v.width && rawY >= at[1] && rawY < at[1] + v.height) return false
@@ -223,15 +229,15 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
     }
 
     /** The carousel owns every horizontal swipe; it is left by pinching out or by edge swipes. */
-    override fun holdsPaging(): Boolean = (carousel && RunningApps.entries.isNotEmpty()) || dragging || merge.busy ||
+    override fun holdsPaging(): Boolean = (carousel && entries.isNotEmpty()) || dragging || merge.busy ||
         // Edit mode: a card held for dragging must not page the home views away.
         (closeMode && !carousel)
 
     @SuppressLint("NotifyDataSetChanged")
     private fun refresh() {
         adapter.notifyDataSetChanged()
-        val none = RunningApps.entries.isEmpty()
-        empty.visibility = if (none) VISIBLE else GONE
+        val none = entries.isEmpty()
+        empty.visibility = if (none && only == null) VISIBLE else GONE
         if (none && closeMode) closeMode = false
         updateClearAll()
         prompt.visibility = if (Offered.servicePrompt(Capabilities.of(context))) VISIBLE else GONE
@@ -248,6 +254,34 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
             applyHeader()
         }
 
+    /** Where the windows begin, under the bars and the row above them. */
+    val headerBottom get() = insets[1] + headerHeight
+
+    /** What stands under the windows: the AI workspace's part, while that is open ([AiPanel]). */
+    var footer: View? = null
+        set(v) {
+            field?.let { removeView(it) }
+            field = v
+            v?.let {
+                addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+                it.addOnLayoutChangeListener { f, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot) f.post { applyListPadding() } }
+            }
+            applyListPadding()
+        }
+
+    /** The desktop: windows dragged out of here with the mouse, or picked with Ctrl + click ([DeskPull]). */
+    private var dragOut: DeskPull? = null
+    fun pullable(picks: DeskPicks, add: (List<DeskThing>) -> Unit) {
+        dragOut = DeskPull(list, picks, anyway = true, picture = { (list.getChildViewHolder(it) as Holder).card }) { v, _, _ ->
+            entries.getOrNull(list.getChildAdapterPosition(v))?.takeIf { it.taskId >= 0 }?.let { e ->
+                listOf(DeskThing.Window(listOfNotNull(e.taskId, e.second?.taskId), e.title, AppRepository.iconFor(context, e.pkg, e.component)))
+            }.orEmpty()
+        }.also { it.add = add }
+    }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean =
+        !closeMode && dragOut?.first(e) { super.dispatchTouchEvent(it) } == true || super.dispatchTouchEvent(e)
+
     private val headerHeight get() = header?.takeIf { it.visibility != GONE }?.let { dp(WorkspaceRow.HEIGHT_DP) } ?: 0
 
     private fun applyHeader() {
@@ -261,12 +295,14 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
         val side = if (!carousel) dp(10f) else if (wide) ((width - l - r - carouselW()) / 2).coerceAtLeast(0)
             else (resources.displayMetrics.widthPixels * 0.11f).toInt()
         val bars = (if (bottomBar.visibility == VISIBLE) dp(68f) else 0) + (if (actionRow.visibility == VISIBLE) dp(56f) else 0)
-        list.setPadding(l + side, t, r + side, b + dp(24f) + bars)
+        val under = footer?.takeIf { it.visibility != GONE }?.height ?: 0
+        list.setPadding(l + side, t, r + side, maxOf(b, under) + dp(24f) + bars)
     }
 
     private fun updateClearAll() {
-        val any = RunningApps.entries.isNotEmpty()
+        val any = entries.isNotEmpty()
         bottomBar.visibility = if (any && closeMode) VISIBLE else GONE
+        footer?.visibility = if (bottomBar.visibility == VISIBLE) GONE else VISIBLE
         // Android extras add the carousel's action row.
         val cardActions = Extras.on(context, Extras.CARD_ACTIONS)
         val pin = Extras.on(context, Extras.PINNING)
@@ -294,7 +330,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
     private fun currentEntry(): RunningApps.Entry? {
         if (!carousel) return null
         val v = snap.findSnapView(carouselLayout) ?: return null
-        return RunningApps.entries.getOrNull(list.getChildAdapterPosition(v))
+        return entries.getOrNull(list.getChildAdapterPosition(v))
     }
 
     /** Split view and pop-up need the system's task (the Gradle build has neither). */
@@ -302,7 +338,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
         val e = currentEntry()
         val real = e != null && e.taskId >= 0 && Platform.splitTasks != null
         popupAction.visibility = if (real) VISIBLE else GONE
-        splitAction.visibility = if (real && RunningApps.entries.count { it.taskId >= 0 } > 1) VISIBLE else GONE
+        splitAction.visibility = if (real && entries.count { it.taskId >= 0 } > 1) VISIBLE else GONE
     }
 
     /** Carousel action: saves the application's current screen to Pictures/Screenshots. */
@@ -531,7 +567,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
         }
         private fun cw() = a?.let { (list.getChildViewHolder(it) as Holder).card.width.toFloat() } ?: 1f
         private fun tear() = 0.45f * cw()
-        private fun entryOf(v: View) = RunningApps.entries.getOrNull(list.getChildAdapterPosition(v))
+        private fun entryOf(v: View) = entries.getOrNull(list.getChildAdapterPosition(v))
 
         fun onTouch(ev: MotionEvent): Boolean {
             when (ev.actionMasked) {
@@ -1008,7 +1044,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
     ) : RecyclerView.ViewHolder(root)
 
     private inner class Adapter : RecyclerView.Adapter<Holder>() {
-        override fun getItemCount() = RunningApps.entries.size
+        override fun getItemCount() = entries.size
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val ctx = parent.context
@@ -1047,7 +1083,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
                 layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
             val h = Holder(root, card, thumb, icon, label, close, bar)
-            card.setOnClickListener { RunningApps.entries.getOrNull(h.bindingAdapterPosition)?.let { open(it, card) } }
+            card.setOnClickListener { entries.getOrNull(h.bindingAdapterPosition)?.let { open(it, card) } }
             // A desktop: a mouse drag takes the window to a workspace's card (WorkspaceRow).
             card.setOnTouchListener(object : View.OnTouchListener {
                 var downX = 0f; var downY = 0f
@@ -1056,7 +1092,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
                     when (e.actionMasked) {
                         MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y }
                         MotionEvent.ACTION_MOVE -> if (Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > dp(12f)) {
-                            val entry = RunningApps.entries.getOrNull(h.bindingAdapterPosition) ?: return false
+                            val entry = entries.getOrNull(h.bindingAdapterPosition) ?: return false
                             if (entry.taskId < 0) return false
                             val data = android.content.ClipData(WorkspaceRow.DRAG_TASK + entry.taskId, arrayOf("text/plain"),
                                 android.content.ClipData.Item(entry.taskId.toString()))
@@ -1074,7 +1110,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
                 true
             }
             close.setOnClickListener {
-                val e = RunningApps.entries.getOrNull(h.bindingAdapterPosition) ?: return@setOnClickListener
+                val e = entries.getOrNull(h.bindingAdapterPosition) ?: return@setOnClickListener
                 N9Sounds.play(context, N9Sounds.CLOSE)
                 h.itemView.animate().scaleX(0.6f).scaleY(0.6f).alpha(0f).setDuration(160).withEndAction {
                     h.itemView.scaleX = 1f; h.itemView.scaleY = 1f; h.itemView.alpha = 1f
@@ -1089,7 +1125,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
         }
 
         override fun onBindViewHolder(h: Holder, position: Int) {
-            val e = RunningApps.entries[position]
+            val e = entries[position]
             h.label.text = e.title
             h.itemView.contentDescription = e.title
             h.label.textSize = if (carousel) 16f else if (currentSpan() == 3) 11f else 13f
@@ -1124,7 +1160,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
 
         private fun bindMode(h: Holder) {
             h.close.visibility = if (closeMode) View.VISIBLE else View.GONE
-            val e = RunningApps.entries.getOrNull(h.bindingAdapterPosition)
+            val e = entries.getOrNull(h.bindingAdapterPosition)
             h.card.alpha = if (splitFirst != null && splitFirst === e) 0.5f else 1f
             // Edit mode dims the previews to half brightness, as the N9 does; the ✕ stays bright.
             h.card.foreground = if (closeMode) android.graphics.drawable.ColorDrawable(0x80000000.toInt()) else null

@@ -31,7 +31,6 @@ class AiDeskTest {
 
     @Test fun anotherNumberIsKnownByItsWindows() {
         ai.take(2); ai.of(listOf(desk(1, 9), desk(2, 10, 11)))
-        boot = 2
         assertEquals(7, ai.of(listOf(desk(6, 9), desk(7, 10)))?.id)
         // from then on by its number
         assertEquals(7, ai.of(listOf(desk(6, 9), desk(7, 10, 12)))?.id)
@@ -39,9 +38,18 @@ class AiDeskTest {
 
     @Test fun oneWithAWindowThatWasNeverInItIsNotTakenForIt() {
         ai.take(2); ai.of(listOf(desk(1, 9), desk(2, 10, 11)))
+        assertNull(ai.of(listOf(desk(7, 9, 10, 11))))
+        assertNull(ai.of(listOf(desk(7), desk(8))))
+    }
+
+    @Test fun afterARestartNoWindowIsTakenForOneOfThem() {
+        ai.take(2); ai.of(listOf(desk(1, 9), desk(2, 10, 11)))
         boot = 2
-        assertNull(ai.of(listOf(desk(2, 9, 10, 11))))
-        assertNull(ai.of(listOf(desk(2), desk(3))))
+        // the device gives the numbers to windows anew: 10 may be any
+        assertNull(ai.of(listOf(desk(1, 9), desk(2, 10))))
+        assertNull(ai.of(listOf(desk(7, 10, 11))))
+        ai.take(7)
+        assertEquals(7, ai.of(listOf(desk(2, 10), desk(7, 12)))?.id)
     }
 
     @Test fun removedItIsGoneAndANewOneCanBeMade() {
@@ -59,7 +67,6 @@ class AiDeskTest {
 
     @Test fun aFullScreenWindowIsNoWorkspaceOfItsOwn() {
         ai.take(2); ai.of(listOf(desk(2, 10)))
-        boot = 2
         assertNull(ai.of(listOf(Platform.Desk(-10, emptyList(), "an.app", tasks = listOf(10)))))
     }
 }

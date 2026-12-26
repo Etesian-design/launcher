@@ -7,9 +7,10 @@ import org.json.JSONObject
 
 /**
  * Which of the system's workspaces (Android's desks) holds the windows of the AI workspace. The system gives a workspace a number and nothing else, and
- * another number whenever its own interface starts anew, after a restart of the device for one. So the windows that were in it are kept with
- * the number: a workspace that holds some of them, and no other window, is the same one. One with a window that was never in it is not taken for it, as agents could
- * then read what the user did not put there. When there is none, the AI workspace has no windows, and gets a workspace when the first comes.
+ * another number when its own interface starts anew. So the windows that were in it are kept with the number: a workspace that holds some of them,
+ * and no other window, is the same one. One with a window that was never in it is not taken for it, as agents could then read what the user did not
+ * put there. For the same reason nothing is known again after a restart of the device: the numbers of windows are given out anew then, and
+ * another window may have one of these. When there is none, the AI workspace has no windows, and gets a workspace when the first comes.
  */
 class AiDesk(private val keep: Keep, private val boot: () -> Int) {
     interface Keep { var text: String }
@@ -25,7 +26,8 @@ class AiDesk(private val keep: Keep, private val boot: () -> Int) {
     @Synchronized fun of(desks: List<Platform.Desk>): Platform.Desk? {
         val t = tie ?: return null
         val now = boot(); val real = desks.filter { it.full == null }
-        val d = (if (t.boot == now) real.firstOrNull { it.id == t.id } else null)
+        if (t.boot != now) return null
+        val d = real.firstOrNull { it.id == t.id }
             ?: real.filter { it.tasks.isNotEmpty() && t.tasks.containsAll(it.tasks) }.maxByOrNull { it.tasks.size } ?: return null
         val new = Tie(d.id, now, d.tasks.toSet())
         if (new != t) tie = new

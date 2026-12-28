@@ -169,6 +169,12 @@ object Offered {
     /** A stored choice still runs, and still shows as chosen, only while this install can do it. */
     fun target(c: Capabilities, t: HomeTarget?) = t?.takeIf { it !is HomeTarget.Act || action(c, it.action) }
 
+    /**
+     * Whether the home screen must keep the task list ([GestureDeck.required]): where Etesian's gestures are the system's
+     * own there is no other way to it. On another phone Android's own list of open applications is always there.
+     */
+    fun tasksRequired(c: Capabilities) = c.can(Can.SYSTEM_GESTURES)
+
     // ----- status menu -----
 
     private val TOGGLE_NEEDS: Map<String, List<Can>> = mapOf(

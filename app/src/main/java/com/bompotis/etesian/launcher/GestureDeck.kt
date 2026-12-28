@@ -24,7 +24,8 @@ package com.bompotis.etesian.launcher
  *   replaces it. Back is a shortcut on any edge: Android's back swipe (2026-11-26, the only gestures are the N9's).
  * - Two and three fingers (2026-11-27): each has its own hooks, the same as one finger's until changed; the deck's
  *   cards are one finger's.
- * - Applications and the task list are always on the deck or a hook.
+ * - Applications are always on the deck or a hook. So is the task list where the system's own is Etesian's (the ROM);
+ *   on another phone it may be left out: Android's own navigation is still there (2026-12-28, owner).
  * - One card does not loop; two or more do, but not while Smartspacer is among them (2026-12-23, owner): its page
  *   is left one way only, so the row stops at both ends, Smartspacer at the start and the last view at the end.
  * - Smartspacer on the deck is always the first view (2026-12-23, owner): its page belongs to Smartspacer's own window
@@ -32,13 +33,12 @@ package com.bompotis.etesian.launcher
  *
  * Stored as one string: `cards;top;left;right;bottom`, cards `type[#variant],…`, a hook `card|action+action`.
  */
-data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
+data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>, val needTasks: Boolean = true) {
 
     enum class Type(val id: String, val title: String) {
         EVENTS("events", "Events"), APPS("apps", "Applications"), TASKS("tasks", "Task list"),
         WIDGETS("widgets", "Widgets"), GLANCE("glance", "Glance news"), HOME("home", "Home"),
         SMARTSPACER("smartspacer", "Smartspacer");
-        val required get() = this == APPS || this == TASKS
         /** May be on the deck several times, each card with its own contents ([Card.variant]). */
         val multi get() = this == WIDGETS || this == HOME
         companion object { fun of(id: String) = entries.firstOrNull { it.id == id } }
@@ -75,7 +75,9 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
     fun hook(e: Edge) = hooks[e] ?: Hook()
     fun onDeck(c: Card) = cards.any { it == c || (it.type == c.type && !c.type.multi) }
     fun placed(t: Type) = cards.any { it.type == t } || hooks.values.any { it.card?.type == t }
-    val missing get() = Type.entries.filter { it.required && !placed(it) }
+    /** Whether [t] has to be somewhere: the task list only where [needTasks]. */
+    fun required(t: Type) = t == Type.APPS || (t == Type.TASKS && needTasks)
+    val missing get() = Type.entries.filter { required(it) && !placed(it) }
     val valid get() = missing.isEmpty() && cards.isNotEmpty()
     val loops get() = cards.size > 1 && cards.none { it.type == Type.SMARTSPACER }
     val statusOnTop get() = hook(Edge.TOP).status
@@ -152,12 +154,16 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>) {
         fun smartspacerFirst(cards: List<Card>): List<Card> =
             if (cards.firstOrNull()?.type == Type.SMARTSPACER) cards else cards.sortedBy { it.type != Type.SMARTSPACER }
 
-        fun parse(s: String?): GestureDeck {
-            if (s.isNullOrBlank()) return N9
+        /** [needTasks]: false where the task list may be left out ([Offered.tasksRequired]). */
+        fun parse(s: String?, needTasks: Boolean = true): GestureDeck {
+            val fresh = N9.copy(needTasks = needTasks)
+            if (s.isNullOrBlank()) return fresh
             val parts = s.split(';')
             val cards = parts[0].split(',').mapNotNull(::card)
-            val d = GestureDeck(smartspacerFirst(cards.distinctBy { if (it.type.multi) it.toString() else it.type.id }), hooks(parts.drop(1)))
-            return if (d.valid) d else N9
+            val d = GestureDeck(smartspacerFirst(cards.distinctBy { if (it.type.multi) it.toString() else it.type.id }), hooks(parts.drop(1)), needTasks)
+            if (d.valid) return d
+            // A setup from a phone that may do without the task list, on one that may not: the rest of it is kept.
+            return if (d.cards.isNotEmpty() && d.missing == listOf(Type.TASKS)) d.withCards(d.cards + Card(Type.TASKS)) else fresh
         }
 
         /** [base]'s cards with the hooks [s] (`top;left;right;bottom`); [base] itself if they break a rule. */

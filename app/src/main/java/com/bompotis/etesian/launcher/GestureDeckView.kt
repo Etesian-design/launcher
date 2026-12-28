@@ -122,7 +122,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
         buttons.addView(button("Undo", undo) { undo() })
         // One finger: back to the N9's deck; two or three: back to one finger's swipes (they follow it again).
         buttons.addView(button("Back to N9 defaults", defaults) {
-            if (fingers == 1) set(GestureDeck.N9) else set(Prefs.gestureDeck(context, 1))
+            if (fingers == 1) set(GestureDeck.parse(null, deck.needTasks)) else set(Prefs.gestureDeck(context, 1))
         }, LayoutParams(-2, -2).apply { marginStart = px(8f) })
         addView(buttons, LayoutParams(-1, -2).apply { topMargin = px(12f) })
         refresh()
@@ -373,7 +373,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
 
     private fun cardView(c: Card, mini: Boolean, desc: String, drag: Drag, only: Boolean = false, need: Boolean = false, tray: Boolean = false,
                          scrolls: Boolean = false) =
-        CardView(context, c.type.id, c.variant, if (tray) c.type.title else name(c), mini, c.type.required, only, need, scrolls,
+        CardView(context, c.type.id, c.variant, if (tray) c.type.title else name(c), mini, deck.required(c.type), only, need, scrolls,
             fixed = DeckEditor.first(c) && drag.from == "deck").apply {
             contentDescription = desc
             setOnLongClickListener { startDrag(it, drag) }
@@ -408,7 +408,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
 
     /** Whether [g] may go to [z]. While a required card is missing, only moving a required card is allowed. */
     private fun canDrop(x: GestureDeck, g: Drag, z: String): Boolean {
-        if (x.missing.isNotEmpty() && !(g.card != null && g.card.type.required)) return false
+        if (x.missing.isNotEmpty() && !(g.card != null && x.required(g.card.type))) return false
         g.action?.let { a ->
             val e = edge(z) ?: return false
             if (a == Action.STATUS && e != Edge.TOP) return false
@@ -445,7 +445,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
         if (x == deck) return
         history.add(deck)
         deck = x
-        // Saved at once when valid; otherwise kept here until Applications and the task list are placed again.
+        // Saved at once when valid; otherwise kept here until what must be there is placed again.
         if (x.valid) Prefs.setGestureDeck(context, x, fingers)
         refresh()
     }

@@ -70,7 +70,7 @@ class GestureDeckTest {
     /** Home (2026-12-22): not there until added; several, each its own; no other card is limited by it. */
     @Test fun homeViewsAreAddedSeveralTimesAndNeverByDefault() {
         assertFalse(n9.placed(Type.HOME))
-        assertFalse(Type.HOME.required); assertTrue(Type.HOME.multi)
+        assertFalse(n9.required(Type.HOME)); assertTrue(Type.HOME.multi)
         assertEquals(0, n9.next(Type.HOME))
         val d = n9.withCards(listOf(Card(Type.HOME, 0)) + n9.cards + Card(Type.HOME, 1) + Card(Type.WIDGETS, 0) + Card(Type.WIDGETS, 1))
             .setHookCard(Edge.LEFT, Card(Type.HOME, 2))
@@ -165,5 +165,19 @@ class GestureDeckTest {
         val m = HomeSwipes.parse("apps.2.up=torch,tasks.3.left=status,apps.2.down=close,bad,apps.3.up=nope")
         assertEquals(mapOf("apps.2.up" to HomeTarget.Act(Action.TORCH), "tasks.3.left" to HomeTarget.Act(Action.STATUS)), m)
         assertEquals("apps.2.up", HomeSwipes.key(HomeSwipes.View.APPS, 2, HomeSwipes.Dir.UP))
+    }
+
+    /** Another phone (2026-12-28): Android's own list of open applications is always there, so ours may go. */
+    @Test fun theTaskListMayGoWhereAndroidHasItsOwn() {
+        val phone = GestureDeck.parse(null, needTasks = false)
+        assertEquals(n9.cards, phone.cards)
+        val without = phone.withCards(phone.cards.filter { it.type != Type.TASKS })
+        assertTrue(without.valid); assertFalse(without.required(Type.TASKS)); assertTrue(without.required(Type.APPS))
+        assertEquals(without, GestureDeck.parse(without.serialise(), needTasks = false))
+        assertFalse("Applications stay", without.withCards(without.cards.filter { it.type != Type.APPS }).valid)
+        // that setup restored on the ROM: the task list comes back, and nothing else changes
+        val rom = GestureDeck.parse(without.serialise())
+        assertTrue(rom.valid); assertTrue(rom.placed(Type.TASKS))
+        assertEquals(without.cards, rom.cards.filter { it.type != Type.TASKS })
     }
 }

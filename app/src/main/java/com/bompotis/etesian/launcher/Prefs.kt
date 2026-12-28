@@ -114,7 +114,7 @@ object Prefs {
 
     /** The home views and the edge swipes (Etesian settings → Gestures): [GestureDeck]. A fresh phone is the N9. */
     const val GESTURE_DECK = "gesture_deck"
-    fun gestureDeck(ctx: Context): GestureDeck = GestureDeck.parse(of(ctx).getString(GESTURE_DECK, null)).let { d ->
+    fun gestureDeck(ctx: Context): GestureDeck = GestureDeck.parse(of(ctx).getString(GESTURE_DECK, null), Offered.tasksRequired(Capabilities.of(ctx))).let { d ->
         // Glance news only while Glance is there: its card leaves the deck and the hooks.
         if (Glance.available(ctx)) d else d.withCards(d.cards.filter { it.type != GestureDeck.Type.GLANCE }).let { x ->
             GestureDeck.Edge.entries.fold(x) { acc, e -> if (acc.hook(e).card?.type == GestureDeck.Type.GLANCE) acc.setHookCard(e, null) else acc }
@@ -130,7 +130,7 @@ object Prefs {
         if (!d.valid) return false
         of(ctx).edit().putString("${GESTURE_DECK}_$fingers", d.serialiseHooks()).apply(); return true
     }
-    /** Saves [d] if it keeps the rules (Applications and the task list placed); returns whether it did. */
+    /** Saves [d] if it keeps the rules (Applications placed, and the task list where it must be); returns whether it did. */
     fun setGestureDeck(ctx: Context, d: GestureDeck): Boolean {
         if (!d.valid) return false
         of(ctx).edit().putString(GESTURE_DECK, d.serialise()).apply(); return true

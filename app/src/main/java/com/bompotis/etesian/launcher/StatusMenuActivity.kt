@@ -13,7 +13,7 @@ class StatusMenuActivity : Activity(), StatusMenu.Host {
     override fun hostFinish() = finish()
     @Suppress("DEPRECATION") override fun noAnimation() = overridePendingTransition(0, 0)
     override fun onBack(back: () -> Unit) =
-        onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
+        Back.on(this, back)
     override fun hideToolbar() {
         if (SystemToolbar.available(this)) SystemToolbar(this).set(back = false, items = emptyList(), style = "dark", hidden = true) {}
     }

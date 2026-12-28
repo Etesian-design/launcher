@@ -55,6 +55,7 @@ class AppEditActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Back.on(this) { back() }
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(N9.BACKGROUND))
         key = intent.getStringExtra(EXTRA_COMPONENT).orEmpty()
         val cn = ComponentName.unflattenFromString(key)

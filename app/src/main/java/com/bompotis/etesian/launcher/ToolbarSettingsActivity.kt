@@ -86,7 +86,7 @@ class ToolbarSettingsActivity : Activity() {
             }
         }
         // Back from a set being edited returns to the list (targetSdk 37 never calls onBackPressed).
-        onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+        Back.on(this) {
             if (editing != null && intent.getStringExtra(EXTRA_SET) == null) { showSets(); slide(fromRight = false) } else finish()
         }
     }

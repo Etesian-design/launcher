@@ -514,8 +514,8 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
 
     fun startListening() = runCatching { hosting.host.startListening() }
     fun stopListening() = runCatching { hosting.host.stopListening() }
-    /** Returns true if the result was a widget's. */
-    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+    /** An answer to what this view asked for; true if it was a widget's. (Not onActivityResult: View has a hidden one, seen by the ROM's build.) */
+    fun result(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
         if (requestCode != REQ_SHORTCUT) return hosting.onActivityResult(requestCode, resultCode)
         if (!askedShortcut) return true
         askedShortcut = false

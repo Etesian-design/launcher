@@ -95,6 +95,9 @@ class ProxyService : Service() {
                 runCatching { pm.wakeUp(android.os.SystemClock.uptimeMillis(), android.os.PowerManager.WAKE_REASON_POWER_BUTTON, "etesian:phone on", id) }
                     .onFailure { Log.w(TAG, "wake monitor", it) }
             }
+            // The lock screen's line with the next event, also when the phone was locked from inside an application.
+            if (com.bompotis.etesian.launcher.Extras.on(context, com.bompotis.etesian.launcher.Extras.GLANCE))
+                Thread { com.bompotis.etesian.launcher.Agenda.publishGlance(applicationContext) }.start()
         }
     }
     private var screenOnRegistered = false

@@ -744,7 +744,7 @@ open class HomeActivity : ComponentActivity() {
         if (key == backgroundKey) return
         backgroundKey = key
         fun load(kind: String) = if (Backgrounds.enabled(this, kind))
-            android.graphics.BitmapFactory.decodeFile(Backgrounds.processed(this, kind).path) else null
+            Backgrounds.picture(this, kind) else null
         // The home wallpapers are drawn by the pager, over black, moving with the views.
         pager.panorama = if (mode == Backgrounds.HOME_SCROLL) load(Backgrounds.HOME_SCROLL_KIND) else null
         pager.perPage = if (mode == Backgrounds.HOME_PER_PAGE) pages.map { (id, _) ->
@@ -759,8 +759,7 @@ open class HomeActivity : ComponentActivity() {
             window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(N9.BACKGROUND))
             return
         }
-        val bmp = if (wall) android.graphics.BitmapFactory.decodeFile(
-            Backgrounds.processed(this, Backgrounds.DARK).path) else null
+        val bmp = if (wall) Backgrounds.picture(this, Backgrounds.DARK) else null
         pager.setBackgroundColor(if (bmp != null) android.graphics.Color.TRANSPARENT else N9.BACKGROUND)
         window.setBackgroundDrawable(if (bmp != null) CroppedBitmap(bmp)
             else android.graphics.drawable.ColorDrawable(N9.BACKGROUND))

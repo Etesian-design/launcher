@@ -18,4 +18,17 @@ class SettingsAppTest {
         }
         assertEquals("pages the settings can't open", emptyList<String>(), shut)
     }
+
+    /** Wallpapers and the standby screen's pictures are chosen in the settings and shown by the launcher: one place for both. */
+    @Test fun picturesAreTheLaunchersOwn() {
+        listOf("Backgrounds.kt", "standby/StandbyArt.kt").forEach {
+            val code = File("src/main/java/com/bompotis/etesian/launcher/$it").readText()
+            assertTrue(it, "SharedFiles." in code && "filesDir" !in code)
+        }
+        assertTrue(SharedFiles.allowed("backgrounds", "home_scroll-original.jpg"))
+        assertTrue(SharedFiles.allowed("standby", "pic-1.png"))
+        listOf("backgrounds" to "..", "backgrounds" to "../a.png", "shared_prefs" to "a.xml", "standby" to "").forEach { (dir, name) ->
+            assertTrue("$dir/$name", !SharedFiles.allowed(dir, name))
+        }
+    }
 }

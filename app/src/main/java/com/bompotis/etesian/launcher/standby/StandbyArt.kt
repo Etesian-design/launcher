@@ -7,7 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.net.Uri
-import java.io.File
+import com.bompotis.etesian.launcher.SharedFiles
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -110,9 +110,6 @@ object StandbyArt {
 
     // ---------------------------------------------------------------- pictures
     enum class PictureStyle { DOTS, TINT }
-
-    private fun dir(ctx: Context) = File(ctx.filesDir, "standby").apply { mkdirs() }
-    fun file(ctx: Context, name: String) = File(dir(ctx), name)
 
     /** Turns the photo at [uri] into a standby picture (dots in its colours, or the standby colour in three tones). */
     fun fromPhoto(ctx: Context, uri: Uri, style: PictureStyle, color: Int, amount: Int = 0): String? = runCatching {
@@ -240,8 +237,8 @@ object StandbyArt {
         return save(ctx, b)
     }
 
-    fun load(ctx: Context, name: String): Bitmap? = runCatching { BitmapFactory.decodeFile(file(ctx, name).path) }.getOrNull()
-    fun delete(ctx: Context, name: String) { file(ctx, name).delete() }
+    fun load(ctx: Context, name: String): Bitmap? = SharedFiles.bitmap(ctx, SharedFiles.STANDBY, name)
+    fun delete(ctx: Context, name: String) { SharedFiles.delete(ctx, SharedFiles.STANDBY, name) }
 
     private fun size(ctx: Context): Pair<Int, Int> {
         val m = ctx.resources.displayMetrics
@@ -250,7 +247,7 @@ object StandbyArt {
 
     private fun save(ctx: Context, b: Bitmap): String {
         val name = "pic-${System.currentTimeMillis()}.png"
-        file(ctx, name).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        SharedFiles.output(ctx, SharedFiles.STANDBY, name).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         return name
     }
 

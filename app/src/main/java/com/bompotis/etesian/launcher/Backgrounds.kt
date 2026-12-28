@@ -57,9 +57,11 @@ object Backgrounds {
     const val EFFECT_DIM = 2
     const val EFFECT_AMBIENCE = 3
 
-    private fun dir(ctx: Context) = File(ctx.filesDir, "backgrounds").apply { mkdirs() }
-    fun original(ctx: Context, kind: String) = File(dir(ctx), "$kind-original.jpg")
-    fun processed(ctx: Context, kind: String) = File(dir(ctx), "$kind.png")
+    // The launcher's own files, from Etesian settings too ([SharedFiles]).
+    private fun original(kind: String) = "$kind-original.jpg"
+    private fun processed(kind: String) = "$kind.png"
+    fun file(ctx: Context, kind: String): File = SharedFiles.local(ctx, SharedFiles.BACKGROUNDS, processed(kind))
+    fun picture(ctx: Context, kind: String): Bitmap? = SharedFiles.bitmap(ctx, SharedFiles.BACKGROUNDS, processed(kind))
 
     fun effect(ctx: Context, kind: String) =
         Settings.Secure.getInt(ctx.contentResolver, "etesian_${kind}_bg_effect", EFFECT_AMBIENCE)
@@ -69,7 +71,7 @@ object Backgrounds {
         process(ctx, kind)
     }
 
-    fun hasImage(ctx: Context, kind: String) = original(ctx, kind).exists()
+    fun hasImage(ctx: Context, kind: String) = SharedFiles.exists(ctx, SharedFiles.BACKGROUNDS, original(kind))
 
     /** Takes the user's picture for [kind], scaled to the screen, and processes it. */
     fun setImage(ctx: Context, kind: String, uri: Uri): Boolean = runCatching {
@@ -82,21 +84,21 @@ object Backgrounds {
         val bmp = ctx.contentResolver.openInputStream(uri)!!.use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
         }!!
-        original(ctx, kind).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        SharedFiles.output(ctx, SharedFiles.BACKGROUNDS, original(kind)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
         process(ctx, kind)
         true
     }.getOrDefault(false)
 
     /** Applies the effect to the original and publishes the result. */
     fun process(ctx: Context, kind: String) {
-        val src = BitmapFactory.decodeFile(original(ctx, kind).path) ?: return
+        val src = SharedFiles.bitmap(ctx, SharedFiles.BACKGROUNDS, original(kind)) ?: return
         val out = when (effect(ctx, kind)) {
             EFFECT_BLUR -> blur(src, 24)
             EFFECT_DIM -> dim(src, 0.45f)
             EFFECT_AMBIENCE -> dim(saturate(blur(src, 32), 1.25f), 0.35f)
             else -> src
         }
-        processed(ctx, kind).outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        SharedFiles.output(ctx, SharedFiles.BACKGROUNDS, processed(kind)).use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
         runCatching { Settings.Secure.putLong(ctx.contentResolver, SETTING_VERSION, System.currentTimeMillis()) }
     }
 
@@ -170,7 +172,7 @@ class BackgroundsProvider : ContentProvider() {
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
         val kind = uri.lastPathSegment
         if (kind != Backgrounds.LIGHT && kind != Backgrounds.DARK) return null
-        val file = Backgrounds.processed(context!!, kind)
+        val file = Backgrounds.file(context!!, kind)
         if (!file.exists()) return null
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
@@ -207,7 +209,7 @@ class CroppedBitmap(private val bitmap: Bitmap) : android.graphics.drawable.Draw
 /** A black screen's background: black, or the user's black-screen wallpaper. */
 fun Backgrounds.blackScreen(ctx: Context): android.graphics.drawable.Drawable {
     val wall = Settings.Secure.getInt(ctx.contentResolver, SETTING_DARK, 0) == 1
-    val bmp = if (wall) BitmapFactory.decodeFile(processed(ctx, DARK).path) else null
+    val bmp = if (wall) picture(ctx, DARK) else null
     return if (bmp != null) CroppedBitmap(bmp) else android.graphics.drawable.ColorDrawable(N9.BACKGROUND)
 }
 
@@ -219,7 +221,7 @@ fun Backgrounds.contentPage(ctx: Context): Pair<android.graphics.drawable.Drawab
     when (Settings.Secure.getInt(ctx.contentResolver, SETTING_LIGHT, 0)) {
         1 -> android.graphics.drawable.ColorDrawable(0xFF000000.toInt()) to true
         2 -> android.graphics.drawable.ColorDrawable(0xFF121212.toInt()) to true
-        3 -> (BitmapFactory.decodeFile(processed(ctx, LIGHT).path)?.let { CroppedBitmap(it) }
+        3 -> (picture(ctx, LIGHT)?.let { CroppedBitmap(it) }
             ?: android.graphics.drawable.ColorDrawable(0xFF000000.toInt())) to true
         else -> null to false
     }

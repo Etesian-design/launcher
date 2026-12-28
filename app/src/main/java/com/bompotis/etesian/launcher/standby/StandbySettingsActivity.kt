@@ -42,6 +42,7 @@ class StandbySettingsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.bompotis.etesian.launcher.SharedFiles.moveToLauncher(this)
         config = StandbyConfig.load(this)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(N9.BACKGROUND))
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16f), 0, dp(16f), dp(24f)) }

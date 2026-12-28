@@ -73,7 +73,10 @@ class SharedPrefsProvider : ContentProvider() {
     override fun query(u: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?) = null
     override fun getType(uri: Uri): String? = null
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
-    override fun delete(uri: Uri, s: String?, a: Array<out String>?) = 0
+    override fun delete(uri: Uri, s: String?, a: Array<out String>?) =
+        if (SharedFiles.of(context!!, uri)?.delete() == true) 1 else 0
+    /** The launcher's pictures ([SharedFiles]); the provider's permission guards reading and writing alike. */
+    override fun openFile(uri: Uri, mode: String) = SharedFiles.of(context!!, uri)?.let { SharedFiles.open(it, mode) }
     override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<out String>?) = 0
 
     companion object {

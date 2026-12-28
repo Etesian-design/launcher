@@ -245,6 +245,21 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         /** Pins made on a sub page show up when coming back to the main page. */
+        /** Breeze's page follows the launcher: a widget added on the launcher's page is in the list on the way back. */
+        private val breezeWatch = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == Prefs.BREEZE_WIDGETS && isResumed) fillBreeze()
+        }
+
+        override fun onStart() {
+            super.onStart()
+            if (arguments?.getString(EXTRA_SECTION) == "sidesense") preferenceManager.sharedPreferences?.registerOnSharedPreferenceChangeListener(breezeWatch)
+        }
+
+        override fun onStop() {
+            preferenceManager.sharedPreferences?.unregisterOnSharedPreferenceChangeListener(breezeWatch)
+            super.onStop()
+        }
+
         override fun onResume() {
             super.onResume()
             if (arguments?.getString(EXTRA_SECTION) == "sidesense") fillBreeze()
@@ -314,22 +329,19 @@ class SettingsActivity : AppCompatActivity() {
             }
             breezeWidgets?.let { cat ->
                 cat.removeAll()
-                val awm = android.appwidget.AppWidgetManager.getInstance(ctx)
                 val ids = Prefs.breezeWidgets(ctx)
                 ids.forEachIndexed { i, id ->
-                    val info = awm.getAppWidgetInfo(id)
-                    val name = info?.loadLabel(ctx.packageManager) ?: "Widget no longer available"
+                    val info = RemotePrefs.breezeWidget(ctx, id)
+                    val name = info?.getString(SharedPrefsProvider.KEY_LABEL) ?: "Widget no longer available"
                     cat.addPreference(Preference(ctx).apply {
                         key = "breeze_widget_$i"; title = name; isPersistent = false; isIconSpaceReserved = false
-                        summary = info?.provider?.packageName?.let { pkg ->
-                            runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
-                        }
+                        summary = info?.getString(SharedPrefsProvider.KEY_APP)
                         setOnPreferenceClickListener {
                             reorderSheet(ctx, name, i, ids.size) { to ->
                                 val list = Prefs.breezeWidgets(ctx).toMutableList()
                                 if (to == null) {
                                     list.removeAt(i)
-                                    runCatching { BreezeWidgetActivity.host(ctx).deleteAppWidgetId(id) }
+                                    RemotePrefs.deleteBreezeWidget(ctx, id)
                                 } else list.add(to, list.removeAt(i))
                                 Prefs.setBreezeWidgets(ctx, list)
                                 fillBreeze()

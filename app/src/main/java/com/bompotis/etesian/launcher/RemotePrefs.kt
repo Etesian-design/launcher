@@ -110,6 +110,14 @@ class RemotePrefs private constructor(private val ctx: Context, private val name
         /** An activity that stays in the launcher (app widgets, its own data), from either app. */
         fun launcherIntent(ctx: Context, cls: Class<*>): Intent = Intent().setClassName(SharedPrefsProvider.LAUNCHER, cls.name)
 
+        /** What Breeze's widget [id] is, asked of the launcher; null when it is gone. */
+        fun breezeWidget(ctx: Context, id: Int): Bundle? =
+            runCatching { ctx.contentResolver.call(SharedPrefsProvider.AUTHORITY, SharedPrefsProvider.METHOD_WIDGET, id.toString(), null) }.getOrNull()
+
+        fun deleteBreezeWidget(ctx: Context, id: Int) {
+            runCatching { ctx.contentResolver.call(SharedPrefsProvider.AUTHORITY, SharedPrefsProvider.METHOD_WIDGET_DELETE, id.toString(), null) }
+        }
+
         /** Etesian settings, in its own app when installed (the ROM), else the launcher's (Gradle builds). */
         fun settingsIntent(ctx: Context): Intent {
             val own = Intent().setClassName(SETTINGS, SettingsActivity::class.java.name)

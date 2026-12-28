@@ -219,7 +219,8 @@
 
         <activity
             android:name=".BreezeWidgetActivity"
-            android:exported="false"
+            android:exported="true"
+            android:permission="com.bompotis.etesian.launcher.permission.PREFS"
             android:taskAffinity="com.bompotis.etesian.launcher.settings"
             android:excludeFromRecents="true"
             android:label="Breeze widgets"

@@ -16,7 +16,7 @@ import androidx.recyclerview.widget.RecyclerView
  * One or two rows of applications that stay in view above or below the Applications grid while it scrolls (Etesian
  * settings → Applications → Row of applications; 2026-12-28, owner): the pinned ones, the most used or the last opened.
  * The cells are the grid's. In edit mode the pinned ones have a grey ✕ (out of the row, never uninstalled), can be
- * dragged into another order, and an empty place adds more.
+ * dragged into another order, and an application dragged here from the grid is pinned ([over], [pin]).
  */
 @SuppressLint("ViewConstructor")
 internal class AppsRow(ctx: Context, private val top: Boolean, private val owner: Owner) : LinearLayout(ctx) {
@@ -26,6 +26,10 @@ internal class AppsRow(ctx: Context, private val top: Boolean, private val owner
         fun hold(app: AppInfo, cell: View)
         fun note(app: AppInfo): Int
         fun changed()
+        /** The row has nothing in it and was tapped: edit mode, where it is filled. */
+        fun edit()
+        /** An application tapped in edit mode: what can be done with it. */
+        fun menu(app: AppInfo)
     }
 
     /** What the row looks like: the grid's columns, icon size, names, and badges ([Badges]). */
@@ -36,8 +40,18 @@ internal class AppsRow(ctx: Context, private val top: Boolean, private val owner
     private var pinned = false
     private var editing = false
     private var room = 0
-    /** The cells: the applications, and in edit mode the place that adds one. */
-    private val count get() = apps.size + if (pinned && editing && apps.size < room) 1 else 0
+    /** Whether applications can be pinned here: it shows the pinned ones, not a list the launcher keeps. */
+    val takes get() = pinned
+    private val full get() = apps.size >= room
+    /** Where the free place is among the cells: at the end, or where an application held over the row would land. */
+    private var free = 0
+    private val hasFree get() = pinned && editing && apps.isNotEmpty() && !full
+    private val count get() = apps.size + if (hasFree) 1 else 0
+    private fun at(cell: Int) = when {
+        !hasFree || cell < free -> apps.getOrNull(cell)
+        cell == free -> null
+        else -> apps.getOrNull(cell - 1)
+    }
 
     private val list = RecyclerView(ctx).apply {
         overScrollMode = OVER_SCROLL_NEVER
@@ -45,11 +59,10 @@ internal class AppsRow(ctx: Context, private val top: Boolean, private val owner
         itemAnimator = null
     }
     private val hint = TextView(ctx).apply {
-        text = "Tap to pin applications here"
         setTextColor(N9.TEXT_SECONDARY); textSize = 15f; typeface = N9.FONT
         gravity = Gravity.CENTER
         minHeight = dp(64f)
-        setOnClickListener { add() }
+        setOnClickListener { if (!editing) owner.edit() }
     }
     private val adapter = Adapter()
     private val drag = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
@@ -57,6 +70,7 @@ internal class AppsRow(ctx: Context, private val top: Boolean, private val owner
         override fun isLongPressDragEnabled() = false
         override fun onMove(rv: RecyclerView, a: RecyclerView.ViewHolder, b: RecyclerView.ViewHolder): Boolean {
             val f = a.bindingAdapterPosition; val t = b.bindingAdapterPosition
+            // The free place is at the end here, and stays there.
             if (f !in apps.indices || t !in apps.indices) return false
             apps = apps.toMutableList().apply { add(t, removeAt(f)) }
             adapter.notifyItemMoved(f, t)
@@ -86,14 +100,54 @@ internal class AppsRow(ctx: Context, private val top: Boolean, private val owner
     fun bind(apps: List<AppInfo>, pinned: Boolean, room: Int, look: Look, editing: Boolean) {
         this.apps = apps; this.pinned = pinned; this.room = room; this.look = look; this.editing = editing
         (list.layoutManager as GridLayoutManager).spanCount = look.cols
-        hint.visibility = if (apps.isEmpty() && pinned && !editing) VISIBLE else GONE
+        free = apps.size
+        hint.visibility = if (apps.isEmpty() && pinned) VISIBLE else GONE
+        hint.text = if (editing) "Drag applications here, or tap one to pin it" else "Tap to pin applications here"
         adapter.notifyDataSetChanged()
     }
 
     /** The badges alone. */
     fun notes() = adapter.notifyItemRangeChanged(0, count, "note")
 
-    private fun add() = choose(context) { owner.changed() }
+    /** The place among the applications for something at [x], [y] on the screen. */
+    private fun place(x: Float, y: Float): Int {
+        if (apps.isEmpty() || list.width == 0 || list.height == 0) return 0
+        val at = IntArray(2).also { list.getLocationOnScreen(it) }
+        val lines = (count + look.cols - 1) / look.cols
+        val line = ((y - at[1]) * lines / list.height).toInt().coerceIn(0, lines - 1)
+        val col = ((x - at[0]) * look.cols / list.width).toInt().coerceIn(0, look.cols - 1)
+        return (line * look.cols + col).coerceIn(0, apps.size)
+    }
+
+    /** An application is held over the row at [x], [y] on the screen: it lights up, and the free place goes there. */
+    fun over(x: Float, y: Float) {
+        if (background == null) background = FieldDrawable(0x33FFFFFF, 0x66FFFFFF, resources.displayMetrics.density)
+        val to = place(x, y)
+        if (!hasFree || to == free) return
+        val from = free
+        free = to
+        adapter.notifyItemMoved(from, to)
+    }
+
+    /** It is held elsewhere again, or was dropped. */
+    fun away() {
+        background = null
+        if (!hasFree || free == apps.size) return
+        val from = free
+        free = apps.size
+        adapter.notifyItemMoved(from, free)
+    }
+
+    /** [app] dropped at [x], [y] on the screen, or put after the others ([x] null). False when there is no room. */
+    fun pin(app: AppInfo, x: Float? = null, y: Float = 0f): Boolean {
+        val key = app.component.flattenToString()
+        val shown = apps.map { it.component.flattenToString() }
+        if (key !in shown && full) return false
+        val now = pinnedAt(shown, key, if (x == null) shown.size else place(x, y))
+        setPinned(context, reordered(pinned(context), now))
+        owner.changed()
+        return true
+    }
 
     private inner class Holder(val cell: IconCell) : RecyclerView.ViewHolder(cell.root)
 
@@ -102,8 +156,8 @@ internal class AppsRow(ctx: Context, private val top: Boolean, private val owner
         override fun onCreateViewHolder(parent: ViewGroup, type: Int) = Holder(IconCell(parent.context, neutral = true).apply {
             root.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }).also { h ->
-            fun app() = apps.getOrNull(h.bindingAdapterPosition)
-            h.cell.root.setOnClickListener { val a = app(); if (a == null) add() else if (!editing) owner.launch(a, h.cell.root) }
+            fun app() = at(h.bindingAdapterPosition)
+            h.cell.root.setOnClickListener { val a = app() ?: return@setOnClickListener; if (editing) owner.menu(a) else owner.launch(a, h.cell.root) }
             h.cell.root.setOnLongClickListener {
                 val a = app() ?: return@setOnLongClickListener true
                 if (editing && pinned) { N9Sounds.longPress(h.cell.root); drag.startDrag(h) } else if (!editing) owner.hold(a, h.cell.root)
@@ -115,17 +169,17 @@ internal class AppsRow(ctx: Context, private val top: Boolean, private val owner
         }
 
         override fun onBindViewHolder(h: Holder, position: Int, payloads: MutableList<Any>) {
-            if ("note" in payloads) apps.getOrNull(position)?.let { h.cell.note(look.notes, owner.note(it)) } else onBindViewHolder(h, position)
+            if ("note" in payloads) at(position)?.let { h.cell.note(look.notes, owner.note(it)) } else onBindViewHolder(h, position)
         }
 
         override fun onBindViewHolder(h: Holder, position: Int) {
             val c = h.cell
-            val app = apps.getOrNull(position)
+            val app = at(position)
             c.size(look.iconPx, look.nameSp, look.names, fixed = false)
             c.root.setPadding(0, 0, 0, dp(8f))
             if (app == null) {
-                c.icon.setImageDrawable(EmptyPlace(context, plus = true))
-                c.label.text = "Add"; c.root.contentDescription = "Pin an application"
+                c.icon.setImageDrawable(EmptyPlace(context, plus = false))
+                c.label.text = "Drag here"; c.root.contentDescription = "Drag an application here to pin it"
                 c.badge.visibility = View.GONE; c.dim(false); c.note(Badges.OFF, 0)
                 return
             }
@@ -155,6 +209,11 @@ internal class AppsRow(ctx: Context, private val top: Boolean, private val owner
 
         /** [stored] with the [shown] ones in their new order; the others (not installed now, no room) stay after them. */
         fun reordered(stored: List<String>, shown: List<String>) = shown + stored.filter { it !in shown }
+
+        /** [shown] with [key] at place [at] of the row as it is seen; one already there moves. */
+        fun pinnedAt(shown: List<String>, key: String, at: Int): List<String> {
+            return (shown - key).toMutableList().apply { add(at.coerceIn(0, size), key) }
+        }
 
         /**
          * What the row holds, at most [room]: the [pinned] in their order, else what is used most or was opened last,

@@ -34,7 +34,7 @@ class AppMenuDeviceTest : DeviceKit() {
     private val calendar = "com.google.android.calendar/com.android.calendar.AllInOneActivity"
     private val launcher = "${ctx.packageName}/${HomeActivity::class.java.name}"
     private var homeBefore: String? = null
-    private val fixed = listOf("Edit", "Its name and icon", "App info", "Edit home screen", "Move, remove, folders")
+    private val fixed = listOf("Edit", "Its name and icon", "Add to Home view", "App info", "Edit home screen", "Move, remove, folders")
 
     @After fun leave() {
         // nothing of this test stays set for the tests after it
@@ -87,7 +87,8 @@ class AppMenuDeviceTest : DeviceKit() {
 
     @Test fun aHoldOpensTheMenuAndEachRowDoesWhatItSays() {
         homeBefore = shell("cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN").trim().lines().last().trim()
-        prefs.edit().clear().putString(Prefs.GESTURE_DECK, "home#0,events,apps,tasks;|close;|;|;|").commit()
+        // Six across: however many applications the phone has, there is empty space under them.
+        prefs.edit().clear().putString(Prefs.GESTURE_DECK, "home#0,events,apps,tasks;|close;|;|;|").putString(Prefs.GRID_COLUMNS, "6").commit()
         appsPrefs.edit().clear().putString("order", "$settings\n$calendar\nfolder:f1")
             .putString("folders", """{"f1":{"name":"Tools","apps":["$clock"]}}""").commit()
         panes.edit().clear().putString(HomePane.key(0), """{"items":[
@@ -199,7 +200,7 @@ class AppMenuDeviceTest : DeviceKit() {
         val grid = main { p.field<View>("grid") }
         hold(middle(cell(grid, "Settings")))
         val onHome = sheet()
-        assertTrue("$onHome", onHome.first() == "Settings" && "Battery" in onHome && onHome.takeLast(fixed.size) == fixed)
+        assertTrue("$onHome", onHome.first() == "Settings" && "Battery" in onHome && onHome.takeLast(fixed.size - 1) == fixed - "Add to Home view")
         assertFalse(editing(p))
         shot("menu-09-home-view")
         // the finger lifted on the icon with the menu open: the application was not started

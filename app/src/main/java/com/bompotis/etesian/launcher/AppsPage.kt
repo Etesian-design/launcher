@@ -38,7 +38,8 @@ import android.widget.GridLayout
 /**
  * The Applications view: a 4-column grid of N9-shaped icons on black, with N9 folders.
  * Long-press (an icon or empty space) is edit mode: icons dim, uninstallable apps get the red ✕,
- * icons can be dragged (onto a folder to put them in it), a tap on an application opens its name and icon,
+ * icons can be dragged (held over a folder they go in, onto the row of pinned applications they are pinned), a tap on an
+ * application shows what can be done with it,
  * and the Done / New folder bar shows.
  */
 @SuppressLint("ViewConstructor")
@@ -103,6 +104,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         }
         override fun note(app: AppInfo) = noteCount(app)
         override fun changed() { bindRow(); layoutSearch() }
+        override fun edit() { if (!searching) setEditMode(true) }
+        override fun menu(app: AppInfo) = editMenu(app)
     }
 
     /** The row as the settings have it now, with its applications; not on a desktop, whose dock is that already. */
@@ -174,6 +177,88 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             is PanelHolder -> h.panel.appAt(e.rawX, e.rawY)
             else -> false
         }
+    }
+
+    /** Edit mode: a tap on [app] shows what can be done with it. [folder]: the open folder it is in. */
+    private fun editMenu(app: AppInfo, folder: GridEntry.Folder? = null) {
+        val own = app.user == me
+        val r = row?.takeIf { it.takes && own }
+        val key = app.component.flattenToString()
+        N9Sheet.show(context, listOfNotNull(
+            r?.let {
+                if (key in AppsRow.pinned(context)) N9Sheet.Item("Unpin", "Out of the row that stays in view") {
+                    AppsRow.setPinned(context, AppsRow.pinned(context) - key); rowOwner.changed()
+                } else N9Sheet.Item("Pin", "In the row that stays in view") { if (!it.pin(app)) rowFull() }
+            },
+            folder?.let { f -> N9Sheet.Item("Take out of the folder") { takeOut(f, app) } },
+            if (own) N9Sheet.Item("Edit", "Its name and icon") { edit(app) } else null,
+            if (own && HomeAdd.views(context).isNotEmpty()) N9Sheet.Item("Add to Home view") { HomeAdd.app(context, key) } else null,
+            N9Sheet.Item("App info") { runCatching { launcherApps.startAppDetailsActivity(app.component, app.user, null, null) } },
+            if (app.removable) N9Sheet.Item("Uninstall") { uninstall(app) } else null,
+        ), title = app.label, label = "Application menu")
+    }
+
+    private fun rowFull() = android.widget.Toast.makeText(context, "The row is full: take one out first", android.widget.Toast.LENGTH_SHORT).show()
+
+    // ---- an icon being dragged: over a folder, over the row ----
+    /** The dragged application, drawn above everything once it leaves the list on its way to the row. */
+    private val ghost = ImageView(context).apply { visibility = GONE }
+    /** The dragged icon is over the row of pinned applications; dropped there, it is pinned. */
+    private var overRow = false
+    /** The middle of the dragged icon, in the list. */
+    private var dropX = 0f
+    private var dropY = 0f
+    /** The grid as it was before the drag: pinning an application does not move it in the grid. */
+    private var beforeDrag: List<GridEntry>? = null
+    /** The drag ended under the finger (it went into a folder): the rest of the touch does nothing. */
+    private var spent = false
+    private val intoFolder = Runnable {
+        if (hoverFolder == null) return@Runnable
+        performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+        val now = android.os.SystemClock.uptimeMillis()
+        val end = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, touchX, touchY, 0)
+        super.dispatchTouchEvent(end)
+        end.recycle()
+        spent = true
+    }
+
+    /** The folder under the middle of the dragged [cell]. */
+    private fun folderUnder(cell: View): Pair<View, GridEntry.Folder>? {
+        val cx = cell.x + cell.width / 2f; val cy = cell.y + cell.height / 2f
+        for (i in 0 until list.childCount) {
+            val child = list.getChildAt(i)
+            if (child === cell || cx < child.left || cx > child.right || cy < child.top || cy > child.bottom) continue
+            val e = items.getOrNull(list.getChildAdapterPosition(child)) as? GridEntry.Folder ?: continue
+            if (!e.private) return child to e
+        }
+        return null
+    }
+
+    /** Whether the middle of the dragged [cell] has left the list on the side of the row that takes it. */
+    private fun rowUnder(cell: View): Boolean {
+        // The row knows an application by its name only: another profile's copy cannot be pinned.
+        if ((items.getOrNull(list.getChildAdapterPosition(cell)) as? GridEntry.App)?.app?.user != me) return false
+        val r = row?.takeIf { it.takes && it.visibility == VISIBLE } ?: return false
+        val cy = list.top + cell.y + cell.height / 2f
+        return if (rowAt == AppsRow.TOP) cy < r.bottom else cy > r.top
+    }
+
+    private fun showGhost(h: Holder, app: AppInfo) {
+        val cell = h.root
+        val out = row?.takes == true && (cell.y < 0 || cell.y + cell.height > list.height)
+        if (out) {
+            if (ghost.visibility != VISIBLE) {
+                ghost.setImageBitmap(app.icon)
+                val s = (h.icon.width * DRAG_SCALE).toInt()
+                ghost.layoutParams = LayoutParams(s, s)
+                ghost.visibility = VISIBLE
+            }
+            val at = IntArray(2); val me = IntArray(2)
+            h.icon.getLocationOnScreen(at); getLocationOnScreen(me)
+            ghost.translationX = (at[0] - me[0]).toFloat(); ghost.translationY = (at[1] - me[1]).toFloat()
+        } else ghost.visibility = GONE
+        h.icon.visibility = if (out) INVISIBLE else VISIBLE
+        h.label.alpha = if (out) 0f else 1f
     }
 
     /** The folder shown open under its row, if any. */
@@ -306,48 +391,77 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             val f = from.bindingAdapterPosition
             val t = to.bindingAdapterPosition
             if (f !in items.indices || t !in items.indices) return false
+            if (rowUnder(from.itemView)) return false
             // An order the launcher keeps: nothing moves aside (an application can still be dropped on a folder).
             if (!ownOrder) return false
-            // Over a folder an application doesn't push it aside: it's dropped in (clearView).
-            if (items[f] is GridEntry.App && items[t] is GridEntry.Folder) return false
+            // A folder never makes way for an application: held over it, that goes in (intoFolder, clearView).
+            val app = items[f] is GridEntry.App
+            if (app && (items[t] is GridEntry.Folder || folderUnder(from.itemView) != null)) return false
             // The private space stays last.
             if ((items[t] as? GridEntry.Folder)?.private == true || (items[f] as? GridEntry.Folder)?.private == true) return false
-            items.add(t, items.removeAt(f))
-            adapter.notifyItemMoved(f, t)
+            val moves = AppTweaks.carry(f, t) { app && items[it] is GridEntry.Folder }
+            moves.forEach { (a, b) -> items.add(b, items.removeAt(a)); adapter.notifyItemMoved(a, b) }
             return true
         }
         override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {}
         override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, state: Int) {
             super.onSelectedChanged(vh, state)
-            vh?.itemView?.animate()?.scaleX(1.15f)?.scaleY(1.15f)?.alpha(0.85f)?.setDuration(120)?.start()
+            if (vh != null) beforeDrag = items.toList() else removeCallbacks(intoFolder)
+            vh?.itemView?.animate()?.scaleX(DRAG_SCALE)?.scaleY(DRAG_SCALE)?.alpha(0.85f)?.setDuration(120)?.start()
+        }
+        /** Into a folder or the row there is no way back to fly. */
+        override fun getAnimationDuration(rv: RecyclerView, type: Int, dx: Float, dy: Float) =
+            if (hoverFolder != null || overRow) 0L else super.getAnimationDuration(rv, type, dx, dy)
+        /** Held over the row, the grid beside it does not scroll away. */
+        override fun interpolateOutOfBoundsScroll(rv: RecyclerView, size: Int, out: Int, total: Int, ms: Long): Int {
+            val towards = if (rowAt == AppsRow.TOP) out < 0 else out > 0
+            return if (row?.takes == true && towards && overRow) 0 else super.interpolateOutOfBoundsScroll(rv, size, out, total, ms)
         }
         override fun onChildDraw(c: android.graphics.Canvas, rv: RecyclerView, vh: RecyclerView.ViewHolder,
                                  dX: Float, dY: Float, state: Int, active: Boolean) {
             super.onChildDraw(c, rv, vh, dX, dY, state, active)
             if (state != ItemTouchHelper.ACTION_STATE_DRAG || !active) return
-            if (items.getOrNull(vh.bindingAdapterPosition) !is GridEntry.App) return
-            // Which folder is under the middle of the dragged icon.
-            val cx = vh.itemView.left + dX + vh.itemView.width / 2f
-            val cy = vh.itemView.top + dY + vh.itemView.height / 2f
-            var over: GridEntry.Folder? = null
-            for (i in 0 until rv.childCount) {
-                val child = rv.getChildAt(i)
-                if (child === vh.itemView) continue
-                val e = items.getOrNull(rv.getChildAdapterPosition(child)) as? GridEntry.Folder ?: continue
-                if (e.private) continue
-                if (cx >= child.left && cx <= child.right && cy >= child.top && cy <= child.bottom) over = e
-                val lit = over === e
-                child.animate().scaleX(if (lit) 1.12f else 1f).scaleY(if (lit) 1.12f else 1f).setDuration(100).start()
+            val app = (items.getOrNull(vh.bindingAdapterPosition) as? GridEntry.App)?.app ?: return
+            showGhost(vh as Holder, app)
+            dropX = vh.itemView.x + vh.itemView.width / 2f; dropY = vh.itemView.y + vh.itemView.height / 2f
+            overRow = rowUnder(vh.itemView)
+            row?.takeIf { it.takes }?.let { r ->
+                if (!overRow) r.away() else {
+                    val at = IntArray(2).also { rv.getLocationOnScreen(it) }
+                    r.over(at[0] + vh.itemView.x + vh.itemView.width / 2f, at[1] + vh.itemView.y + vh.itemView.height / 2f)
+                }
             }
-            hoverFolder = over
+            // The folder under the middle of the dragged icon: it lights up, and half a second later the icon is in it (N9).
+            val under = if (overRow) null else folderUnder(vh.itemView)
+            if (under?.second === hoverFolder) return
+            hoverFolder = under?.second
+            for (i in 0 until rv.childCount) rv.getChildAt(i).takeIf { it !== vh.itemView }?.let {
+                val lit = if (it === under?.first) 1.12f else 1f
+                it.animate().scaleX(lit).scaleY(lit).setDuration(100).start()
+            }
+            removeCallbacks(intoFolder)
+            if (under != null) postDelayed(intoFolder, INTO_FOLDER_MS)
         }
         override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
             super.clearView(rv, vh)
             vh.itemView.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(120).start()
-            for (i in 0 until rv.childCount) rv.getChildAt(i).let { if (it !== vh.itemView) { it.scaleX = 1f; it.scaleY = 1f } }
+            for (i in 0 until rv.childCount) rv.getChildAt(i).let { if (it !== vh.itemView) { it.animate().cancel(); it.scaleX = 1f; it.scaleY = 1f } }
+            ghost.visibility = GONE
+            (vh as? Holder)?.let { it.icon.visibility = VISIBLE; it.label.alpha = 1f }
             val folder = hoverFolder
             hoverFolder = null
             val dragged = items.getOrNull(vh.bindingAdapterPosition) as? GridEntry.App
+            val before = beforeDrag
+            beforeDrag = null
+            if (overRow && dragged != null) {
+                overRow = false
+                val at = IntArray(2).also { rv.getLocationOnScreen(it) }
+                val x = at[0] + dropX; val y = at[1] + dropY
+                row?.let { r -> r.away(); if (!r.pin(dragged.app, x, y)) rowFull() }
+                // Pinned, and still where it was in the grid.
+                if (before != null) { items = before.toMutableList(); @SuppressLint("NotifyDataSetChanged") adapter.notifyDataSetChanged() }
+                return
+            }
             if (folder != null && dragged != null) {
                 items.remove(dragged)
                 folder.apps.add(dragged.app)
@@ -416,6 +530,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(pullHint, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP))
         addView(searchBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        addView(ghost, LayoutParams(0, 0))
         addView(editBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         reloadSettings()
         reload()
@@ -571,7 +686,12 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         }.also { it.add = add }
     }
 
-    override fun dispatchTouchEvent(e: MotionEvent): Boolean =
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) spent = false
+        return spent || touch(e)
+    }
+
+    private fun touch(e: MotionEvent): Boolean =
         !editMode && dragOut?.first(e) { super.dispatchTouchEvent(it) } == true || super.dispatchTouchEvent(e)
 
     // ---- pull down to search ----
@@ -962,7 +1082,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         if (!editMode) launchApp(context, app, from)
     }
 
-    /** Edit mode: a tap on an application opens its name and icon ([AppEditActivity]); the grid shows them on coming back. */
+    /** Edit mode: an application's name and icon ([AppEditActivity]); the grid shows them on coming back. */
     private fun edit(app: AppInfo) {
         if (app.user != android.os.Process.myUserHandle()) return
         context.startActivity(Intent(context, AppEditActivity::class.java)
@@ -1006,7 +1126,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             h.root.setOnClickListener {
                 when (val e = rows.getOrNull(h.bindingAdapterPosition)) {
                     is GridEntry.Folder -> if (e.private) privateTap(e) else toggleFolder(e)
-                    is GridEntry.App -> if (!editMode) launch(e.app, h.root) else edit(e.app)
+                    is GridEntry.App -> if (!editMode) launch(e.app, h.root) else editMenu(e.app)
                 }
             }
             h.root.setOnLongClickListener {
@@ -1095,7 +1215,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         h.panel.bind(f.name, f.apps, cols, inner / cols, list.paddingLeft + (shown.indexOf(f) % cols + 0.5f) * inner / cols, editMode,
             FolderPanel.Look(dp(iconDp.toFloat()), AppTweaks.nameSizeSp(4, nameSize), showNames),
             badge = { editMode && it.removable }, onBadge = ::uninstall,
-            onTap = { app, cell -> if (!editMode) launch(app, cell) else if (!f.private) edit(app) },
+            onTap = { app, cell -> if (!editMode) launch(app, cell) else if (!f.private) editMenu(app, f) },
             onHold = { app, cell ->
                 if (appMenus && !editMode) appMenu(app, cell, null)
                 else if (!f.private) { N9Sounds.longPress(cell); takeOut(f, app) }
@@ -1108,5 +1228,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         val PANEL = Any()
         /** Folder expand / collapse time. */
         const val FOLDER_MS = 260L
+        /** How long an application is held over a folder before it goes in, as on the N9. */
+        const val INTO_FOLDER_MS = 500L
+        const val DRAG_SCALE = 1.15f
     }
 }

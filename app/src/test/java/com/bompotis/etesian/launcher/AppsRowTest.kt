@@ -27,4 +27,30 @@ class AppsRowTest {
     }
 
     @Test fun aNewOrderKeepsThoseNotShown() = assertEquals(listOf("b", "a", "gone"), AppsRow.reordered(listOf("a", "gone", "b"), listOf("b", "a")))
+
+    @Test fun anApplicationIsPinnedWhereItWasDropped() {
+        assertEquals(listOf("a", "x", "b"), AppsRow.pinnedAt(listOf("a", "b"), "x", 1))
+        assertEquals(listOf("a", "b", "x"), AppsRow.pinnedAt(listOf("a", "b"), "x", 9))
+        assertEquals("one already there moves", listOf("b", "c", "a"), AppsRow.pinnedAt(listOf("a", "b", "c"), "a", 2))
+        assertEquals(listOf("x"), AppsRow.pinnedAt(emptyList(), "x", 0))
+    }
+
+    @Test fun foldersKeepTheirPlacesWhileAnApplicationIsCarriedPast() {
+        fun carried(cells: String, from: Int, to: Int) = cells.toMutableList().also { l ->
+            AppTweaks.carry(from, to) { cells[it].isUpperCase() }.forEach { (a, b) -> l.add(b, l.removeAt(a)) }
+        }.joinToString("")
+        assertEquals("bFcad", carried("aFbcd", 0, 3))
+        assertEquals("bFGca", carried("aFGbc", 0, 4))
+        assertEquals("cFGab", carried("aFGbc", 4, 0))
+        assertEquals("ba", carried("ab", 0, 1))
+        // Every way across every mix: the folders where they were, the carried one where it was put, the rest in order.
+        for (mask in 0 until 64) for (f in 0 until 6) for (t in 0 until 6) {
+            val cells = "abcdef".mapIndexed { i, c -> if (mask shr i and 1 == 1) c.uppercaseChar() else c }.joinToString("")
+            if (cells[f].isUpperCase() || cells[t].isUpperCase()) continue
+            val r = carried(cells, f, t)
+            cells.forEachIndexed { i, c -> if (c.isUpperCase()) assertEquals(cells, c, r[i]) }
+            assertEquals(cells, cells[f], r[t])
+            assertEquals(cells.filter { it.isLowerCase() && it != cells[f] }, r.filter { it.isLowerCase() && it != cells[f] })
+        }
+    }
 }

@@ -115,6 +115,17 @@ object AppTweaks {
     const val ORDER_USED = "used"
     const val ORDER_NEWEST = "newest"
 
+    /**
+     * The moves (from, to) that carry the cell at [from] to [to] while the cells that [stays] marks (folders) keep
+     * their places: the applications flow around them, so a folder never slips away from the icon coming to it.
+     */
+    fun carry(from: Int, to: Int, stays: (Int) -> Boolean): List<Pair<Int, Int>> {
+        if (from == to) return emptyList()
+        // Taking the cell out moved each one passed by a step; the folders among them step back, the nearest to [to] first.
+        return listOf(from to to) + if (from < to) (to - 1 downTo from + 1).filter(stays).map { it - 1 to it }
+        else (to + 1 until from).filter(stays).map { it + 1 to it }
+    }
+
     /** Whether [order] is the user's own: only then does dragging move things, and only then is the order saved. */
     fun ownOrder(order: String?) = order != ORDER_AZ && order != ORDER_OPENED && order != ORDER_USED && order != ORDER_NEWEST
 

@@ -120,8 +120,6 @@ object Offered {
     private val ROW_NEEDS: Map<String, List<Can>> = mapOf(
         // Events and notifications → Feeds (opens the Feeds application).
         "feeds_app" to listOf(Can.FEEDS_APP),
-        // Events and notifications → Ongoing notifications, Other notifications go to, Feed position.
-        "events_options" to listOf(Can.ETESIAN_SETTINGS),
     )
 
     fun row(c: Capabilities, id: String) = ROW_NEEDS[id].orEmpty().all(c::can)

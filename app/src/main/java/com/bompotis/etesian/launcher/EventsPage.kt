@@ -167,12 +167,16 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
      * another section) and Dismiss always; Reply, Mark as read and Snooze with their Android extras; Priority person.
      */
     private fun entryMenu(e: EventItem) {
+        if (EventsStore.live.any { it.key == e.key }) { ongoingMenu(e); return }
         val actions = Extras.on(context, Extras.ACTIONS)
         val reply = Extras.on(context, Extras.INLINE_REPLY) && e.replyAction != null
         val contact = if (Priority.on(context)) Priority.contactOf(context, e) else -1L
         val items = mutableListOf<N9Sheet.Item>()
         items += N9Sheet.Item("Show under\u2026", EventsClassifier.classify(context, e).title) { reclassify(e) }
-        if (reply) items += N9Sheet.Item("Reply") { EventsReply.show(context, e, iconFor(e)) }
+        if (reply) items += N9Sheet.Item("Reply") {
+            val app = iconFor(e)
+            EventsReply.show(context, e, EventPicture.bitmap(context, e, app, dp(56f)) {} ?: app)
+        }
         if (actions) {
             e.markReadAction?.let { a -> items += N9Sheet.Item("Mark as read") { runCatching { a.actionIntent.send() } } }
             items += N9Sheet.Item("Snooze", "15 minutes, 1 hour or tomorrow") { snooze(e) }
@@ -185,6 +189,28 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         }
         items += N9Sheet.Item("Dismiss") { EventsStore.service?.cancelNotification(e.key) }
         N9Sheet.show(context, items, title = appLabel(e.pkg), label = "Events actions")
+    }
+
+    /**
+     * Tap on an ongoing notification in edit mode: where this application's (or only this kind of them) go. The user's
+     * choice is the one all its notifications have ([EventsClassifier.assign]); Android itself keeps showing them.
+     */
+    private fun ongoingMenu(e: EventItem) {
+        val now = EventsClassifier.ongoing(context, e)
+        fun file(s: EventsClassifier.Section) {
+            fun set(wholeApp: Boolean) { EventsClassifier.assign(context, e, s, wholeApp); refresh() }
+            if (e.channelName.isEmpty()) { set(true); return }
+            N9Sheet.show(context, listOf(
+                N9Sheet.Item("Only \u201c${e.channelName}\u201d") { set(false) },
+                N9Sheet.Item("All notifications from this app") { set(true) },
+            ), title = appLabel(e.pkg), label = "Ongoing actions")
+        }
+        N9Sheet.show(context, listOfNotNull(
+            N9Sheet.Item("Show with the ongoing ones") { file(EventsClassifier.Section.NOTIFICATIONS) }.takeIf { now != null },
+            N9Sheet.Item("Low priority", "Folded away at the end of Events") { file(EventsClassifier.Section.LOW) }
+                .takeIf { now != EventsClassifier.Section.LOW },
+            N9Sheet.Item("Hide", "Not in Events. Bring it back in Etesian settings, Feeds") { file(EventsClassifier.Section.HIDDEN) },
+        ), title = appLabel(e.pkg), label = "Ongoing actions")
     }
 
     /** Snooze choices as an N9 selection sheet; tomorrow = 08:00 next morning. */
@@ -375,7 +401,9 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         // Ongoing notifications (Settings → Events → Ongoing): their own one-line section here, folded at the end of
         // Notifications, full rows first under Notifications, or not shown.
         val ongoingMode = EventsOptions.ongoing(context)
-        val ongoing = if (ongoingMode == EventsOptions.ONGOING_OFF) emptyList() else EventsStore.live
+        val byChoice = if (ongoingMode == EventsOptions.ONGOING_OFF) emptyMap() else EventsStore.live.groupBy { EventsClassifier.ongoing(context, it) }
+        val ongoing = byChoice[null].orEmpty()
+        val lowOngoing = byChoice[EventsClassifier.Section.LOW].orEmpty()
         if (ongoingMode == EventsOptions.ONGOING_SECTION && ongoing.isNotEmpty()) {
             out += Row.OngoingHeader(); ongoing.forEach { out += Row.OngoingRow(it) }
         }
@@ -412,9 +440,12 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         section(EventsClassifier.Section.CALENDAR, agendaRows)
         if (!feedFirst) feedSection()
         val low = bySection[EventsClassifier.Section.LOW].orEmpty()
-        if (low.isNotEmpty()) {
-            out += Row.LowToggle(low.size, lowOpen)
-            if (lowOpen) layout(EventsClassifier.Section.LOW, low, out)
+        if (low.isNotEmpty() || lowOngoing.isNotEmpty()) {
+            out += Row.LowToggle(low.size + lowOngoing.size, lowOpen)
+            if (lowOpen) {
+                lowOngoing.forEach { out += Row.OngoingRow(it) }
+                if (low.isNotEmpty()) layout(EventsClassifier.Section.LOW, low, out)
+            }
         }
         return out
     }
@@ -713,12 +744,20 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
                 bar.color = if (e.color != 0 && android.graphics.Color.alpha(e.color) == 255) e.color else N9.ACCENT
                 bar.invalidate()
             }
-            setPadding(dp(if (nested) 86f else 16f), dp(10f), dp(16f), dp(10f))
+            val app = iconFor(e)
+            val picture = EventPicture.bitmap(context, e, app, dp(56f)) { refresh() }
+            // One of an open group: under the group's text, or with its own picture beside it.
+            val small = nested && picture != null
+            setPadding(dp(if (small) 36f else if (nested) 86f else 16f), dp(10f), dp(16f), dp(10f))
+            (icon.layoutParams as LayoutParams).apply {
+                val side = dp(if (small) 40f else 56f)
+                width = side; height = side; marginEnd = dp(if (small) 10f else 14f)
+            }
             background = if (card) cardBackground() else null
             (layoutParams as? MarginLayoutParams)?.setMargins(if (card) dp(10f) else 0, if (card) dp(3f) else 0,
                 if (card) dp(10f) else 0, if (card) dp(3f) else 0)
-            icon.visibility = if (nested) GONE else VISIBLE
-            icon.setImageBitmap(iconFor(e))
+            icon.visibility = if (nested && !small) GONE else VISIBLE
+            icon.setImageBitmap(picture ?: app)
             title.text = e.title.ifEmpty { e.text }
             body.text = if (e.title.isEmpty()) "" else e.text
             body.visibility = if (body.text.isEmpty()) GONE else VISIBLE
@@ -1222,7 +1261,8 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
                 addView(text)
                 addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, dp(3f)).apply { topMargin = dp(2f) })
             }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            setOnClickListener { item?.let { EventsStore.open(context, it) } }
+            setOnClickListener { item?.let { e -> onTap(e) { open(e) } } }
+            setOnLongClickListener { onLongPress(); true }
         }
         fun bind(e: EventItem) {
             item = e

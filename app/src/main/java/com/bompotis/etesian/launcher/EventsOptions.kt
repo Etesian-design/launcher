@@ -6,7 +6,7 @@ import android.provider.Settings
 /**
  * Where Events puts ongoing notifications and notifications with no section of their own, and the order of
  * Notifications and the Feed (Settings → Events and notifications). Stored in Settings.Secure, as the other
- * Events options are.
+ * Events options are; an ordinary install cannot write there and keeps them in its own settings, under the same keys.
  */
 object EventsOptions {
     /** Ongoing notifications (downloads, music, navigation, Android's notices such as No service). */
@@ -42,15 +42,26 @@ object EventsOptions {
         else -> ONGOING_SECTION
     }
 
+    /** The stored value of [key]: the system's store, else the launcher's own. */
+    fun get(ctx: Context, key: String): String? =
+        Settings.Secure.getString(ctx.contentResolver, key) ?: Prefs.of(ctx).getString(key, null)
+
+    fun set(ctx: Context, key: String, value: String): Boolean {
+        if (Capabilities.of(ctx).can(Capabilities.Can.ETESIAN_SETTINGS))
+            return runCatching { Settings.Secure.putString(ctx.contentResolver, key, value) }.getOrDefault(false)
+        Prefs.of(ctx).edit().putString(key, value).apply()
+        return true
+    }
+
     fun ongoing(ctx: Context): String = ongoingMode(
-        Settings.Secure.getString(ctx.contentResolver, ONGOING),
+        get(ctx, ONGOING),
         Settings.Secure.getString(ctx.contentResolver, Extras.key(Extras.LIVE_UPDATES)),
     )
 
     /** True: notifications with no section of their own go to the Feed (the N9's rule) instead of Notifications. */
-    fun otherToFeed(ctx: Context) = Settings.Secure.getString(ctx.contentResolver, OTHER) == "feed"
+    fun otherToFeed(ctx: Context) = get(ctx, OTHER) == "feed"
 
-    fun feedFirst(ctx: Context) = Settings.Secure.getString(ctx.contentResolver, FEED_FIRST) == "1"
+    fun feedFirst(ctx: Context) = get(ctx, FEED_FIRST) == "1"
 
     /** The keys Events redraws on. */
     val KEYS = listOf(ONGOING, OTHER, FEED_FIRST)

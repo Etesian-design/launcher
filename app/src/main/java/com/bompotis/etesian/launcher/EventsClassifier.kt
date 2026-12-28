@@ -39,6 +39,16 @@ object EventsClassifier {
     }
 
     /**
+     * Where an ongoing notification goes by the user's choice: Low priority, or nowhere at all (Hidden). Null: with the
+     * other ongoing ones, where Settings → Events puts them; what kind of notification it is does not matter there.
+     */
+    fun ongoing(ctx: Context, e: EventItem): Section? {
+        val p = prefs(ctx)
+        val key = p.getString(channelKey(e), null) ?: p.getString(e.pkg, null)
+        return Section.entries.firstOrNull { it.key == key && (it == Section.LOW || it == Section.HIDDEN) }
+    }
+
+    /**
      * The section for a notification no choice covers. Messages, mail and calls are Notifications; low importance is
      * Low priority; social posts are the Feed. The rest (download complete, app updated, backup done) are
      * Notifications, or the Feed when [otherToFeed] (the N9's rule, Settings → Events → Other notifications).

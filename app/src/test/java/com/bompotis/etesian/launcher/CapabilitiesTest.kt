@@ -57,7 +57,7 @@ class CapabilitiesTest {
         assertEquals(listOf("status_menu", "actions", "inline_reply", "music", "modes", "share_people", "privacy", "pinning",
             "live_updates", "glance", "lock_weather", "share", "card_actions", "split_merge", "private_space", "priority", "today",
             "wifi_qr", "copied", "emergency", "ghost_rows", "status_notifications"), Offered.extras(rom))
-        assertTrue(Offered.row(rom, "feeds_app")); assertTrue(Offered.row(rom, "events_options"))
+        assertTrue(Offered.row(rom, "feeds_app"))
     }
 
     @Test fun aPagesLineSaysOnlyWhatThePageHas() {
@@ -120,7 +120,7 @@ class CapabilitiesTest {
         assertEquals("the switch may be left on in a restored setup", listOf("quick_internet", "quick_mobile", "quick_brightness"),
             Offered.quickRows(phone, shareNetwork = true))
         assertEquals(emptyList<String>(), Offered.extras(phone))
-        assertFalse(Offered.row(phone, "feeds_app")); assertFalse(Offered.row(phone, "events_options"))
+        assertFalse(Offered.row(phone, "feeds_app"))
     }
 
     @Test fun anOrdinaryPhonesSystemPageLeadsToEverythingTheUserCanAllow() {

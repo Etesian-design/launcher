@@ -969,9 +969,13 @@ class SettingsActivity : AppCompatActivity() {
             fun secureList(cat: PreferenceCategory, k: String, t: String, names: Array<String>, values: Array<String>, def: String) = ListPreference(ctx).apply {
                 key = "secure_$k"; title = t; isIconSpaceReserved = false; isPersistent = false
                 entries = names; entryValues = values
-                value = Settings.Secure.getString(ctx.contentResolver, k)?.takeIf { it in values } ?: def
+                value = (if (k in EventsOptions.KEYS) EventsOptions.get(ctx, k) else Settings.Secure.getString(ctx.contentResolver, k))
+                    ?.takeIf { it in values } ?: def
                 summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
-                setOnPreferenceChangeListener { _, v -> runCatching { Settings.Secure.putString(ctx.contentResolver, k, v as String) }.isSuccess }
+                setOnPreferenceChangeListener { _, v ->
+                    if (k in EventsOptions.KEYS) EventsOptions.set(ctx, k, v as String)
+                    else runCatching { Settings.Secure.putString(ctx.contentResolver, k, v as String) }.isSuccess
+                }
                 cat.addPreference(this)
             }
 
@@ -979,16 +983,14 @@ class SettingsActivity : AppCompatActivity() {
             val notes = category("Notifications")
             extra(notes, Extras.ACTIONS, "Actions and snooze", "Long-press a notification: Mark as read, Snooze, Dismiss")
             extra(notes, Extras.INLINE_REPLY, "Inline reply", "Reply to a message from Events")
-            // Kept in the system's store: not on an install that cannot write there.
-            val options = if (Offered.row(caps, "events_options")) notes else nowhere
-            secureList(options, EventsOptions.ONGOING, "Ongoing notifications", EventsOptions.ONGOING_NAMES, EventsOptions.ONGOING_VALUES,
+            secureList(notes, EventsOptions.ONGOING, "Ongoing notifications", EventsOptions.ONGOING_NAMES, EventsOptions.ONGOING_VALUES,
                 EventsOptions.ongoing(ctx))
-            secureList(options, EventsOptions.OTHER, "Other notifications go to", EventsOptions.OTHER_NAMES, EventsOptions.OTHER_VALUES,
+            secureList(notes, EventsOptions.OTHER, "Other notifications go to", EventsOptions.OTHER_NAMES, EventsOptions.OTHER_VALUES,
                 "notifications")
-            secureList(options, EventsOptions.FEED_FIRST, "Feed position", EventsOptions.FEED_NAMES, EventsOptions.FEED_VALUES, "0")
+            secureList(notes, EventsOptions.FEED_FIRST, "Feed position", EventsOptions.FEED_NAMES, EventsOptions.FEED_VALUES, "0")
             page(notes, "priority", "A person's messages, mail and calls first, grouped under them")
             page(notes, "dismissed", "Keep dismissed notifications as faded rows")
-            page(notes, "feeds", "How often feeds update; notifications shown as feeds")
+            page(notes, "feeds", "How often feeds update; notifications shown as feeds or hidden")
             val today = category("Today")
             extra(today, Extras.TODAY, "Today in Events", "One-line items above Notifications")
             androidx.preference.MultiSelectListPreference(ctx).apply {
@@ -1107,7 +1109,7 @@ class SettingsActivity : AppCompatActivity() {
                     val app = runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }
                         .getOrDefault(pkg)
                     val channel = key.substringAfter('|', "")
-                    val name = EventsStore.items.firstOrNull { it.pkg == pkg && it.channelId == channel }?.channelName ?: channel
+                    val name = (EventsStore.items + EventsStore.live).firstOrNull { it.pkg == pkg && it.channelId == channel }?.channelName ?: channel
                     return if (channel.isEmpty()) app else "$app: $name"
                 }
                 fun summaryOf(sec: EventsClassifier.Section?) = when (sec) {

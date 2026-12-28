@@ -34,6 +34,8 @@ class EventItem(
     val color: Int = 0,
     /** The people it is about (Person uris: tel:, mailto:, contact lookup), for priority people. */
     val people: List<String> = emptyList(),
+    /** Its own picture: who wrote, who posted ([EventPicture]). */
+    val picture: EventPicture? = null,
 ) {
     val replyAction get() = actions.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }
     val markReadAction get() = actions.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ }
@@ -98,6 +100,10 @@ object EventsStore {
         listeners.toList().forEach { it() }
     }
 
+    private fun appName(pkg: String): String? = service?.packageManager?.let { pm ->
+        runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
+    }
+
     /**
      * Posted by Android itself (system, phone, System UI: uids below the first app uid). Its notices, such as No service
      * or USB debugging, are ongoing but are events to the user, so Events lists them; apps' ongoing ones stay out.
@@ -108,10 +114,11 @@ object EventsStore {
         val n = sbn.notification
         if ((sbn.isOngoing && !live && !isSystem(sbn)) || n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
         val extras = n.extras
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        var title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))
             ?.toString().orEmpty()
-        if (title.isEmpty() && text.isEmpty()) return null
+        // A timer or a stopwatch (Android's metric style) says it all in its numbers: its application's name stands in.
+        if (title.isEmpty() && text.isEmpty()) title = appName(sbn.packageName).takeIf { live && n.contentIntent != null } ?: return null
         val rank = NotificationListenerService.Ranking()
         val ranked = ranking?.getRanking(sbn.key, rank) == true
         val channel = if (ranked) rank.channel else null
@@ -126,7 +133,8 @@ object EventsStore {
             progress = extras.getInt(Notification.EXTRA_PROGRESS, 0),
             indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE),
             color = n.color,
-            people = peopleOf(n))
+            people = peopleOf(n),
+            picture = EventPicture.of(n, if (ranked) rank.conversationShortcutInfo else null))
     }
 
     /** Person uris from EXTRA_PEOPLE_LIST and the MessagingStyle senders. */

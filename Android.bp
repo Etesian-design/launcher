@@ -33,6 +33,7 @@ android_app {
         "zxing-core",
         // The N9 toolbar drawn in each page's own window (SystemToolbar).
         "etesian-toolbar",
+        "etesian-controls",
     ],
     kotlincflags: ["-Xjvm-default=all"],
     // Above the Gradle/test builds, so a ROM update always replaces an installed test copy.
@@ -86,6 +87,7 @@ android_app {
         "SystemUISharedLib",
         "zxing-core",
         "etesian-toolbar",
+        "etesian-controls",
     ],
     kotlincflags: ["-Xjvm-default=all"],
     aaptflags: [

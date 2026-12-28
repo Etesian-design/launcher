@@ -70,6 +70,7 @@ dependencies {
     implementation(libs.androidx.preference.ktx)
     // The N9 toolbar library, as the ROM build links it (etesian-toolbar).
     implementation(libs.etesian.ui.toolbar)
+    implementation(libs.etesian.ui.controls)
     testImplementation(libs.junit)
     // The real org.json for unit tests: android.jar's is only stubs there.
     testImplementation(libs.json)

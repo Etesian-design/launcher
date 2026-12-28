@@ -92,7 +92,7 @@ class WindowsTools(private val there: There) {
 
 /** Who may ask: an app signed with the same key as home, or Etesian Messaging where both came with the system. Looked at at each call, against the caller Android names. */
 object AiCallers {
-    fun may(sameKey: Boolean, bothOfTheSystem: Boolean, name: String) = sameKey || bothOfTheSystem && name == "com.android.messaging"
+    fun may(sameKey: Boolean, bothOfTheSystem: Boolean, name: String) = sameKey || bothOfTheSystem && name in PhoneWay.MESSAGING
 
     fun may(ctx: Context, name: String?): Boolean {
         val pm = ctx.packageManager; val uid = Binder.getCallingUid()

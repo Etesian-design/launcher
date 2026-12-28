@@ -85,6 +85,7 @@ class WindowsToolsTest {
 
     @Test fun whoMayAsk() {
         assertTrue(AiCallers.may(true, false, "com.bompotis.etesian.messaging")); assertTrue(AiCallers.may(false, true, "com.android.messaging"))
+        assertTrue("the released app, in the ROM", AiCallers.may(false, true, "com.bompotis.etesian.messaging"))
         assertFalse(AiCallers.may(false, true, "com.android.settings")); assertFalse(AiCallers.may(false, false, "com.android.messaging"))
     }
 

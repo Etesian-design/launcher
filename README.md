@@ -6,8 +6,10 @@ button and no back button, just swipes.
 - **Home views.** Events, Applications and your open apps, side by side. Swipe between them, and put them in the
   order you like.
 - **Events.** Notifications, today's calendar and your feeds in one list, with the weather.
+- **Applications.** In your own order, or by name, last opened, most used or last installed. The search bar can stay in
+  view, and so can one or two rows of the applications you pin, use most or opened last.
 - **More views.** Add Widgets (Belle-style clocks, notes, music and more), Home views that hold the applications,
-  folders and widgets you place on them, and the pages of Glance and Smartspacer when those apps are installed.
+  their shortcuts, folders and widgets where you place them, and the pages of Glance and Smartspacer when those apps are installed.
 - **AI workspace.** On a desktop, with [Etesian Messaging](https://github.com/Etesian-design/messaging): a workspace in the
   menu that you fill by dragging. Drop agents, events, applications, files and windows into it, Ctrl + click picks several, and
   ask what you want done. Turned on in Messaging, and not there otherwise.
@@ -18,7 +20,7 @@ It is the home app of the Etesian ROM, and installs on other phones (Android 12 
 Some features need access that Android gives only to a system app, so they are only in the Etesian ROM and are not
 shown elsewhere: the edge swipes with their actions (back, lock, screenshot and the others), the status menu, the lock
 screen and the standby screen, the toolbar, single hand mode, the private space, split view, pop-up and pinning in the
-task list, the notification extras (inline reply, snooze, ongoing notifications), the share sheet, Wi-Fi sharing,
+task list, the notification extras (inline reply, snooze), the share sheet, Wi-Fi sharing,
 emergency information, workspaces for windows and with them the windows in the AI workspace, and the widgets that switch
 Wi-Fi, mobile data, Bluetooth or flight mode. On other phones,
 swiping an application away to the task list works once you turn on "Etesian swipe gestures" in Android's

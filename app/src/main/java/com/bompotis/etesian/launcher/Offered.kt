@@ -22,7 +22,7 @@ object Offered {
     val OWNER = mapOf(
         "Home screen views" to "gestures", "Swipes on the home screen" to "gestures",
         "Taps and pinches on the home screen" to "gestures", "Swipes on a Home view" to "gestures",
-        "Appearance" to "apps", "App grid" to "apps", "Search" to "apps",
+        "Appearance" to "apps", "App grid" to "apps", "Row of applications" to "apps", "Search" to "apps",
         "Backgrounds" to "wallpapers", "Home wallpaper" to "wallpapers", "Events view" to "events",
         "Gestures" to "gestures", "Single hand mode" to "singlehand", "Breeze" to "sidesense", "Breeze gestures" to "sidesense",
         "Breeze shortcuts" to "sidesense", "Breeze widgets" to "sidesense", "Notifications on the lock screen" to "lock",
@@ -146,7 +146,7 @@ object Offered {
             .takeIf { !c.can(Can.SYSTEM_SETTINGS) },
         Grant(GRANT_SILENCE, "Do Not Disturb access", "Lets Silent, as a gesture and as a switch widget, silence the phone")
             .takeIf { !c.can(Can.SILENCE) },
-        Grant(GRANT_USAGE, "Usage access", "Lets Most used order the applications, and the Data tracker widget count mobile data")
+        Grant(GRANT_USAGE, "Usage access", "Lets Last opened and Most used count every application, and the Data tracker widget count mobile data")
             .takeIf { !usageAccess },
     )
 

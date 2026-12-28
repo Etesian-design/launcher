@@ -49,7 +49,7 @@ object LauncherBackup {
     )
 
     /** State of this phone at this moment, not the user's setup: never saved, never restored. */
-    private val PREFS_SKIPPED = setOf("running", "ghosts", "n9_defaults")
+    private val PREFS_SKIPPED = setOf("running", "ghosts", "n9_defaults", "opens")
     private val SECURE_SKIPPED = setOf(
         "etesian_bg_version", "etesian_events_showing", "etesian_gestures", "etesian_glance_event", "etesian_ime_shown",
         "etesian_screen_record", "etesian_screen_recording", "etesian_single_hand", "etesian_test_reply",

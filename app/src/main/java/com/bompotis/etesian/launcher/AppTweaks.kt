@@ -111,17 +111,19 @@ object AppTweaks {
     /** The user's own order, by dragging in edit mode: what the launcher always did. */
     const val ORDER_MINE = "mine"
     const val ORDER_AZ = "az"
+    const val ORDER_OPENED = "opened"
     const val ORDER_USED = "used"
     const val ORDER_NEWEST = "newest"
 
     /** Whether [order] is the user's own: only then does dragging move things, and only then is the order saved. */
-    fun ownOrder(order: String?) = order != ORDER_AZ && order != ORDER_USED && order != ORDER_NEWEST
+    fun ownOrder(order: String?) = order != ORDER_AZ && order != ORDER_OPENED && order != ORDER_USED && order != ORDER_NEWEST
 
     /**
      * One cell of the grid for ordering: an application, or a folder, which stands where its most used or newest
-     * application would ([used]: time in use; [installed]: when it was installed).
+     * application would ([used]: how much it is used; [installed]: when it was installed; [opened]: when it was last
+     * opened).
      */
-    class Ranked<T>(val item: T, val label: String, val used: Long, val installed: Long)
+    class Ranked<T>(val item: T, val label: String, val used: Long, val installed: Long, val opened: Long = 0L)
 
     /**
      * [cells], given in the user's own order, in [order]. Cells that are equal (never used, the same name) keep the
@@ -129,6 +131,7 @@ object AppTweaks {
      */
     fun <T> ordered(cells: List<Ranked<T>>, order: String?): List<T> = when (order) {
         ORDER_AZ -> cells.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+        ORDER_OPENED -> cells.sortedByDescending { it.opened }
         ORDER_USED -> cells.sortedByDescending { it.used }
         ORDER_NEWEST -> cells.sortedByDescending { it.installed }
         else -> cells

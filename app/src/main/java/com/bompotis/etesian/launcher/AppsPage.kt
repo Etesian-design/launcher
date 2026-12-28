@@ -62,12 +62,14 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     private fun inOrder(entries: List<GridEntry>): MutableList<GridEntry> {
         if (ownOrder) return entries.toMutableList()
         val usage = AppRepository.usage
-        fun used(a: AppInfo) = usage[a.component.packageName] ?: 0L
+        fun used(a: AppInfo) = usage.used(a.component.flattenToString())
+        fun opened(a: AppInfo) = usage.opened(a.component.flattenToString())
         val (private, rest) = entries.partition { (it as? GridEntry.Folder)?.private == true }
         return (AppTweaks.ordered(rest.map { e ->
             when (e) {
-                is GridEntry.App -> AppTweaks.Ranked<GridEntry>(e, e.label, used(e.app), e.app.installed)
-                is GridEntry.Folder -> AppTweaks.Ranked<GridEntry>(e, e.label, e.apps.maxOfOrNull { used(it) } ?: 0L, e.apps.maxOfOrNull { it.installed } ?: 0L)
+                is GridEntry.App -> AppTweaks.Ranked<GridEntry>(e, e.label, used(e.app), e.app.installed, opened(e.app))
+                is GridEntry.Folder -> AppTweaks.Ranked<GridEntry>(e, e.label, e.apps.maxOfOrNull { used(it) } ?: 0L, e.apps.maxOfOrNull { it.installed } ?: 0L,
+                    e.apps.maxOfOrNull { opened(it) } ?: 0L)
             }
         }, order) + private).toMutableList()
     }
@@ -88,7 +90,41 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         val now = EventsStore.counts
         if (now != noteCounts) { noteCounts = now; if (noteMode != Badges.OFF) showNotes() }
     }
-    private fun showNotes() = adapter.notifyItemRangeChanged(0, rows.size, "note")
+    private fun showNotes() { adapter.notifyItemRangeChanged(0, rows.size, "note"); row?.notes() }
+
+    // ---- the row that stays in view (Applications → Row of applications, [AppsRow]) ----
+    private var row: AppsRow? = null
+    private var rowAt = AppsRow.OFF
+    private val rowOwner = object : AppsRow.Owner {
+        override fun launch(app: AppInfo, from: View) = this@AppsPage.launch(app, from)
+        override fun hold(app: AppInfo, cell: View) {
+            if (searching) return
+            if (appMenus) appMenu(app, cell, null) else { N9Sounds.longPress(cell); setEditMode(true) }
+        }
+        override fun note(app: AppInfo) = noteCount(app)
+        override fun changed() { bindRow(); layoutSearch() }
+    }
+
+    /** The row as the settings have it now, with its applications; not on a desktop, whose dock is that already. */
+    private fun bindRow() {
+        val at = if (DeskMotion.isDesk(context)) AppsRow.OFF else Prefs.appsRow(context)
+        if (at != rowAt) {
+            rowAt = at
+            row?.let(::removeView)
+            row = if (at == AppsRow.OFF) null else AppsRow(context, at == AppsRow.TOP, rowOwner).also { r ->
+                addView(r, indexOfChild(searchBar), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            }
+        }
+        val r = row ?: return
+        val shows = Prefs.appsRowShows(context)
+        val room = grid.spanCount * if (landscape) 1 else Prefs.appsRowLines(context)
+        val usage = AppRepository.usage
+        val all = AppRepository.apps.filterNot { a -> hiddenApps.any { it.component == a.component } }
+        val apps = AppsRow.pick(all, shows, AppsRow.pinned(context), room, { it.component.flattenToString() },
+            { usage.used(it.component.flattenToString()) }, { usage.opened(it.component.flattenToString()) })
+        r.bind(apps, shows == AppsRow.PINNED, room, AppsRow.Look(grid.spanCount, dp(iconDp.toFloat()),
+            AppTweaks.nameSizeSp(grid.spanCount, nameSize), showNames, noteMode), editMode)
+    }
 
     // ---- the hold menu (Applications → Shortcuts on long press, [AppMenu]) ----
     private var appMenus = Prefs.appMenus(context)
@@ -169,7 +205,9 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         if (cols != grid.spanCount || rows != rowsPerScreen) {
             grid.spanCount = cols; rowsPerScreen = rows; lastListHeight = 0
             adapter.notifyDataSetChanged()
+            bindRow()
         }
+        layoutSearch()
     }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
@@ -187,6 +225,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     // ---- search state ----
     private var searchEnabled = false
     private var searchAtTop = true
+    /** The bar is there also when nothing is searched. */
+    private var searchAlways = false
     private var searching = false
     private var query = ""
     private var filtered: List<GridEntry> = emptyList()
@@ -212,6 +252,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         return s.subList(0, end) + listOf(PANEL) + s.subList(end, s.size)
     }
     private var insetTop = 0
+    private var insetSide = 0 to 0
     private var insetBottom = 0
     private var imeInset = 0
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
@@ -245,6 +286,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(e: Editable?) { filter(e?.toString().orEmpty()) }
         })
+        // Always there: touching it starts the search.
+        setOnFocusChangeListener { _, has -> if (has && searchAlways && !searching) openSearch() }
         setOnEditorActionListener { _, action, event ->
             val go = action == EditorInfo.IME_ACTION_GO || event?.keyCode == KeyEvent.KEYCODE_ENTER
             if (go) (shown.firstOrNull() as? GridEntry.App)?.let { e ->
@@ -419,12 +462,15 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         if (searching) filter(query)
         @SuppressLint("NotifyDataSetChanged")
         adapter.notifyDataSetChanged()
+        bindRow()
+        layoutSearch()
     }
 
     override fun applyInsets(left: Int, top: Int, right: Int, bottom: Int) {
         insetTop = top
         insetBottom = bottom
         editBar.setPadding(dp(8f), dp(10f), dp(8f), dp(10f) + bottom)
+        insetSide = left to right
         list.setPadding(left + dp(8f), top, right + dp(8f), bottom + dp(16f))
         (pullHint.layoutParams as LayoutParams).topMargin = top - dp(8f)
         pullHint.requestLayout()
@@ -454,11 +500,14 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             adapter.notifyDataSetChanged()
             fitGrid()
         }
-        // Most used: what was used since the grid was last shown, unless the user is in the middle of something.
-        if (order == AppTweaks.ORDER_USED) AppRepository.refreshUsage(context) { changed ->
-            if (changed && order == AppTweaks.ORDER_USED && !editMode && openFolder == null && !searching) {
-                val now = inOrder(items)
-                if (now != items) { items = now; adapter.notifyDataSetChanged() }
+        // Most used, last opened: what was opened since the grid was last shown, unless the user is in the middle of something.
+        if (AppRepository.counted(context)) AppRepository.refreshUsage(context) { changed ->
+            if (changed && !editMode && openFolder == null && !searching) {
+                if (!ownOrder) {
+                    val now = inOrder(items)
+                    if (now != items) { items = now; adapter.notifyDataSetChanged() }
+                }
+                bindRow(); layoutSearch()
             }
         }
         appMenus = Prefs.appMenus(context)
@@ -466,8 +515,14 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         if (notes != noteMode) { noteMode = notes; noteCounts = EventsStore.counts; showNotes() }
         searchEnabled = Prefs.searchEnabled(context)
         val top = Prefs.searchAtTop(context)
-        if (top != searchAtTop || !searchEnabled) closeSearch()
+        val always = Prefs.searchAlways(context)
+        if (top != searchAtTop || !searchEnabled || always != searchAlways) closeSearch()
         searchAtTop = top
+        if (always != searchAlways || !searching) {
+            searchAlways = always
+            searchBar.visibility = if (always || searching) VISIBLE else GONE
+        }
+        bindRow()
         layoutSearch()
     }
 
@@ -483,7 +538,13 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     /** Empty space: outside every icon's cell, with nothing being edited, searched or open. */
     override fun emptyAt(rawX: Float, rawY: Float): Boolean {
         if (editMode || searching || openFolder != null) return false
-        val at = IntArray(2).also { list.getLocationOnScreen(it) }
+        val at = IntArray(2)
+        // The row and the bar that are always there are not empty space.
+        for (v in listOfNotNull(row, searchBar.takeIf { it.visibility == VISIBLE })) {
+            v.getLocationOnScreen(at)
+            if (rawY >= at[1] && rawY < at[1] + v.height) return false
+        }
+        list.getLocationOnScreen(at)
         return list.findChildViewUnder(rawX - at[0], rawY - at[1]) == null
     }
 
@@ -515,7 +576,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     // ---- pull down to search ----
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (!searchEnabled || searching || editMode) return false
+        if (!searchEnabled || searchAlways || searching || editMode) return false
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> { pullDownX = ev.x; pullDownY = ev.y; pulling = false }
             MotionEvent.ACTION_MOVE -> {
@@ -555,26 +616,56 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     private fun layoutSearch() {
         val lp = searchBar.layoutParams as LayoutParams
         lp.gravity = if (searchAtTop) Gravity.TOP else Gravity.BOTTOM
-        lp.setMargins(dp(14f), if (searchAtTop) insetTop - dp(4f) else 0, dp(14f),
-            if (searchAtTop) 0 else max(insetBottom, imeInset) + dp(10f))
+        val bar = if (searching || searchAlways) dp(56f) else 0
+        // The row steps aside for the results, and for the keyboard where that comes up over it.
+        val r = row
+        r?.visibility = if (searching && (query.isNotEmpty() || (rowAt == AppsRow.BOTTOM && imeInset > 0))) GONE else VISIBLE
+        val rowSpace = if (r == null || r.visibility == GONE || width == 0) 0 else {
+            r.measure(MeasureSpec.makeMeasureSpec(max(0, width - insetSide.first - insetSide.second - dp(16f)), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            r.measuredHeight
+        }
+        // From the bottom up: the phone's own bar or the keyboard, edit mode's bar, the row, the search bar, the grid.
+        val foot = max(insetBottom, imeInset) + if (editMode) dp(56f) else 0
+        val rowTop = if (rowAt == AppsRow.TOP) rowSpace else 0
+        val rowBottom = if (rowAt == AppsRow.BOTTOM) rowSpace else 0
+        lp.setMargins(dp(14f), if (searchAtTop) insetTop - dp(4f) else 0, dp(14f), if (searchAtTop) 0 else foot + rowBottom + dp(10f))
         searchBar.layoutParams = lp
-        val barSpace = if (searching) dp(56f) else 0
-        val editSpace = if (editMode) dp(68f) + dp(28f) else 0
-        list.setPadding(list.paddingLeft,
-            insetTop + if (searchAtTop) barSpace else 0,
-            list.paddingRight,
-            insetBottom + dp(16f) + editSpace + if (!searchAtTop) barSpace + imeInset else 0)
+        searchBar.isEnabled = !editMode
+        searchBar.alpha = if (editMode) 0.5f else 1f
+        val topBar = if (searchAtTop) bar else 0
+        r?.let {
+            it.layoutParams = (it.layoutParams as LayoutParams).apply {
+                gravity = if (rowAt == AppsRow.TOP) Gravity.TOP else Gravity.BOTTOM
+                setMargins(insetSide.first + dp(8f), if (rowAt == AppsRow.TOP) insetTop + topBar else 0,
+                    insetSide.second + dp(8f), if (rowAt == AppsRow.BOTTOM) foot else 0)
+            }
+        }
+        // What stays in place takes its room from the grid itself, so nothing scrolls behind it.
+        val above = topBar + rowTop
+        val below = rowBottom + if (searchAtTop) 0 else bar
+        val ll = list.layoutParams as LayoutParams
+        val marginTop = if (above > 0) insetTop + above else 0
+        val marginBottom = if (below > 0) foot + below else 0
+        if (ll.topMargin != marginTop || ll.bottomMargin != marginBottom) {
+            ll.topMargin = marginTop; ll.bottomMargin = marginBottom
+            list.layoutParams = ll
+        }
+        list.setPadding(list.paddingLeft, if (above > 0) dp(6f) else insetTop, list.paddingRight,
+            if (below > 0) dp(16f) else insetBottom + dp(16f) + if (editMode) dp(68f) + dp(28f) else 0)
     }
 
     private fun openSearch() {
         if (searching) return
         searching = true
         searchBar.setText("")
-        searchBar.visibility = VISIBLE
-        searchBar.alpha = 0f
-        searchBar.translationY = (if (searchAtTop) -1 else 1) * dp(24f).toFloat()
-        searchBar.animate().alpha(1f).translationY(0f).setDuration(180).start()
         layoutSearch()
+        if (!searchAlways) {
+            searchBar.visibility = VISIBLE
+            searchBar.alpha = 0f
+            searchBar.translationY = (if (searchAtTop) -1 else 1) * dp(24f).toFloat()
+            searchBar.animate().alpha(1f).translationY(0f).setDuration(180).start()
+        }
         list.scrollToPosition(0)
         if (Prefs.searchKeyboard(context)) {
             searchBar.requestFocus()
@@ -591,8 +682,9 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         everything = emptyList()
         everythingSeq++
         context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(searchBar.windowToken, 0)
+        searchBar.setText("")
         searchBar.clearFocus()
-        searchBar.visibility = GONE
+        searchBar.visibility = if (searchAlways) VISIBLE else GONE
         layoutSearch()
         @SuppressLint("NotifyDataSetChanged")
         adapter.notifyDataSetChanged()
@@ -611,6 +703,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         everything = emptyList()
         @SuppressLint("NotifyDataSetChanged")
         adapter.notifyDataSetChanged()
+        if (row != null) layoutSearch()
         searchEverything(query)
     }
 
@@ -728,6 +821,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         editMode = on
         if (on) N9Sounds.play(context, N9Sounds.EDIT)
         editBar.visibility = if (on) VISIBLE else GONE
+        bindRow()
         layoutSearch()
         adapter.notifyDataSetChanged()
     }

@@ -5,7 +5,7 @@ Licensed under the GNU Affero General Public License, version 3 only (AGPL-3.0-o
 terms in ADDITIONAL-TERMS.md (section 7(b) attribution, section 7(e) names and logos, the Phorepoc exception).
 
 Third-party code under its own licence: the Gradle wrapper (gradlew, gradlew.bat, Apache-2.0); the full-screen icons
-are Material Symbols (Apache-2.0, Google), drawn as strokes.
+are Material Symbols (Apache-2.0, Google), drawn as strokes, and so is the tick on a chosen application.
 No Nokia fonts, icons, wallpapers or sounds are included.
 
 The Smartspacer home view shows Smartspacer (com.kieronquinn.app.smartspacer, by Kieron Quinn, GPL-3.0,

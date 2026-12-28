@@ -30,7 +30,7 @@ class BreezeWidgetActivity : Activity() {
         pending = savedInstanceState?.getInt("pending", -1) ?: -1
         // A page of Etesian settings: the picker in this window, so the bottom bar (dark, Back) is this page's.
         window.setDecorFitsSystemWindows(false)
-        setContentView(WidgetPickerView(this) { bind(it) })
+        setContentView(WidgetPickerView(this, onPicked = { bind(it) }))
     }
 
     override fun onResume() {

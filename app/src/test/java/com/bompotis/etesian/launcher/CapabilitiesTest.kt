@@ -44,7 +44,7 @@ class CapabilitiesTest {
     }
 
     @Test fun theRomShowsEveryCategoryOfEveryPage() {
-        assertEquals(43, Offered.OWNER.size)
+        assertEquals(44, Offered.OWNER.size)
         Offered.OWNER.keys.forEach { assertTrue(it, Offered.category(rom, it)) }
         assertEquals(setOf("Notifications on the lock screen", "Standby screen", "Under the clock"), Offered.categories(rom, "lock"))
         assertEquals(setOf("Events view", "Notifications", "Today", "Over apps"), Offered.categories(rom, "events"))
@@ -106,7 +106,7 @@ class CapabilitiesTest {
     @Test fun anOrdinaryPhonesPagesKeepOnlyWhatWorksThere() {
         assertEquals(setOf("Gestures", "Home screen views", "Taps and pinches on the home screen", "Swipes on a Home view"),
             Offered.categories(phone, "gestures"))
-        assertEquals(setOf("Appearance", "App grid", "Search"), Offered.categories(phone, "apps"))
+        assertEquals(setOf("Appearance", "App grid", "Row of applications", "Search"), Offered.categories(phone, "apps"))
         assertEquals(setOf("Events view", "Notifications"), Offered.categories(phone, "events"))
         assertEquals(setOf("Notifications shown as feeds"), Offered.categories(phone, "feeds"))
         assertEquals(setOf("System"), Offered.categories(phone, "system"))

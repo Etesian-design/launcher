@@ -160,4 +160,10 @@ class AppTweaksTest {
     @Test fun anUninstalledHiddenApplicationChangesNothing() {
         assertEquals(apps, AppTweaks.shown(apps, setOf("gone/.Main")) { it })
     }
+
+    @Test fun lastOpenedComesFirstAndTheNeverOpenedKeepTheUsersOrder() {
+        val cells = listOf("a" to 0L, "b" to 20L, "c" to 0L, "d" to 90L).map { (k, t) -> AppTweaks.Ranked(k, k, used = 0, installed = 0, opened = t) }
+        assertEquals(listOf("d", "b", "a", "c"), AppTweaks.ordered(cells, AppTweaks.ORDER_OPENED))
+        assertFalse(AppTweaks.ownOrder(AppTweaks.ORDER_OPENED))
+    }
 }

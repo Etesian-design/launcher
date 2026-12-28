@@ -1,6 +1,5 @@
 package com.bompotis.etesian.launcher
 
-import android.app.Dialog
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
@@ -24,41 +23,15 @@ import kotlin.math.max
  * each shown with its preview, name, grid size and description. A window of its own over home;
  * Etesian settings shows the same page ([WidgetPickerView]) in its own activity, with the bottom bar.
  */
-class WidgetPicker(context: Context, onPicked: (AppWidgetProviderInfo) -> Unit) :
-    Dialog(context, android.R.style.Theme_DeviceDefault_NoActionBar) {
-
-    init {
-        setContentView(WidgetPickerView(context) { dismiss(); onPicked(it) })
-        window?.let { w ->
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            w.setDecorFitsSystemWindows(false)
-            w.statusBarColor = android.graphics.Color.TRANSPARENT
-            w.navigationBarColor = android.graphics.Color.TRANSPARENT
-        }
-    }
-
-    /**
-     * The picker is a window of its own over home: left open through a lock it would cover home
-     * (black) during the N9 unlock, which zooms home's content only. Close it when the screen goes off.
-     */
-    private val screenOff = object : android.content.BroadcastReceiver() {
-        override fun onReceive(c: Context, i: android.content.Intent) { dismiss() }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        context.registerReceiver(screenOff, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF),
-            Context.RECEIVER_NOT_EXPORTED)
-    }
-
-    override fun onStop() {
-        runCatching { context.unregisterReceiver(screenOff) }
-        super.onStop()
-    }
+internal class WidgetPicker(context: Context, onPicked: (AppWidgetProviderInfo) -> Unit) : OverHome(context) {
+    init { setContentView(WidgetPickerView(context, onPicked = { dismiss(); onPicked(it) })) }
 }
 
-/** The widget picker page: the N9 page header ("Add widget" over a hairline), then the widgets per app. */
-class WidgetPickerView(context: Context, private val onPicked: (AppWidgetProviderInfo) -> Unit) : LinearLayout(context) {
+/**
+ * The widget picker page: the N9 page header ("Add widget" over a hairline), then the widgets per app. [page] false:
+ * the widgets alone, inside another page ([HomeAddPage]).
+ */
+class WidgetPickerView(context: Context, page: Boolean = true, private val onPicked: (AppWidgetProviderInfo) -> Unit) : LinearLayout(context) {
 
     private class Group(val pkg: String, val label: String, val widgets: List<AppWidgetProviderInfo>)
 
@@ -71,6 +44,7 @@ class WidgetPickerView(context: Context, private val onPicked: (AppWidgetProvide
     private val groups: List<Group>
     private val expanded = mutableSetOf<String>()
     private var rows: List<Row> = emptyList()
+    private var query = ""
     private val adapter = Adapter()
 
     init {
@@ -92,7 +66,7 @@ class WidgetPickerView(context: Context, private val onPicked: (AppWidgetProvide
         orientation = VERTICAL
         setBackgroundColor(N9.BACKGROUND)
         contentDescription = "Add widget"
-        addView(TextView(context).apply {
+        if (page) addView(TextView(context).apply {
             text = "Add widget"
             setTextColor(N9.TEXT)
             textSize = 35f
@@ -100,13 +74,13 @@ class WidgetPickerView(context: Context, private val onPicked: (AppWidgetProvide
             gravity = Gravity.CENTER_VERTICAL
             setPadding(context.dp(16f), context.dp(16f), context.dp(16f), context.dp(10f))
         })
-        addView(View(context).apply { setBackgroundColor(0xFF5A5A5A.toInt()) },
+        if (page) addView(View(context).apply { setBackgroundColor(0xFF5A5A5A.toInt()) },
             LayoutParams(LayoutParams.MATCH_PARENT, context.dp(1f)).apply {
                 marginStart = context.dp(16f); marginEnd = context.dp(16f)
             })
         addView(list, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         // Clear of the status bar above and the bottom bar below.
-        setOnApplyWindowInsetsListener { v, ins ->
+        if (page) setOnApplyWindowInsetsListener { v, ins ->
             val b = ins.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
             v.setPadding(b.left, b.top, b.right, b.bottom); ins
         }
@@ -115,10 +89,16 @@ class WidgetPickerView(context: Context, private val onPicked: (AppWidgetProvide
     private fun appLabel(pkg: String) =
         runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
 
+    /** Only the widgets with [q] in their name or their application's. */
+    fun find(q: String) { query = q; rebuild() }
+
     private fun rebuild() {
         rows = groups.flatMap { g ->
-            val open = g.pkg in expanded
-            listOf<Row>(Row.App(g, open)) + if (open) g.widgets.map { Row.Widget(it) } else emptyList()
+            val found = if (query.isEmpty() || g.label.contains(query, ignoreCase = true)) g.widgets
+                else g.widgets.filter { it.loadLabel(pm).contains(query, ignoreCase = true) }
+            if (found.isEmpty()) return@flatMap emptyList()
+            val open = g.pkg in expanded || query.isNotEmpty()
+            listOf<Row>(Row.App(g, open)) + if (open) found.map { Row.Widget(it) } else emptyList()
         }
         @Suppress("NotifyDataSetChanged")
         adapter.notifyDataSetChanged()

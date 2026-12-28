@@ -12,6 +12,8 @@ object Prefs {
     const val WIDGETS_FIXED = "screens"
     const val SEARCH_ENABLED = "search_enabled"
     const val SEARCH_POSITION = "search_position"
+    /** The search bar is always on the Applications view (with [SEARCH_ENABLED]). */
+    const val SEARCH_ALWAYS = "search_always"
     const val SEARCH_KEYBOARD = "search_keyboard"
     /** The applications search also shows Glance's results (contacts, messages...), when Glance is installed. */
     const val SEARCH_EVERYTHING = "search_everything"
@@ -36,6 +38,13 @@ object Prefs {
     const val CLOSE_DISTANCE = "close_distance"
     /** The grid's order: the user's own, or one the launcher keeps ([AppTweaks.ordered]). */
     const val APP_ORDER = "app_order"
+    /** The applications that stay in view beside the grid ([AppsRow]): where, how many rows, and which. */
+    const val APPS_ROW = "apps_row"
+    const val APPS_ROW_LINES = "apps_row_lines"
+    const val APPS_ROW_SHOWS = "apps_row_shows"
+    fun appsRow(ctx: Context) = of(ctx).getString(APPS_ROW, AppsRow.OFF) ?: AppsRow.OFF
+    fun appsRowLines(ctx: Context) = of(ctx).getString(APPS_ROW_LINES, "1")?.toIntOrNull()?.coerceIn(1, 2) ?: 1
+    fun appsRowShows(ctx: Context) = of(ctx).getString(APPS_ROW_SHOWS, AppsRow.PINNED) ?: AppsRow.PINNED
     /** The names under the grid's icons: shown or not, and their size ([AppTweaks.nameSizeSp]). */
     const val APP_NAMES = "app_names"
     const val APP_NAME_SIZE = "app_name_size"
@@ -139,6 +148,7 @@ object Prefs {
     fun pageDots(ctx: Context) = of(ctx).getString(PAGE_DOTS, DOTS_HIDDEN) ?: DOTS_HIDDEN
     fun widgetsFixed(ctx: Context) = of(ctx).getString(WIDGETS_LAYOUT, WIDGETS_LIST) == WIDGETS_FIXED
     fun searchEnabled(ctx: Context) = of(ctx).getBoolean(SEARCH_ENABLED, false)
+    fun searchAlways(ctx: Context) = searchEnabled(ctx) && of(ctx).getBoolean(SEARCH_ALWAYS, false)
     fun searchAtTop(ctx: Context) = of(ctx).getString(SEARCH_POSITION, "top") == "top"
     fun searchKeyboard(ctx: Context) = of(ctx).getBoolean(SEARCH_KEYBOARD, true)
     fun searchEverything(ctx: Context) = of(ctx).getBoolean(SEARCH_EVERYTHING, true) && Glance.available(ctx)

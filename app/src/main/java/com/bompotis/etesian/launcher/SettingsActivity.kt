@@ -743,6 +743,8 @@ class SettingsActivity : AppCompatActivity() {
                 search.addPreference(this)
                 if (section == "apps") dependency = Prefs.SEARCH_ENABLED
             }
+            switch(search, Prefs.SEARCH_ALWAYS, "Always show the search bar",
+                "The bar stays on the Applications view: no pulling down", false).also { if (section == "apps") it.dependency = Prefs.SEARCH_ENABLED }
             switch(search, Prefs.SEARCH_KEYBOARD, "Open keyboard automatically",
                 "Otherwise tap the search bar to start typing", true).also { if (section == "apps") it.dependency = Prefs.SEARCH_ENABLED }
             if (Glance.installed(ctx)) switch(search, Prefs.SEARCH_EVERYTHING, "Search everything",
@@ -1167,29 +1169,46 @@ class SettingsActivity : AppCompatActivity() {
             extra(split, Extras.SPLIT_MERGE, "Two-finger merge", "In edit mode, pull two cards together with two fingers; pull a pair apart to separate")
 
             // Applications
-            // Order: the user's own (dragging in edit mode), or one the launcher keeps. Most used needs Android's
-            // usage access: without it the summary says so, and the row under it opens Android's page for it.
+            // Order: the user's own (dragging in edit mode), or one the launcher keeps. Last opened and Most used see
+            // everything with Android's usage access; without it only what is opened from the launcher, and the row
+            // under it says so and opens Android's page for it.
             val usageRow = Preference(ctx).apply {
                 key = "usage_access"; title = "Usage access"; isIconSpaceReserved = false; isPersistent = false
-                summary = "Not allowed: Most used can't tell which applications you use. Tap to open Android's usage access"
+                summary = "Not allowed: only applications you open from here are counted. Tap to open Android's usage access"
                 setOnPreferenceClickListener { openUsageAccess(); true }
             }
-            val orderPref = list(gridCat, Prefs.APP_ORDER, "Order", arrayOf("My order", "A to Z", "Most used", "Newest first"),
-                arrayOf(AppTweaks.ORDER_MINE, AppTweaks.ORDER_AZ, AppTweaks.ORDER_USED, AppTweaks.ORDER_NEWEST), AppTweaks.ORDER_MINE)
+            val orderPref = list(gridCat, Prefs.APP_ORDER, "Arrange by", arrayOf("My own order", "Name", "Last opened", "Most used", "Last installed"),
+                arrayOf(AppTweaks.ORDER_MINE, AppTweaks.ORDER_AZ, AppTweaks.ORDER_OPENED, AppTweaks.ORDER_USED, AppTweaks.ORDER_NEWEST), AppTweaks.ORDER_MINE)
             fun showOrder(value: String?) {
-                val blocked = value == AppTweaks.ORDER_USED && !AppRepository.usageAccess(ctx)
-                usageRow.isVisible = blocked
-                orderPref.summaryProvider = Preference.SummaryProvider<ListPreference> { p ->
-                    if (blocked) "Most used: usage access is not allowed, so this is your own order" else p.entry
-                }
+                val counts = value == AppTweaks.ORDER_USED || value == AppTweaks.ORDER_OPENED ||
+                    (Prefs.appsRow(ctx) != AppsRow.OFF && Prefs.appsRowShows(ctx) != AppsRow.PINNED)
+                usageRow.isVisible = counts && !AppRepository.usageAccess(ctx)
             }
-            orderPref.setOnPreferenceChangeListener { _, v ->
-                showOrder(v as String)
-                if (v == AppTweaks.ORDER_USED && !AppRepository.usageAccess(ctx)) openUsageAccess()
-                true
-            }
+            orderPref.setOnPreferenceChangeListener { _, v -> showOrder(v as String); true }
             gridCat.addPreference(usageRow)
             showOrder(Prefs.appOrder(ctx))
+            // A row or two of applications that stay in place while the grid scrolls ([AppsRow]).
+            val rowCat = category("Row of applications")
+            val rowPref = list(rowCat, Prefs.APPS_ROW, "Row that stays in view", arrayOf("Off", "At the top", "At the bottom"),
+                arrayOf(AppsRow.OFF, AppsRow.TOP, AppsRow.BOTTOM), AppsRow.OFF)
+            val rowShows = list(rowCat, Prefs.APPS_ROW_SHOWS, "Shows", arrayOf("Pinned applications", "Most used", "Last opened"),
+                arrayOf(AppsRow.PINNED, AppsRow.USED, AppsRow.OPENED), AppsRow.PINNED)
+            val rowLines = list(rowCat, Prefs.APPS_ROW_LINES, "Rows", arrayOf("One", "Two"), arrayOf("1", "2"), "1")
+            val rowPinned = Preference(ctx).apply {
+                key = "apps_row_pinned"; title = "Pinned applications"; isIconSpaceReserved = false; isPersistent = false
+                fun sum() = AppsRow.pinned(ctx).size.let { n -> if (n == 0) "None yet" else if (n == 1) "1 application" else "$n applications" }
+                summary = sum()
+                setOnPreferenceClickListener { AppsRow.choose(ctx) { summary = sum() }; true }
+                rowCat.addPreference(this)
+            }
+            fun showRow(where: String, shows: String) {
+                val on = where != AppsRow.OFF
+                rowShows.isVisible = on; rowLines.isVisible = on
+                rowPinned.isVisible = on && shows == AppsRow.PINNED
+            }
+            showRow(Prefs.appsRow(ctx), Prefs.appsRowShows(ctx))
+            rowPref.setOnPreferenceChangeListener { _, v -> showRow(v as String, rowShows.value); view?.post { showOrder(orderPref.value) }; true }
+            rowShows.setOnPreferenceChangeListener { _, v -> showRow(rowPref.value, v as String); view?.post { showOrder(orderPref.value) }; true }
             if (section == "apps") onOrderShown = { showOrder(Prefs.appOrder(ctx)) }
             switch(gridCat, Prefs.APP_NAMES, "Application names", "The name under each icon and folder", true)
             list(gridCat, Prefs.APP_NAME_SIZE, "Name size", arrayOf("Small", "Medium", "Large"),

@@ -63,7 +63,7 @@ object AppRepository {
         // Rendered at the largest icon size so every size setting stays sharp.
         val size = ctx.dp(Prefs.ICON_SIZE_MAX.toFloat())
         val density = ctx.resources.displayMetrics.densityDpi
-        usage = if (Prefs.appOrder(ctx) == AppTweaks.ORDER_USED) usageTimes(ctx) else emptyMap()
+        usage = if (counted(ctx)) usageTimes(ctx) else Usage.NONE
         val custom = custom(ctx)
         val ownLabel = HashMap<String, String>()
         val all = activities(ctx)
@@ -113,21 +113,50 @@ object AppRepository {
             .putString(KEY_HIDDEN, AppTweaks.joinSet(AppTweaks.withHidden(hidden(ctx), component, on))).apply()
     }
 
-    /** Applications → Order → Most used: package → its time in use, read while that order is chosen (else empty). */
-    @Volatile var usage: Map<String, Long> = emptyMap()
+    /**
+     * How much each application is used and when it was last opened, for Last opened, Most used and the row that stays in
+     * view; read while one of them is chosen (else [NONE]). [time] and [last] are Android's, by package: empty without its
+     * usage access. [opens] is the launcher's own count, by component: what was opened from here, when and how often.
+     */
+    data class Usage(val time: Map<String, Long>, val last: Map<String, Long>, val opens: Map<String, Pair<Long, Int>>) {
+        fun used(component: String): Long =
+            if (time.isNotEmpty()) time[component.substringBefore('/')] ?: 0L else (opens[component]?.second ?: 0).toLong()
+        fun opened(component: String): Long = maxOf(last[component.substringBefore('/')] ?: 0L, opens[component]?.first ?: 0L)
+        companion object { val NONE = Usage(emptyMap(), emptyMap(), emptyMap()) }
+    }
+
+    @Volatile var usage: Usage = Usage.NONE
         private set
     private const val USAGE_DAYS = 30L
+    private const val OPENS = "opens"
 
-    private fun usageTimes(ctx: Context): Map<String, Long> = runCatching {
+    /** Whether anything shown needs [usage]. */
+    fun counted(ctx: Context) = Prefs.appOrder(ctx).let { it == AppTweaks.ORDER_USED || it == AppTweaks.ORDER_OPENED } ||
+        (Prefs.appsRow(ctx) != AppsRow.OFF && Prefs.appsRowShows(ctx) != AppsRow.PINNED)
+
+    /** [component] was opened from the launcher. */
+    fun opened(ctx: Context, component: String) {
+        val p = ctx.getSharedPreferences(OPENS, Context.MODE_PRIVATE)
+        val n = p.getString(component, null)?.substringAfter(',')?.toIntOrNull() ?: 0
+        p.edit().putString(component, "${System.currentTimeMillis()},${n + 1}").apply()
+    }
+
+    private fun usageTimes(ctx: Context): Usage {
         val now = System.currentTimeMillis()
-        ctx.getSystemService(android.app.usage.UsageStatsManager::class.java)
-            .queryAndAggregateUsageStats(now - USAGE_DAYS * 24 * 60 * 60 * 1000, now)
-            .mapValues { it.value.totalTimeInForeground }.filterValues { it > 0 }
-            // The home screen's own time is not use of Etesian settings (the launcher's package, as a plain app).
-            .minus(ctx.packageName)
-    }.getOrDefault(emptyMap())
+        val stats = runCatching {
+            ctx.getSystemService(android.app.usage.UsageStatsManager::class.java)
+                .queryAndAggregateUsageStats(now - USAGE_DAYS * 24 * 60 * 60 * 1000, now)
+                // The home screen's own time is not use of Etesian settings (the launcher's package, as a plain app).
+                .minus(ctx.packageName).filterValues { it.totalTimeInForeground > 0 }
+        }.getOrDefault(emptyMap())
+        val opens = ctx.getSharedPreferences(OPENS, Context.MODE_PRIVATE).all.mapNotNull { (k, v) ->
+            val (at, n) = (v as? String)?.split(',')?.takeIf { it.size == 2 } ?: return@mapNotNull null
+            k to ((at.toLongOrNull() ?: return@mapNotNull null) to (n.toIntOrNull() ?: 0))
+        }.toMap()
+        return Usage(stats.mapValues { it.value.totalTimeInForeground }, stats.mapValues { it.value.lastTimeUsed }, opens)
+    }
 
-    /** Reads the time in use again, off the main thread; [done] hears whether it changed. */
+    /** Reads [usage] again, off the main thread; [done] hears whether it changed. */
     fun refreshUsage(ctx: Context, done: (Boolean) -> Unit) {
         val app = ctx.applicationContext
         executor.execute {

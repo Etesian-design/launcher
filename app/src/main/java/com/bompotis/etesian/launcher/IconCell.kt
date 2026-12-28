@@ -56,6 +56,9 @@ internal class IconCell(ctx: Context, neutral: Boolean = false) {
         root.setPadding(0, if (fixed) 0 else root.dp(6f), 0, if (fixed) 0 else root.dp(14f))
     }
 
+    /** [v] on the icon's top right corner, where edit mode has its ✕: a tick. */
+    fun mark(v: View) = iconFrame.addView(v, FrameLayout.LayoutParams(v.dp(26f), v.dp(26f), Gravity.TOP or Gravity.END))
+
     /** The notification badge, at the icon's top right where edit mode has its ✕. Not there until one is shown. */
     private var note: TextView? = null
 
@@ -115,7 +118,7 @@ internal fun launchApp(context: Context, app: AppInfo, from: View) {
     val opts = if (desk) DeskMotion.open(context) else Platform.launchOptions?.invoke { ring?.stop() }
         ?: ActivityOptions.makeScaleUpAnimation(icon, 0, 0, icon.width, icon.height).toBundle()
     runCatching { context.getSystemService(LauncherApps::class.java).startMainActivity(app.component, app.user, bounds, opts) }
-        .onSuccess { RunningApps.touch(context, app.component.packageName) }
+        .onSuccess { RunningApps.touch(context, app.component.packageName); AppRepository.opened(context, app.component.flattenToString()) }
         .onFailure { ring?.stop() }
 }
 

@@ -17,6 +17,8 @@ object AppMenu {
         /** The application's page: its name and icon. */
         object Edit : Row()
         object Info : Row()
+        /** On to a Home view ([HomeAdd]), where there is one and it is not there already. */
+        object AddHome : Row()
         /** Edit mode, as the hold was before. */
         object EditHome : Row()
     }
@@ -26,16 +28,17 @@ object AppMenu {
      * app); the menu is then the same without them. The application's own first, in its order, then those it made;
      * disabled and unnamed ones are left out. [own]: an application of this user, whose name and icon can be changed.
      */
-    fun rows(shortcuts: List<Found>?, own: Boolean): List<Row> =
+    fun rows(shortcuts: List<Found>?, own: Boolean, home: Boolean = false): List<Row> =
         shortcuts.orEmpty().filter { it.enabled && it.label.isNotBlank() }
             .sortedWith(compareBy<Found> { !it.manifest }.thenBy { it.rank })
             .take(MAX_SHORTCUTS).map { Row.Shortcut(it.id, it.label) } +
-            listOfNotNull(Row.Edit.takeIf { own }, Row.Info, Row.EditHome)
+            listOfNotNull(Row.Edit.takeIf { own }, Row.AddHome.takeIf { home }, Row.Info, Row.EditHome)
 
     fun title(r: Row) = when (r) {
         is Row.Shortcut -> r.label
         Row.Edit -> "Edit"
         Row.Info -> "App info"
+        Row.AddHome -> "Add to Home view"
         Row.EditHome -> "Edit home screen"
     }
 

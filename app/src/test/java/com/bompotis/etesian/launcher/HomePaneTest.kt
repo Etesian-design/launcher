@@ -179,7 +179,7 @@ class HomePaneTest {
 
     @Test fun aFoldersApplicationsComeOutOrAreDropped() {
         var p = Pane()
-        p = p.addFolder(board(p))!!
+        p = p.addFolder(board(p))!!.let { q -> q.sized(q.items.single().id, 1, board(q))!! }
         val f = p.items.single()
         assertEquals("Folder", f.name); assertTrue(f.apps.isEmpty())
         p = p.addApp("com.a/com.a.Main", board(p))!!
@@ -291,5 +291,54 @@ class HomePaneTest {
         assertEquals(4, JSONObject(p.serialise()).getJSONArray("items").length())
         assertNotNull(p.item("7"))
         assertTrue(HomePane.isKey("pane_0")); assertTrue(HomePane.isKey("pane_12")); assertFalse(HomePane.isKey("pane_x")); assertFalse(HomePane.isKey("xpane_1"))
+    }
+
+    // ------------------------------------------------------------ 2026-12-28: a pointed-at cell, shortcuts, larger folders
+
+    @Test fun whatIsAddedGoesToTheCellPointedAtElseTheNextFreeOne() {
+        val p = Pane(listOf(app("a", 0, 0), app("b", 2, 2)))
+        assertEquals(3 to 1, p.addApp("com.x/com.x.M", board(p), 3 to 1)!!.items.last().let { it.col to it.row })
+        assertEquals("taken: the next one", 3 to 2, p.addApp("com.x/com.x.M", board(p), 2 to 2)!!.items.last().let { it.col to it.row })
+        // two by two at the right edge: over the cell, so it starts a column earlier
+        assertEquals(listOf(2, 0, 2, 2), p.addWidget(5, 2, 2, board(p), 3 to 0)!!.items.last().let { listOf(it.col, it.row, it.cols, it.rows) })
+        // nothing after it: from the start again
+        val full = Pane((0..3).map { app("r$it", it, 4) })
+        assertEquals(0 to 0, full.addApp("com.x/com.x.M", board(full), 0 to 4)!!.items.last().let { it.col to it.row })
+    }
+
+    @Test fun aNewFolderIsLargeWhereThereIsRoomAndCanChangeSize() {
+        val p = Pane().let { it.addFolder(board(it), apps = listOf("com.a/com.a.M"))!! }
+        val f = p.items.single()
+        assertEquals(listOf(0, 0, 2, 2), cells(p).values.single()); assertEquals(listOf("com.a/com.a.M"), f.apps)
+        assertEquals(listOf(0, 0, 1, 1), cells(p.sized(f.id, 1, board(p))!!).values.single())
+        val tight = Pane(listOf(app("a", 0, 0), app("b", 1, 1)))
+        assertEquals("only one cell free in a row", listOf(1, 0, 1, 1), tight.addFolder(board(tight, Grid(2, 2)))!!.items.last().let { listOf(it.col, it.row, it.cols, it.rows) })
+        // an icon in a corner with neighbours: it moves to where two by two fits
+        val icon = Pane(listOf(Item("f", Kind.FOLDER, 0, 0, name = "F"), app("a", 1, 0), app("b", 0, 1)))
+        val big = icon.sized("f", 2, board(icon))!!
+        assertEquals(2 to 2, big.item("f")!!.let { it.cols to it.rows })
+        assertTrue(big.items.none { x -> big.items.any { it !== x && it.overlaps(x) } })
+        assertNull(icon.sized("f", 2, board(icon, Grid(2, 2))))
+        // an application dropped anywhere on it goes in, once
+        val twice = p.addApp("com.a/com.a.M", board(p))!!.let { q -> q.move(q.items.last().id, 1, 1, board(q))!! }
+        assertEquals(How.FOLDER_ADDED, twice.how); assertEquals(listOf("com.a/com.a.M"), twice.pane.items.single().apps)
+        assertEquals(listOf("x/y", "z/w"), p.withApps(f.id, listOf("x/y", "z/w", "x/y")).item(f.id)!!.apps)
+    }
+
+    @Test fun aShortcutIsAnIconWithItsOwnSwipesAndNeverGoesInAFolder() {
+        val p = Pane().let { it.addShortcut("com.a", "tab", "New tab", board(it), 1 to 1)!! }
+        val s = p.items.single()
+        assertEquals(listOf("com.a", "tab", "New tab"), listOf(s.pkg, s.shortcut, s.name))
+        assertEquals(p.items.map { it.copy(raw = "") }, HomePane.parse(p.serialise()).items.map { it.copy(raw = "") })
+        val with = p.withSwipe(s.id, Dir.UP, HomeTarget.Search)
+        assertEquals(HomeTarget.Search, HomePane.target(with.item(s.id), Dir.UP, emptyMap()))
+        val q = p.addApp("com.b/com.b.M", board(p), 0 to 0)!!
+        assertEquals("they change places", How.SWAPPED, q.move(s.id, 0, 0, board(q))!!.how)
+    }
+
+    @Test fun aTrayShowsAllItCanAndKeepsAPlaceForTheRest() {
+        assertEquals(3 to 2, HomeFolder.places(170, 120, 54))
+        assertEquals(1 to 1, HomeFolder.places(10, 10, 54))
+        assertEquals(6, HomeFolder.direct(6, 6)); assertEquals(5, HomeFolder.direct(7, 6)); assertEquals(0, HomeFolder.direct(2, 1))
     }
 }

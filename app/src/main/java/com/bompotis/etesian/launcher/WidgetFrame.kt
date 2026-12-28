@@ -51,7 +51,18 @@ internal class WidgetHosting(private val activity: Activity, private val owner: 
 
     fun view(id: Int, info: AppWidgetProviderInfo?): View = host.createView(activity, id, info)
 
-    private fun bind(info: AppWidgetProviderInfo) {
+    /** Whether the widget [id] can be set up again once it is on a view. */
+    fun canSetUp(id: Int): Boolean = awm.getAppWidgetInfo(id)?.let {
+        it.configure != null && it.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0
+    } == true
+
+    fun setUp(id: Int) {
+        pendingId = id
+        runCatching { host.startAppWidgetConfigureActivityForResult(activity, id, 0, WidgetsPage.REQ_CONFIGURE, null) }.onFailure { pendingId = -1 }
+    }
+
+    /** A widget the user picked: allowed, set up, and on the view. */
+    fun bind(info: AppWidgetProviderInfo) {
         val id = host.allocateAppWidgetId()
         pendingId = id
         if (awm.bindAppWidgetIdIfAllowed(id, info.provider)) configureOrAdd(id) else askToBind(id, info.provider)
@@ -135,12 +146,14 @@ internal class WidgetHosting(private val activity: Activity, private val owner: 
 /**
  * One thing on a grid of the home screen plus its edit-mode chrome: a widget with its outline, ✕ badge and resize
  * handles ([WidgetsPage], [HomePanePage]), or ([chrome] false) an icon cell of a Home view, which brings its own ✕.
+ * [neutral]: a folder of a Home view, whose ✕ is grey: its applications stay installed.
  * In edit mode the content is inert: a hold picks the frame up and it follows the finger; a tap picks it.
  */
 @SuppressLint("ViewConstructor")
 internal open class WidgetFrame(
     ctx: Context, val widgetId: Int, private val info: AppWidgetProviderInfo?, val hostView: View, private val grid: Grid,
-    private val chrome: Boolean = true,
+    private val chrome: Boolean = true, neutral: Boolean = false,
+    private val resizable: Boolean = info != null && info.resizeMode != AppWidgetProviderInfo.RESIZE_NONE,
 ) : FrameLayout(ctx) {
 
     /** The grid the frame is on. */
@@ -169,6 +182,7 @@ internal open class WidgetFrame(
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(2f).toFloat(); color = N9.ACCENT }
     private val shade = Paint().apply { color = 0x33000000 }
     private val bounds = RectF()
+    private val folderLine by lazy { FieldDrawable(0, N9.ACCENT, dp(2f).toFloat(), dp(HomeFolder.TRAY_CORNER_DP).toFloat()) }
     var editing = false
         private set
     /** True while a gesture that started on the ✕ badge or resize handle is in progress. */
@@ -205,14 +219,13 @@ internal open class WidgetFrame(
         animate().scaleX(1.04f).scaleY(1.04f).setDuration(100).start()
     }
 
-    /** The app grid's red ✕ squircle, at the top right. */
-    private val close = CloseBadge(ctx).apply {
+    /** The app grid's red ✕ squircle, at the top right; [neutral]: the grey one. */
+    private val close = CloseBadge(ctx, neutral).apply {
         visibility = GONE
-        contentDescription = "Remove widget"
+        contentDescription = if (neutral) "Remove folder from this view" else "Remove widget"
         setOnClickListener { grid.remove(this@WidgetFrame) }
     }
 
-    private val resizable = info != null && info.resizeMode != AppWidgetProviderInfo.RESIZE_NONE
     private var isPicked = false
     /**
      * Resize handles on every corner but the top right (the ✕): 44dp touch targets around a
@@ -244,6 +257,13 @@ internal open class WidgetFrame(
         }
     }
 
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        // A folder's lower handles are on its glass, over its name.
+        val up = (hostView as? HomeFolderTray)?.let { it.trayHeight - height } ?: return
+        handles.forEachIndexed { i, h -> h.translationY = if (handleGravities[i].third > 0) up.toFloat() else 0f }
+    }
+
     open fun setEditing(on: Boolean) {
         editing = on
         close.visibility = if (on) VISIBLE else GONE
@@ -272,17 +292,24 @@ internal open class WidgetFrame(
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
         if (!editing || !chrome) return
-        val inset = outline.strokeWidth / 2
-        bounds.set(inset, inset, width - inset, height - inset)
-        canvas.drawRoundRect(bounds, dp(14f).toFloat(), dp(14f).toFloat(), shade)
-        canvas.drawRoundRect(bounds, dp(14f).toFloat(), dp(14f).toFloat(), outline)
+        val folder = hostView as? HomeFolderTray
+        if (folder != null) {
+            // Along the glass itself, its name outside.
+            folderLine.setBounds(0, 0, width, folder.trayHeight)
+            folderLine.draw(canvas)
+        } else {
+            val inset = outline.strokeWidth / 2
+            bounds.set(inset, inset, width - inset, height - inset)
+            canvas.drawRoundRect(bounds, dp(14f).toFloat(), dp(14f).toFloat(), shade)
+            canvas.drawRoundRect(bounds, dp(14f).toFloat(), dp(14f).toFloat(), outline)
+        }
         // Keep the badges above the outline.
         drawChild(canvas, close, drawingTime)
         handles.forEach { drawChild(canvas, it, drawingTime) }
     }
 
     private fun hits(v: View, x: Float, y: Float) =
-        v.visibility == VISIBLE && x >= v.left && x < v.right && y >= v.top && y < v.bottom
+        v.visibility == VISIBLE && x >= v.x && x < v.x + v.width && y >= v.y && y < v.y + v.height
 
     /** A touch at ([x], [y]) is on the edit-mode chrome, which keeps it: the ✕ badge, a resize handle. */
     protected open fun onChrome(x: Float, y: Float) = chrome && (hits(close, x, y) || handles.any { hits(it, x, y) })
@@ -371,7 +398,6 @@ internal open class WidgetFrame(
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouch(v: View, e: MotionEvent): Boolean {
-            val info = info ?: return false
             val cell = grid.cellW.takeIf { it > 0 } ?: return false
             val cellH = grid.cellH.takeIf { it > 0 } ?: cell
             val frame = this@WidgetFrame
@@ -381,10 +407,11 @@ internal open class WidgetFrame(
                     frame.parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val horizontal = info.resizeMode and AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0
-                    val vertical = info.resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL != 0
-                    val minCols = min(grid.maxCols, WidgetHosting.cellsFor(info.minResizeWidth.takeIf { it > 0 } ?: info.minWidth, cell))
-                    val minRows = min(grid.maxRows, WidgetHosting.cellsFor(info.minResizeHeight.takeIf { it > 0 } ?: info.minHeight, cellH))
+                    // A folder takes any size; a widget what it says.
+                    val horizontal = info == null || info.resizeMode and AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0
+                    val vertical = info == null || info.resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL != 0
+                    val minCols = if (info == null) 1 else min(grid.maxCols, WidgetHosting.cellsFor(info.minResizeWidth.takeIf { it > 0 } ?: info.minWidth, cell))
+                    val minRows = if (info == null) 1 else min(grid.maxRows, WidgetHosting.cellsFor(info.minResizeHeight.takeIf { it > 0 } ?: info.minHeight, cellH))
                     val cols = if (horizontal) (cols0 + (sx * (e.rawX - x0) / cell).roundToInt()).coerceIn(min(minCols, cols0), grid.maxCols) else grid.cols(frame)
                     val rows = if (vertical) (rows0 + (sy * (e.rawY - y0) / cellH).roundToInt()).coerceIn(min(minRows, rows0), grid.maxRows) else grid.rows(frame)
                     if (cols != grid.cols(frame) || rows != grid.rows(frame)) {

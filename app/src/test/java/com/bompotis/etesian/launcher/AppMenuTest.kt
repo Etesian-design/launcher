@@ -51,4 +51,8 @@ class AppMenuTest {
         assertEquals("Its name and icon", AppMenu.subtitle(Row.Edit))
         assertEquals("Move, remove, folders", AppMenu.subtitle(Row.EditHome))
     }
+
+    @Test fun whereThereIsAHomeViewAnApplicationCanGoOnIt() {
+        assertEquals(listOf("Edit", "Add to Home view", "App info", "Edit home screen"), AppMenu.rows(null, own = true, home = true).map(AppMenu::title))
+    }
 }

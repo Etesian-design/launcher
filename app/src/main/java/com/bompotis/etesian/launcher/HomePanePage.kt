@@ -32,22 +32,32 @@ import kotlin.math.roundToInt
  *   picked one) resize handles ([WidgetFrame]); a held item follows the finger and is dropped on a cell. The ✕ on an
  *   application or a folder is grey, not the Applications view's red: it only takes the icon off this view, and the
  *   application stays installed. A widget's is red, as in the Widgets views: the widget itself goes.
- * - A tap in edit mode: an application's page (its name and icon, and its swipes here), a folder's sheet, a widget's
- *   handles. Done and Add are in the bar.
+ * - A tap in edit mode: an application's page (its name and icon, and its swipes here), a widget's or a folder's
+ *   handles, a second tap a folder's sheet. The free cells show, and a tap on one adds there ([HomeAddPage]). While an
+ *   item is carried, where it would land shows. Done and Add are in the bar; for a picked widget that can be set up
+ *   again, Set up is there instead of Add.
+ * - A folder is a tray of dark glass ([HomeFolder]), not the Applications view's.
  * - One finger up or down, not in edit mode: on empty space what Etesian settings say ([HomePaneSwipes]), on an
  *   application or folder its own. Nothing set: the touch is never held back. A widget keeps every touch on it.
  */
 @SuppressLint("ViewConstructor")
 class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayout(activity), HomePage {
 
-    private companion object {
+    companion object {
+        /** The grid each view has on this screen, for what is added from elsewhere ([HomeAdd]). */
+        internal val grids = HashMap<Int, HomePane.Grid>()
+        private val pages = HashMap<Int, java.lang.ref.WeakReference<HomePanePage>>()
+        /** A view's contents were changed from elsewhere. */
+        internal fun changed(variant: Int) { pages[variant]?.get()?.let { p -> p.post { p.refresh() } } }
+
+        private const val REQ_SHORTCUT = 0x4E41
         /** Hold on a widget to enter edit mode: the Widgets views' time, so a slow scroll inside one never does. */
-        const val WIDGET_HOLD_MS = 800L
-        const val FOLDER_MS = 260L
+        private const val WIDGET_HOLD_MS = 800L
+        private const val FOLDER_MS = 260L
         /** The edit bar's height: the grid always keeps clear of it, so its rows stay put when edit mode starts. */
-        const val BAR_DP = 64f
+        private const val BAR_DP = 64f
         /** [stored] before the first read. */
-        const val NEVER = "\u0000"
+        private const val NEVER = "\u0000"
     }
 
     /** What a swipe does is the home screen's to run ([HomeActivity]). */
@@ -91,7 +101,7 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
         override fun add(id: Int, info: AppWidgetProviderInfo): Boolean {
             val cell = grid.cellW.takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels / cols)
             val next = live().addWidget(id, WidgetHosting.defaultCols(info, cell, grid.size.cols),
-                WidgetHosting.defaultRows(info, grid.cellH.takeIf { it > 0 } ?: cell, grid.size.rows.coerceAtLeast(1)), board()) ?: return false
+                WidgetHosting.defaultRows(info, grid.cellH.takeIf { it > 0 } ?: cell, grid.size.rows.coerceAtLeast(1)), board(), takeNear()) ?: return false
             commit(next)
             return true
         }
@@ -100,20 +110,23 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
     private val grid = PaneGrid(context)
     /** Behind an open folder's panel: a tap on anything else closes it. */
     private val scrim = View(context).apply { visibility = GONE; setOnClickListener { closeFolder() } }
-    private val panel = FolderPanel(context) { name ->
+    private val panel = FolderPanel(context, glass = true) { name ->
         val id = openFolder ?: return@FolderPanel
         if (pane.item(id)?.name != name) commit(live().rename(id, name))
     }
     /** On the view only while it is empty; otherwise Add lives in the edit bar. */
     private val addButton = N9.editButton(context, "Add") { add() }.apply { contentDescription = "Add to this view" }
-    private val editBar = N9.editBar(context,
-        N9.editButton(context, "Done") { exitModes() },
-        N9.editButton(context, "Add") { add() }).apply { visibility = GONE }
+    private val barAdd = N9.editButton(context, "Add") { add() }
+    private val barSetUp = N9.editButton(context, "Set up") { pane.item(picked.orEmpty())?.let { hosting.setUp(it.widget) } }.apply { visibility = GONE }
+    private val editBar = N9.editBar(context, N9.editButton(context, "Done") { exitModes() }, barAdd, barSetUp).apply { visibility = GONE }
+    /** The free cell the user pointed at: what is added next goes there. */
+    private var near: Pair<Int, Int>? = null
+    private fun takeNear() = near.also { near = null }
 
     // ---- what it holds ----
 
     private val appsChanged = { refresh() }
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); AppRepository.watch(appsChanged); EventsStore.addListener(notesChanged); refresh() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); pages[variant] = java.lang.ref.WeakReference(this); AppRepository.watch(appsChanged); EventsStore.addListener(notesChanged); refresh() }
     override fun onDetachedFromWindow() {
         AppRepository.unwatch(appsChanged); EventsStore.removeListener(notesChanged); removeCallbacks(editHold)
         menuFrame = null; menuDialog?.dismiss(); menuDialog = null
@@ -132,10 +145,12 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
     /** Every icon's badge, and the open folder's; a folder: its applications' together. Nothing in edit mode (the ✕'s corner). */
     private fun notes() {
         for (i in shown) {
+            (frames[i.id]?.hostView as? HomeFolderTray)?.notes(if (editMode) Badges.OFF else noteMode, ::noteCount)
             val cell = frames[i.id]?.cell ?: continue
             cell.note(noteMode, when {
                 editMode -> 0
                 i.kind == HomePane.Kind.APP -> apps[i.app]?.let(::noteCount) ?: 0
+                i.kind == HomePane.Kind.SHORTCUT -> 0
                 else -> Badges.folder(noteCounts, folderApps(i).filter { it.user == me }.map { it.component.packageName })
             })
         }
@@ -190,8 +205,13 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
         HomePane.Kind.APP -> i.app in apps && i.app !in hidden
         HomePane.Kind.FOLDER -> true
         HomePane.Kind.WIDGET -> i.pending != null || hosting.awm.getAppWidgetInfo(i.widget) != null
+        HomePane.Kind.SHORTCUT -> apps.values.any { it.component.packageName == i.pkg && it.component.flattenToString() !in hidden }
         HomePane.Kind.OTHER -> false
     }
+    /** A folder with its applications on it, not an icon. */
+    private fun tray(i: HomePane.Item) = i.kind == HomePane.Kind.FOLDER && i.cols * i.rows > 1
+    /** On its cells with a gap around it, as a widget is. */
+    private fun wide(i: HomePane.Item) = i.kind == HomePane.Kind.WIDGET || tray(i)
 
     private fun folderApps(i: HomePane.Item) = i.apps.filter { it !in hidden }.mapNotNull { apps[it] }
 
@@ -230,8 +250,9 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
     }
 
     private fun signature(i: HomePane.Item) = when (i.kind) {
-        HomePane.Kind.FOLDER -> "f:${i.name}:${folderApps(i).joinToString(",") { it.component.flattenToString() }}"
+        HomePane.Kind.FOLDER -> "f:${tray(i)}:${i.name}:${folderApps(i).joinToString(",") { it.component.flattenToString() }}"
         HomePane.Kind.WIDGET -> "w:${i.widget}:${i.pending}"
+        HomePane.Kind.SHORTCUT -> "s:${i.pkg}/${i.shortcut}:${i.name}"
         else -> "a:${i.app}"
     }
 
@@ -243,6 +264,8 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
             val view = if (waiting != null) hosting.placeholder(i.widget, waiting, bound = info != null) else hosting.view(i.widget, info)
             return Frame(i.id, sig, i.widget, info, view, null)
         }
+        if (tray(i)) return Frame(i.id, sig, -1, null, HomeFolderTray(context, i.name ?: HomePane.FOLDER_NAME, folderApps(i), dp(iconDp.toFloat()),
+            nameSp, showNames, launch = { app, v -> launchApp(context, app, v) }, open = { toggleFolder(i.id) }), null)
         val cell = IconCell(context, neutral = true)
         val name: String
         if (i.kind == HomePane.Kind.APP) {
@@ -250,9 +273,14 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
             name = app.label
             cell.icon.setImageBitmap(app.icon)
             cell.root.setOnClickListener { launchApp(context, app, cell.root) }
+        } else if (i.kind == HomePane.Kind.SHORTCUT) {
+            val pkg = i.pkg ?: return null; val id = i.shortcut ?: return null
+            name = i.name.orEmpty()
+            cell.icon.setImageBitmap(HomeShortcuts.icon(context, HomeShortcuts.find(context, pkg, id), pkg, dp(Prefs.ICON_SIZE_MAX.toFloat())))
+            cell.root.setOnClickListener { HomeShortcuts.start(context, pkg, id, cell.root) }
         } else {
             name = i.name ?: HomePane.FOLDER_NAME
-            cell.icon.setImageBitmap(Folders.icon(context, GridEntry.Folder(i.id, name, folderApps(i).toMutableList()), dp(Prefs.ICON_SIZE_MAX.toFloat())))
+            cell.icon.setImageBitmap(HomeFolder.icon(context, folderApps(i).map { it.icon }, dp(Prefs.ICON_SIZE_MAX.toFloat())))
             cell.root.setOnClickListener { toggleFolder(i.id) }
         }
         cell.label.text = name
@@ -289,8 +317,43 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
         override val maxRows get() = size.rows
         private val gap = dp(6f)
         private val tap = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onSingleTapUp(e: MotionEvent): Boolean { exitModes(); return true }
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                // A free cell: what is added goes there.
+                val at = cellAt(e.x, e.y)
+                if (at in free()) { near = at; add() }
+                return true
+            }
         })
+
+        fun cellAt(x: Float, y: Float): Pair<Int, Int> =
+            (x / max(1, cellW)).toInt().coerceIn(0, max(0, size.cols - 1)) to (y / max(1, cellH)).toInt().coerceIn(0, max(0, size.rows - 1))
+        private fun free() = (0 until size.rows).flatMap { r -> (0 until size.cols).map { it to r } }
+            .filter { (c, r) -> shown.none { it.covers(c, r) } }.toSet()
+
+        private val place = EmptyPlace(ctx, plus = true, color = 0x33FFFFFF)
+        /** Where the carried item would land; null: nowhere, or nothing is carried. */
+        var landing: HomePane.Item? = null
+            set(v) { if (field?.copy(raw = "") != v?.copy(raw = "")) { field = v; invalidate() } }
+        private val landFill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x401885DE }
+
+        /** Edit mode: the free cells as places to fill, and where a carried item goes. */
+        override fun dispatchDraw(canvas: android.graphics.Canvas) {
+            if (editMode && cellW > 0) {
+                val icon = dp(iconDp.toFloat())
+                // The icon's own place in a cell: over its name.
+                val names = max(0, naturalCell(cellW) - icon - dp(28f))
+                val top = (cellH - icon - names - dp(8f)) / 2 + dp(8f)
+                free().forEach { (c, r) ->
+                    val x = c * cellW + (cellW - icon) / 2; val y = r * cellH + top
+                    place.setBounds(x, y, x + icon, y + icon); place.draw(canvas)
+                }
+                landing?.let { i ->
+                    canvas.drawRoundRect(i.col * cellW + gap.toFloat(), i.row * cellH + gap.toFloat(), i.right * cellW - gap.toFloat(),
+                        i.bottom * cellH - gap.toFloat(), dp(18f).toFloat(), dp(18f).toFloat(), landFill)
+                }
+            }
+            super.dispatchDraw(canvas)
+        }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val w = MeasureSpec.getSize(widthMeasureSpec); val h = MeasureSpec.getSize(heightMeasureSpec)
@@ -304,8 +367,9 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
             cellH = h / rows
             val now = HomePane.Grid(cols, rows)
             if (now != size) { size = now; post { refit(false) } }
+            grids[variant] = now
             for (i in shown) frames[i.id]?.let { f ->
-                val pad = if (i.kind == HomePane.Kind.WIDGET) 2 * gap else 0
+                val pad = if (wide(i)) 2 * gap else 0
                 f.measure(MeasureSpec.makeMeasureSpec(max(0, i.cols * cellW - pad), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(max(0, i.rows * cellH - pad), MeasureSpec.EXACTLY))
             }
@@ -315,7 +379,7 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
 
         private fun place() {
             for (i in shown) frames[i.id]?.let { f ->
-                val g = if (i.kind == HomePane.Kind.WIDGET) gap else 0
+                val g = if (wide(i)) gap else 0
                 f.layout(i.col * cellW + g, i.row * cellH + g, i.right * cellW - g, i.bottom * cellH - g)
             }
         }
@@ -341,9 +405,11 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
         override fun pick(frame: WidgetFrame, tap: Boolean) {
             val i = item(frame) ?: return
             when (i.kind) {
-                HomePane.Kind.WIDGET -> { picked = i.id; frames.forEach { (id, f) -> f.setPicked(id == i.id) } }
+                HomePane.Kind.WIDGET -> pickItem(i.id)
                 HomePane.Kind.APP -> if (tap) apps[i.app]?.let { editApp(it, i.id) }
-                HomePane.Kind.FOLDER -> if (tap) folderSheet(i)
+                // A tray: its handles first, a second tap its sheet. An icon has no handles: the sheet, with its size there.
+                HomePane.Kind.FOLDER -> if (tap && (!tray(i) || picked == i.id)) folderSheet(i) else if (tray(i)) pickItem(i.id)
+                HomePane.Kind.SHORTCUT -> if (tap) swipeSheet(i, i.name.orEmpty(), emptyList())
                 HomePane.Kind.OTHER -> Unit
             }
         }
@@ -364,6 +430,7 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
             val (c, r) = cellUnder(frame, i)
             val over = if (i.kind == HomePane.Kind.APP) live().at(c, r, board(), except = i.id)
                 ?.takeIf { it.kind == HomePane.Kind.APP || it.kind == HomePane.Kind.FOLDER } else null
+            landing = if (over != null) null else live().move(i.id, c, r, board())?.pane?.item(i.id)
             frames.forEach { (id, f) ->
                 if (f === frame) return@forEach
                 val lit = id == over?.id
@@ -372,6 +439,7 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
         }
 
         override fun dropped(frame: WidgetFrame, dragged: Boolean) {
+            landing = null
             frames.values.forEach { f -> if (f !== frame && f.scaleX != 1f) { f.animate().cancel(); f.scaleX = 1f; f.scaleY = 1f } }
             val i = item(frame) ?: return
             if (!dragged) return
@@ -398,18 +466,20 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
             requestLayout()
         }
 
-        override fun resized(frame: WidgetFrame) = save()
+        override fun resized(frame: WidgetFrame) { save(); refit(false) }
     }
 
     /** An item on the grid: a widget in its chrome, or an icon cell, which has its own ✕ and dims while editing. */
     @SuppressLint("ViewConstructor")
     private inner class Frame(val item: String, val signature: String, widgetId: Int, info: AppWidgetProviderInfo?, view: View,
-                              val cell: IconCell?) : WidgetFrame(context, widgetId, info, view, grid, chrome = cell == null) {
+                              val cell: IconCell?) : WidgetFrame(context, widgetId, info, view, grid, chrome = cell == null,
+        neutral = view is HomeFolderTray, resizable = view is HomeFolderTray || (info != null && info.resizeMode != AppWidgetProviderInfo.RESIZE_NONE)) {
         private val at = Rect()
 
         override fun setEditing(on: Boolean) {
             super.setEditing(on)
             cell?.let { it.badge.visibility = if (on) VISIBLE else GONE; it.dim(on) }
+            (hostView as? HomeFolderTray)?.dim(on)
         }
 
         override fun onChrome(x: Float, y: Float): Boolean {
@@ -445,7 +515,20 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
     fun startListening() = runCatching { hosting.host.startListening() }
     fun stopListening() = runCatching { hosting.host.stopListening() }
     /** Returns true if the result was a widget's. */
-    fun onActivityResult(requestCode: Int, resultCode: Int) = hosting.onActivityResult(requestCode, resultCode)
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != REQ_SHORTCUT) return hosting.onActivityResult(requestCode, resultCode)
+        if (!askedShortcut) return true
+        askedShortcut = false
+        val r = data?.takeIf { resultCode == Activity.RESULT_OK }?.let { d ->
+            runCatching { context.getSystemService(android.content.pm.LauncherApps::class.java).getPinItemRequest(d) }.getOrNull()
+        }
+        val i = r?.shortcutInfo
+        if (i != null) { if (addShortcut(i.`package`, i.id, HomeShortcuts.name(i))) runCatching { r.accept() } }
+        else if (resultCode == Activity.RESULT_OK) Toast.makeText(context, "The application gave no shortcut", Toast.LENGTH_SHORT).show()
+        return true
+    }
+    /** An application's own page for making a shortcut is open for this view. */
+    private var askedShortcut = false
 
     // ---- touches: the hold that starts edit mode, and one finger's swipe up and down ----
 
@@ -490,6 +573,8 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
         N9Sounds.longPress(this)
         closeFolder(animate = false)
         enterEdit()
+        // Held on a free place: what is added next goes there.
+        if (held == null) near = IntArray(2).also { grid.getLocationOnScreen(it) }.let { grid.cellAt(downX - it[0], downY - it[1]) }
         // The same finger keeps the item it is on: drag straight on without lifting.
         holdFrame?.pickUp()
     }
@@ -569,6 +654,7 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
         frames.values.forEach { it.setEditing(true) }
         editBar.visibility = VISIBLE
         addButton.visibility = GONE
+        grid.invalidate()
         notes()
     }
 
@@ -580,9 +666,24 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
         picked = null
         frames.values.forEach { it.setEditing(false); it.setPicked(false) }
         editBar.visibility = GONE
+        near = null
+        showSetUp()
+        grid.invalidate()
         addButton.visibility = if (shown.isEmpty()) VISIBLE else GONE
         notes()
         return true
+    }
+
+    private fun pickItem(id: String) {
+        picked = id
+        frames.forEach { (i, f) -> f.setPicked(i == id) }
+        showSetUp()
+    }
+
+    private fun showSetUp() {
+        val on = pane.item(picked.orEmpty())?.let { it.kind == HomePane.Kind.WIDGET && it.pending == null && hosting.canSetUp(it.widget) } == true
+        barSetUp.visibility = if (on) VISIBLE else GONE
+        barAdd.visibility = if (on) GONE else VISIBLE
     }
 
     /** The ✕: off this view. An application stays installed, and where it is in Applications; a widget is deleted. */
@@ -591,39 +692,50 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
         val frame = frames[id]
         val done = {
             if (i.kind == HomePane.Kind.WIDGET) runCatching { hosting.host.deleteAppWidgetId(i.widget) }
-            if (picked == id) picked = null
+            if (picked == id) { picked = null; showSetUp() }
             commit(live().remove(id))
+            i.pkg?.let { HomeShortcuts.keep(context, it) }
         }
-        if (frame == null) done() else frame.animate().scaleX(0.6f).scaleY(0.6f).alpha(0f).setDuration(150).withEndAction(done).start()
+        if (frame == null) done() else frame.animate().scaleX(0.6f).scaleY(0.6f).alpha(0f).setDuration(150).withEndAction { done() }.start()
     }
 
     private fun noRoom() = Toast.makeText(context, "No room on this screen", Toast.LENGTH_SHORT).show()
 
-    /** Add, in the edit bar (and on an empty view): an application, a folder or a widget, each to the first free place. */
+    /** Add, in the edit bar, on a free cell and on an empty view: [HomeAddPage], each thing to [near] or the first free place. */
     private fun add() {
-        N9Sheet.show(context, listOf(
-            N9Sheet.Item("Application") { addApps() },
-            N9Sheet.Item("Folder", "Empty: drop applications on it") { live().addFolder(board())?.let(::commit) ?: noRoom() },
-            N9Sheet.Item("Widget") { hosting.pick() },
-        ), title = "Add to this view", label = "Add")
+        HomeAddPage(context, object : HomeAddPage.Owner {
+            override fun apps(list: List<String>) = addApps(list)
+            override fun folder(list: List<String>) { live().addFolder(board(), apps = list, near = takeNear())?.let(::commit) ?: noRoom() }
+            override fun shortcut(info: android.content.pm.ShortcutInfo) {
+                if (addShortcut(info.`package`, info.id, HomeShortcuts.name(info))) HomeShortcuts.keep(context, info.`package`)
+            }
+            override fun setup(info: android.content.pm.LauncherActivityInfo) {
+                val sender = context.getSystemService(android.content.pm.LauncherApps::class.java).getShortcutConfigActivityIntent(info) ?: return
+                askedShortcut = true
+                @Suppress("DEPRECATION")
+                runCatching { activity.startIntentSenderForResult(sender, REQ_SHORTCUT, null, 0, 0, 0) }.onFailure { askedShortcut = false }
+            }
+            override fun widget(info: AppWidgetProviderInfo) = hosting.bind(info)
+        }).show()
     }
 
-    private fun addApps() {
-        val list = apps.values.filter { it.component.flattenToString() !in hidden }.sortedBy { it.label.lowercase() }
-        N9Sheet.chooseMany(context, "Add applications", list.map { it.label }, emptySet()) { ticked ->
-            var next = live()
-            val held = board().live.toMutableSet()
-            var full = false
-            for (n in ticked.sorted()) {
-                val with = next.addApp(list[n].component.flattenToString(), HomePane.Board(grid.size, held))
-                if (with == null) { full = true; break }
-                // each one added holds its cell for the next
-                held += with.items.last().id
-                next = with
-            }
-            commit(next)
-            if (full) noRoom()
+    private fun addShortcut(pkg: String, id: String, name: String): Boolean {
+        val next = live().addShortcut(pkg, id, name, board(), takeNear()) ?: run { noRoom(); return false }
+        commit(next)
+        return true
+    }
+
+    private fun addApps(list: List<String>) {
+        var next = live()
+        val held = board().live.toMutableSet()
+        val from = takeNear()
+        for (a in list) {
+            val with = next.addApp(a, HomePane.Board(grid.size, held), from) ?: run { noRoom(); null } ?: break
+            // each one added holds its cell for the next
+            held += with.items.last().id
+            next = with
         }
+        commit(next)
     }
 
     /** An application's page: its name and icon everywhere and, for one on this view ([item]), its swipes here. */
@@ -635,18 +747,25 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    /** A folder tapped in edit mode: open it (to rename it or take applications out), and its swipes. */
+    /** A folder tapped in edit mode: open it (to rename it, add or take applications out), its size, and its swipes. */
     private fun folderSheet(i: HomePane.Item) {
-        val name = i.name ?: HomePane.FOLDER_NAME
-        N9Sheet.show(context, listOf(N9Sheet.Item("Open", "Rename it, take applications out") { toggleFolder(i.id) }) +
-            HomePane.Dir.entries.map { d ->
-                N9Sheet.Item(d.title, HomeTargetPicker.title(context, pane.item(i.id)?.swipe(d))) {
-                    HomeTargetPicker.show(context, "$name: ${d.title.lowercase()}", "Swipe") { t -> commit(live().withSwipe(i.id, d, t)) }
-                }
-            }, title = name, label = "Folder")
+        fun size(cells: Int) = live().sized(i.id, cells, board())?.let { commit(it); if (cells > 1) pickItem(i.id) } ?: noRoom()
+        swipeSheet(i, i.name ?: HomePane.FOLDER_NAME, listOf(
+            N9Sheet.Item("Open", "Rename it, add applications or take them out") { toggleFolder(i.id) },
+            if (tray(i)) N9Sheet.Item("Show as an icon") { size(1) }
+            else N9Sheet.Item("Make it larger", "Its applications open from the view") { size(HomePane.FOLDER_CELLS) }))
     }
 
-    // ---- an open folder: the Applications view's panel, over the grid under the folder's row ----
+    /** [rows], then the swipes of the icon [i] here. */
+    private fun swipeSheet(i: HomePane.Item, name: String, rows: List<N9Sheet.Item>) {
+        N9Sheet.show(context, rows + HomePane.Dir.entries.map { d ->
+            N9Sheet.Item(d.title, HomeTargetPicker.title(context, pane.item(i.id)?.swipe(d))) {
+                HomeTargetPicker.show(context, "$name: ${d.title.lowercase()}", "Swipe") { t -> commit(live().withSwipe(i.id, d, t)) }
+            }
+        }, title = name, label = if (i.kind == HomePane.Kind.FOLDER) "Folder" else "Shortcut")
+    }
+
+    // ---- an open folder: a glass panel in the middle of the view, which is dimmed behind it ----
 
     private var revealAnim: android.animation.ValueAnimator? = null
 
@@ -664,7 +783,10 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
     private fun bindPanel() {
         val f = shown.firstOrNull { it.id == openFolder } ?: return
         val margins = grid.layoutParams as LayoutParams
-        panel.bind(f.name ?: HomePane.FOLDER_NAME, folderApps(f), cols, grid.cellW, (f.col + 0.5f) * grid.cellW, editMode,
+        val list = folderApps(f)
+        val w = min(width - dp(40f), dp(440f))
+        val across = if (list.size > 9) 4 else 3
+        panel.bind(f.name ?: HomePane.FOLDER_NAME, list, across, max(1, (w - dp(24f)) / across), 0f, editMode,
             FolderPanel.Look(dp(iconDp.toFloat()), AppTweaks.nameSizeSp(4, nameSize), showNames, neutral = true),
             badge = { editMode }, onBadge = { app -> commit(live().dropFromFolder(f.id, app.component.flattenToString())) },
             onTap = { app, cell -> if (!editMode) launchApp(context, app, cell) else editApp(app, null) },
@@ -673,21 +795,32 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
                 if (Prefs.appMenus(context) && !editMode) { appMenu(app, cell, null); return@bind }
                 N9Sounds.longPress(cell)
                 live().takeOut(f.id, app.component.flattenToString(), board())?.let(::commit) ?: noRoom()
-            })
+            },
+            // While editing, and in a folder with nothing in it.
+            onAdd = if (editMode || list.isEmpty()) ({
+                val now = pane.item(f.id)?.apps.orEmpty()
+                // One that is hidden or not installed now is not offered: it stays.
+                AppsPickPage(context, f.name ?: HomePane.FOLDER_NAME, now) { commit(live().withApps(f.id, it)) }.show()
+            }) else null)
         panel.notes(noteMode, ::noteCount)
-        // Under the folder's row; near the bottom, as low as it fits.
-        panel.root.reveal = 1f
-        panel.root.measure(MeasureSpec.makeMeasureSpec(max(0, width - margins.leftMargin - margins.rightMargin), MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-        val lowest = height - margins.bottomMargin + dp(BAR_DP) - panel.root.measuredHeight
-        (panel.root.layoutParams as LayoutParams).apply {
-            setMargins(margins.leftMargin, max(margins.topMargin, min(margins.topMargin + f.bottom * grid.cellH, lowest)), margins.rightMargin, 0)
-        }
-        panel.root.requestLayout()
+        panel.root.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val h = panel.root.measuredHeight
+        val top = max(margins.topMargin + dp(8f), (height - h) / 2 - dp(24f))
+        panel.root.layoutParams = (panel.root.layoutParams as LayoutParams).apply { width = w; gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; topMargin = top }
+        // It grows out of the folder, and goes back into it.
+        panel.root.pivotX = margins.leftMargin + (f.col + f.cols / 2f) * grid.cellW - (width - w) / 2f
+        panel.root.pivotY = margins.topMargin + (f.row + f.rows / 2f) * grid.cellH - top
     }
 
-    /** An open folder dims everything but itself (N9). */
-    private fun dimForFolder() = frames.forEach { (id, f) -> f.alpha = if (openFolder != null && id != openFolder) 0.5f else 1f }
+    /** Behind an open folder everything steps back. */
+    private fun dimForFolder() = frames.forEach { (_, f) -> f.alpha = if (openFolder != null) 0.25f else 1f }
+    /** How far the panel is open, 0 to 1. */
+    private var opened = 1f
+        set(v) {
+            field = v
+            panel.root.alpha = v
+            (0.6f + 0.4f * v).let { panel.root.scaleX = it; panel.root.scaleY = it }
+        }
 
     private fun closeFolder(animate: Boolean = true) {
         if (openFolder == null) return
@@ -700,16 +833,16 @@ class HomePanePage(private val activity: Activity, val variant: Int) : FrameLayo
         // The name being typed is kept.
         panel.name.clearFocus()
         context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
-        if (animate) reveal(panel.root.reveal, 0f, done) else { revealAnim?.cancel(); done() }
+        if (animate) reveal(opened, 0f, done) else { revealAnim?.cancel(); done() }
     }
 
     private fun reveal(from: Float, to: Float, end: () -> Unit) {
         revealAnim?.cancel()
-        panel.root.reveal = from
+        opened = from
         revealAnim = android.animation.ValueAnimator.ofFloat(from, to).apply {
             duration = FOLDER_MS
             interpolator = android.view.animation.DecelerateInterpolator()
-            addUpdateListener { panel.root.reveal = it.animatedValue as Float }
+            addUpdateListener { opened = it.animatedValue as Float }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 private var cancelled = false
                 override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }

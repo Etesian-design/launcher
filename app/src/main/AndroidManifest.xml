@@ -164,6 +164,20 @@
             </intent-filter>
         </activity>
 
+        <!-- An application's own "Add to home screen": which Home view, or no. Android asks the default home app only. -->
+        <activity
+            android:name=".PinItemActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+                <action android:name="android.content.pm.action.CONFIRM_PIN_APPWIDGET" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- The Single hand mode app shortcut: toggles it and closes. -->
         <activity
             android:name=".SingleHandActivity"

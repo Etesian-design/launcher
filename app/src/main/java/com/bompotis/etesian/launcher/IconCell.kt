@@ -127,7 +127,7 @@ internal fun launchApp(context: Context, app: AppInfo, from: View) {
  * ([edit]; null for an application whose name and icon can't be changed), App info and Edit home screen ([editHome]).
  * Android gives an application's shortcuts to the default home app only: anywhere else the menu is the same without them.
  */
-internal fun showAppMenu(context: Context, app: AppInfo, from: View, edit: (() -> Unit)?, editHome: () -> Unit): android.app.Dialog {
+internal fun showAppMenu(context: Context, app: AppInfo, from: View, edit: (() -> Unit)?, home: (() -> Unit)? = null, editHome: () -> Unit): android.app.Dialog {
     val la = context.getSystemService(LauncherApps::class.java)
     val pkg = app.component.packageName
     val found = runCatching {
@@ -137,7 +137,7 @@ internal fun showAppMenu(context: Context, app: AppInfo, from: View, edit: (() -
     }.getOrNull()
     val rows = AppMenu.rows(found?.map {
         AppMenu.Found(it.id, (it.shortLabel ?: it.longLabel)?.toString().orEmpty(), it.isDeclaredInManifest, it.rank, it.isEnabled)
-    }, own = edit != null)
+    }, own = edit != null, home = home != null)
     val icon = from.findViewWithTag<View>("icon") ?: from
     fun bounds() = IntArray(2).also { icon.getLocationOnScreen(it) }.let { Rect(it[0], it[1], it[0] + icon.width, it[1] + icon.height) }
     return N9Sheet.show(context, rows.map { r ->
@@ -147,6 +147,7 @@ internal fun showAppMenu(context: Context, app: AppInfo, from: View, edit: (() -
                     la.startShortcut(pkg, r.id, bounds(), ActivityOptions.makeScaleUpAnimation(icon, 0, 0, icon.width, icon.height).toBundle(), app.user)
                 }.onSuccess { RunningApps.touch(context, pkg) }
                 AppMenu.Row.Edit -> edit?.invoke()
+                AppMenu.Row.AddHome -> home?.invoke()
                 AppMenu.Row.Info -> runCatching { la.startAppDetailsActivity(app.component, app.user, bounds(), null) }
                 AppMenu.Row.EditHome -> editHome()
             }
@@ -156,9 +157,10 @@ internal fun showAppMenu(context: Context, app: AppInfo, from: View, edit: (() -
 
 /**
  * An open folder: the rule with its notch pointing at the folder, the name (a field while editing), and the folder's
- * applications as cells. [rename] hears the name once the user is done with it.
+ * applications as cells. [rename] hears the name once the user is done with it. [glass]: a Home view's folder, a
+ * dark glass panel over the view with its name in the middle, and no rule or notch ([HomeFolder]).
  */
-internal class FolderPanel(ctx: Context, private val rename: (String) -> Unit) {
+internal class FolderPanel(ctx: Context, private val glass: Boolean = false, private val rename: (String) -> Unit) {
     val notch = NotchRule(ctx)
     val name = EditText(ctx).apply {
         setTextColor(N9.TEXT)
@@ -190,12 +192,20 @@ internal class FolderPanel(ctx: Context, private val rename: (String) -> Unit) {
 
     val root = RevealLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundColor(N9.BACKGROUND)
-        addView(notch, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(9f)))
+        if (glass) { background = HomeFolder.panel(ctx); setPadding(dp(12f), dp(6f), dp(12f), dp(10f)) }
+        else {
+            setBackgroundColor(N9.BACKGROUND)
+            addView(notch, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(9f)))
+        }
         addView(name, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { setMargins(dp(4f), dp(10f), dp(4f), dp(6f)) })
-        addView(apps, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        addView(View(ctx).apply { setBackgroundColor(NotchRule.RULE) },
+        // A Home view's panel stays inside the screen: a long folder scrolls.
+        if (glass) addView(object : android.widget.ScrollView(ctx) {
+            override fun onMeasure(w: Int, h: Int) = super.onMeasure(w,
+                View.MeasureSpec.makeMeasureSpec((resources.displayMetrics.heightPixels * 0.55f).toInt(), View.MeasureSpec.AT_MOST))
+        }.apply { addView(apps) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        else addView(apps, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        if (!glass) addView(View(ctx).apply { setBackgroundColor(NotchRule.RULE) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1f) / 2 + 1).apply { topMargin = dp(10f) })
         // Taps between the panel's icons leave it alone (they don't close the folder).
         isClickable = true
@@ -210,6 +220,7 @@ internal class FolderPanel(ctx: Context, private val rename: (String) -> Unit) {
             true
         }
         name.setOnFocusChangeListener { _, has -> if (!has) commit() }
+        if (glass) name.gravity = Gravity.CENTER
     }
 
     /** How the cells look: the grid's icon size and names ([IconCell.size]); [neutral]: the grey ✕. */
@@ -217,10 +228,11 @@ internal class FolderPanel(ctx: Context, private val rename: (String) -> Unit) {
 
     /**
      * Shows [title] and [list], [cols] cells of [cellWidth] a row, the notch at [notchX]. [badge]: which applications
-     * get the ✕ ([onBadge]); [onTap] and [onHold] with the application and its cell.
+     * get the ✕ ([onBadge]); [onTap] and [onHold] with the application and its cell; [onAdd]: a last place that adds.
      */
     fun bind(title: String, list: List<AppInfo>, cols: Int, cellWidth: Int, notchX: Float, editing: Boolean, look: Look,
-             badge: (AppInfo) -> Boolean, onBadge: (AppInfo) -> Unit, onTap: (AppInfo, View) -> Unit, onHold: (AppInfo, View) -> Unit) {
+             badge: (AppInfo) -> Boolean, onBadge: (AppInfo) -> Unit, onTap: (AppInfo, View) -> Unit, onHold: (AppInfo, View) -> Unit,
+             onAdd: (() -> Unit)? = null) {
         val ctx = root.context
         notch.x0 = notchX
         name.setText(title)
@@ -246,6 +258,14 @@ internal class FolderPanel(ctx: Context, private val rename: (String) -> Unit) {
             apps.addView(c.root)
             app to c
         }
+        if (onAdd != null) apps.addView(IconCell(ctx, look.neutral).apply {
+            root.layoutParams = GridLayout.LayoutParams().apply { width = cellWidth }
+            size(look.iconPx, look.nameSp, look.names, fixed = false)
+            icon.setImageDrawable(EmptyPlace(ctx, plus = true)); label.text = "Add"
+            this.badge.visibility = View.GONE
+            root.contentDescription = "Add applications to $title"
+            root.setOnClickListener { onAdd() }
+        }.root)
         if (list.isEmpty()) apps.minimumHeight = ctx.dp(64f)
     }
 }

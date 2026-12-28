@@ -196,6 +196,9 @@ class HomePaneDeviceTest {
 
     private fun onScreen(words: String) = nodes(inst.uiAutomation.rootInActiveWindow).any { it.text?.toString()?.contains(words) == true }
 
+    /** [frame], on the main thread already. */
+    private fun frame0(p: HomePanePage, id: String): View = p.field<Map<String, View>>("frames").getValue(id)
+
     /** A widget of the launcher's own, put on [p] as the picker does once Android has let it be added. */
     private fun addWidget(p: HomePanePage, cls: String) = main {
         val hosting = p.field<WidgetHosting>("hosting")
@@ -205,9 +208,9 @@ class HomePaneDeviceTest {
     }
 
     private fun addApps(vararg names: String) {
-        choose("Application")
+        choose("Applications")
         names.forEach { choose(it) }
-        choose("Done")
+        choose("Add ${names.size}")
         settle()
     }
 
@@ -250,10 +253,16 @@ class HomePaneDeviceTest {
         assertEquals(3, folder(p).apps.size)
         assertEquals(3, shown(p).size)
 
-        // Add, in the bar: an empty folder, and a widget
-        choose("Add"); choose("Folder"); settle()
+        // a tap on a free cell adds there: an empty folder, two cells by two; its sheet makes it an icon
+        tap(cell(p, 1, 0)); settle()
+        choose("Applications"); choose("New folder"); settle()
         val empty = shown(p).last()
-        assertEquals(HomePane.Kind.FOLDER, empty.kind); assertEquals(listOf(1, 0, 1, 1), place(empty))
+        assertEquals(HomePane.Kind.FOLDER, empty.kind); assertEquals(listOf(1, 0, 2, 2), place(empty))
+        assertTrue("its applications are on it", main { (frame0(p, empty.id) as WidgetFrame).hostView is HomeFolderTray })
+        repeat(2) { tap(middle(frame(p, empty.id))); settle() }
+        shot("05a-folder-sheet")
+        choose("Show as an icon"); settle()
+        assertEquals(listOf(1, 0, 1, 1), place(shown(p).first { it.id == empty.id }))
         addWidget(p, "BelleClockWidget"); settle()
         val wid = widget(p)
         assertTrue("a widget spans cells", wid.cols > 1)

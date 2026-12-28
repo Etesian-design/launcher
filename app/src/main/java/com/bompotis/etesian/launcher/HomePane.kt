@@ -10,7 +10,7 @@ import kotlin.math.abs
  * what it holds and the rules for changing it, as plain values (no Android: the unit tests use it as it is);
  * [HomePanePage] is the view.
  *
- * - Every item has a cell (column, row) and a size in cells; applications and folders are one cell, widgets any size.
+ * - Every item has a cell (column, row) and a size in cells; applications and shortcuts are one cell, widgets and folders any size.
  *   Two items never share a cell.
  * - Dropping an application on an application makes a folder of the two, on a folder puts it in. A Home view's
  *   folders are its own: nothing to do with the Applications view's.
@@ -25,7 +25,8 @@ import kotlin.math.abs
  * Stored in the "home_panes" preferences, one JSON text per view ("pane_<variant>"):
  * `{"items":[{"id":"1","type":"app","col":0,"row":0,"app":"package/class","up":"torch"},
  * {"id":"2","type":"folder","col":1,"row":0,"name":"Games","apps":["package/class"]},
- * {"id":"3","type":"widget","col":0,"row":1,"cols":4,"rows":2,"widget":12}]}`. Keys and item types this version
+ * {"id":"3","type":"widget","col":0,"row":1,"cols":4,"rows":2,"widget":12},
+ * {"id":"4","type":"shortcut","col":2,"row":0,"package":"package","shortcut":"id","name":"New tab"}]}`. Keys and item types this version
  * does not know are kept as they are.
  */
 object HomePane {
@@ -35,13 +36,18 @@ object HomePane {
     fun isKey(key: String) = KEY.matches(key)
 
     const val FOLDER_NAME = "Folder"
+    /** A new folder's width and height in cells. */
+    const val FOLDER_CELLS = 2
 
     fun load(ctx: android.content.Context, variant: Int): Pane =
         parse(ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getString(key(variant), null))
     fun save(ctx: android.content.Context, variant: Int, pane: Pane) =
         ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putString(key(variant), pane.serialise()).apply()
 
-    enum class Kind(val id: String) { APP("app"), FOLDER("folder"), WIDGET("widget"), OTHER("") }
+    enum class Kind(val id: String) { APP("app"), FOLDER("folder"), WIDGET("widget"), SHORTCUT("shortcut"), OTHER("");
+        /** An icon: it may have swipes of its own. */
+        val icon get() = this == APP || this == FOLDER || this == SHORTCUT
+    }
     enum class Dir(val id: String, val title: String) { UP("up", "Swipe up"), DOWN("down", "Swipe down") }
 
     /** The grid a view has on this screen. */
@@ -50,6 +56,7 @@ object HomePane {
     /**
      * One thing on a view. [app]: an application's component; [name] and [apps]: a folder's; [widget]: a widget's id,
      * with [pending] its provider while it waits for the user after a restore (as the Widgets views' cards do).
+     * [pkg] and [shortcut]: a shortcut's application and its id there, [name] what it is called ([HomeShortcuts]).
      * [raw]: the item as it was read, with whatever else it holds.
      */
     data class Item(
@@ -57,6 +64,7 @@ object HomePane {
         val app: String? = null, val name: String? = null, val apps: List<String> = emptyList(),
         val widget: Int = -1, val pending: String? = null,
         val up: HomeTarget? = null, val down: HomeTarget? = null,
+        val pkg: String? = null, val shortcut: String? = null,
         val raw: String = "{}",
     ) {
         val right get() = col + cols
@@ -72,7 +80,9 @@ object HomePane {
             o.put("id", id).put("type", kind.id).put("col", col).put("row", row)
             set("cols", cols.takeIf { it != 1 }); set("rows", rows.takeIf { it != 1 })
             set("app", app.takeIf { kind == Kind.APP })
-            set("name", name.takeIf { kind == Kind.FOLDER })
+            set("name", name.takeIf { kind == Kind.FOLDER || kind == Kind.SHORTCUT })
+            set("package", pkg.takeIf { kind == Kind.SHORTCUT })
+            set("shortcut", shortcut.takeIf { kind == Kind.SHORTCUT })
             set("apps", JSONArray(apps).takeIf { kind == Kind.FOLDER })
             set("widget", widget.takeIf { kind == Kind.WIDGET })
             set("pending", pending.takeIf { kind == Kind.WIDGET })
@@ -113,19 +123,54 @@ object HomePane {
             return null
         }
 
+        /** Where [cols] × [rows] goes when the user asked for the cell [near]: over it, else the next free place after it. */
+        private fun place(cols: Int, rows: Int, b: Board, near: Pair<Int, Int>?): Pair<Int, Int>? {
+            if (near == null) return firstFree(cols, rows, b)
+            val probe = Item("", Kind.OTHER, 0, 0, cols, rows)
+            for (r in 0 until rows) for (c in 0 until cols) {
+                val at = probe.copy(col = near.first - c, row = near.second - r)
+                if (free(at, b)) return at.col to at.row
+            }
+            for (n in near.second * b.grid.cols + near.first until b.grid.rows * b.grid.cols) {
+                val at = probe.copy(col = n % b.grid.cols, row = n / b.grid.cols)
+                if (free(at, b)) return at.col to at.row
+            }
+            return firstFree(cols, rows, b)
+        }
+
         /**
-         * [i] added at the first place it fits (its own cell is ignored; a widget wider or taller than the grid is cut
-         * to it). Null: no room.
+         * [i] added at the first place it fits, or at the cell [near] (its own cell is ignored; a widget wider or
+         * taller than the grid is cut to it). Null: no room.
          */
-        fun add(i: Item, b: Board): Pane? {
+        fun add(i: Item, b: Board, near: Pair<Int, Int>? = null): Pane? {
             val cols = i.cols.coerceIn(1, b.grid.cols); val rows = i.rows.coerceIn(1, b.grid.rows)
-            val (c, r) = firstFree(cols, rows, b) ?: return null
+            val (c, r) = place(cols, rows, b, near) ?: return null
             return copy(items = items + i.copy(col = c, row = r, cols = cols, rows = rows))
         }
 
-        fun addApp(component: String, b: Board) = add(Item(newId(), Kind.APP, 0, 0, app = component), b)
-        fun addFolder(b: Board, name: String = FOLDER_NAME) = add(Item(newId(), Kind.FOLDER, 0, 0, name = name), b)
-        fun addWidget(widget: Int, cols: Int, rows: Int, b: Board) = add(Item(newId(), Kind.WIDGET, 0, 0, cols, rows, widget = widget), b)
+        fun addApp(component: String, b: Board, near: Pair<Int, Int>? = null) = add(Item(newId(), Kind.APP, 0, 0, app = component), b, near)
+        /** A new folder is [FOLDER_CELLS] cells wide and tall, its applications in reach; where that has no room, an icon. */
+        fun addFolder(b: Board, name: String = FOLDER_NAME, apps: List<String> = emptyList(), near: Pair<Int, Int>? = null): Pane? {
+            val f = Item(newId(), Kind.FOLDER, 0, 0, FOLDER_CELLS, FOLDER_CELLS, name = name, apps = apps)
+            return add(f, b, near) ?: add(f.copy(cols = 1, rows = 1), b, near)
+        }
+        fun addWidget(widget: Int, cols: Int, rows: Int, b: Board, near: Pair<Int, Int>? = null) =
+            add(Item(newId(), Kind.WIDGET, 0, 0, cols, rows, widget = widget), b, near)
+        fun addShortcut(pkg: String, shortcut: String, name: String, b: Board, near: Pair<Int, Int>? = null) =
+            add(Item(newId(), Kind.SHORTCUT, 0, 0, name = name, pkg = pkg, shortcut = shortcut), b, near)
+
+        /** [folder] at [cells] × [cells], where it is or as near as it can be. Null: no room. */
+        fun sized(folder: String, cells: Int, b: Board): Pane? {
+            val f = item(folder) ?: return null
+            for (sy in listOf(1, -1)) for (sx in listOf(1, -1)) resize(folder, cells, cells, sx, sy, b)?.let { return it }
+            val rest = Board(b.grid, b.live - folder)
+            val (c, r) = place(cells, cells, rest, f.col to f.row) ?: return null
+            return replace(f.copy(col = c, row = r, cols = cells, rows = cells))
+        }
+
+        /** What [folder] holds. */
+        fun withApps(folder: String, apps: List<String>): Pane =
+            item(folder)?.takeIf { it.kind == Kind.FOLDER }?.let { replace(it.copy(apps = apps.distinct())) } ?: this
 
         fun remove(id: String) = copy(items = items.filter { it.id != id })
 
@@ -142,7 +187,7 @@ object HomePane {
             if (hit.isEmpty()) return Moved(replace(to), How.MOVED)
             val t = hit.singleOrNull() ?: return null
             if (it.kind == Kind.APP && t.kind == Kind.FOLDER)
-                return Moved(remove(id).replace(t.copy(apps = t.apps + it.app!!)), How.FOLDER_ADDED)
+                return Moved(remove(id).replace(t.copy(apps = (t.apps + it.app!!).distinct())), How.FOLDER_ADDED)
             if (it.kind == Kind.APP && t.kind == Kind.APP) {
                 val folder = Item(newId(), Kind.FOLDER, t.col, t.row, name = FOLDER_NAME, apps = listOf(t.app!!, it.app!!))
                 return Moved(copy(items = items.mapNotNull { o -> if (o.id == id) null else if (o.id == t.id) folder else o }), How.FOLDER_MADE)
@@ -181,7 +226,7 @@ object HomePane {
         }
 
         fun withSwipe(id: String, d: Dir, t: HomeTarget?): Pane {
-            val it = item(id)?.takeIf { it.kind == Kind.APP || it.kind == Kind.FOLDER } ?: return this
+            val it = item(id)?.takeIf { it.kind.icon } ?: return this
             return replace(if (d == Dir.UP) it.copy(up = t) else it.copy(down = t))
         }
 
@@ -206,11 +251,13 @@ object HomePane {
                 apps = i.optJSONArray("apps")?.let { l -> List(l.length()) { l.optString(it) }.filter { it.isNotEmpty() } }.orEmpty(),
                 widget = i.optInt("widget", -1), pending = i.optString("pending").takeIf { it.isNotEmpty() },
                 up = HomeTarget.of(i.optString("up")), down = HomeTarget.of(i.optString("down")),
+                pkg = i.optString("package").takeIf { it.isNotEmpty() }, shortcut = i.optString("shortcut").takeIf { it.isNotEmpty() },
                 raw = i.toString(),
             )
         }
         // an application with no component, a widget with no id: nothing this version can show or move
-        Pane(items.map { if ((it.kind == Kind.APP && it.app == null) || (it.kind == Kind.WIDGET && it.widget < 0)) it.copy(kind = Kind.OTHER) else it }, o.toString())
+        Pane(items.map { if ((it.kind == Kind.APP && it.app == null) || (it.kind == Kind.WIDGET && it.widget < 0) ||
+            (it.kind == Kind.SHORTCUT && (it.pkg == null || it.shortcut == null))) it.copy(kind = Kind.OTHER) else it }, o.toString())
     }.getOrDefault(Pane())
 
     /**
@@ -246,7 +293,7 @@ object HomePane {
      */
     fun target(item: Item?, d: Dir, empty: Map<Dir, HomeTarget>): HomeTarget? = when {
         item == null -> empty[d]
-        item.kind == Kind.APP || item.kind == Kind.FOLDER -> item.swipe(d)
+        item.kind.icon -> item.swipe(d)
         else -> null
     }
 }

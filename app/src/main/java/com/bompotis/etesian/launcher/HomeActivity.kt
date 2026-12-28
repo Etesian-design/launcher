@@ -827,7 +827,7 @@ open class HomeActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         widgets.values.forEach { it.onActivityResult(requestCode, resultCode) }
-        homes.values.forEach { it.onActivityResult(requestCode, resultCode) }
+        homes.values.forEach { it.onActivityResult(requestCode, resultCode, data) }
         deskWidgets?.onActivityResult(requestCode, resultCode)
     }
 }

@@ -144,7 +144,8 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         // The finger is still down: the views beside this one, and the pull to search, leave it alone.
         if (held != null) requestDisallowInterceptTouchEvent(true)
         menuDialog?.dismiss()
-        menuDialog = showAppMenu(context, app, cell, edit = if (app.user == me) ({ edit(app) }) else null, editHome = { setEditMode(true) })
+        menuDialog = showAppMenu(context, app, cell, edit = if (app.user == me) ({ edit(app) }) else null,
+            home = if (app.user == me && HomeAdd.views(context).isNotEmpty()) ({ HomeAdd.app(context, app.component.flattenToString()) }) else null, editHome = { setEditMode(true) })
     }
 
     /** The finger that opened a menu moves on: the menu goes, and the icon is dragged in edit mode as a hold always did. */

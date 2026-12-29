@@ -796,8 +796,7 @@ class SettingsActivity : AppCompatActivity() {
                     }
                     events.addPreference(this)
                 }
-            if (Offered.row(caps, "feeds_app")) list(events, Prefs.EVENTS_FEED_PICTURES, "Pictures in feeds", arrayOf("None", "Small, beside the text", "Large, under the text"),
-                arrayOf(Prefs.PICTURES_OFF, Prefs.PICTURES_SMALL, Prefs.PICTURES_LARGE), Prefs.PICTURES_OFF)
+            if (Offered.row(caps, "feeds_app")) switch(events, Prefs.EVENTS_FEED_PICTURES, "Pictures in feeds", "Posts that have a picture show it under their text", false)
             Preference(ctx).apply {
                 key = "page_sections"; title = "Order and layout"; isIconSpaceReserved = false; isPersistent = false
                 summary = "What comes first, groups of your own, and the layout of each section or application"

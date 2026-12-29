@@ -959,31 +959,27 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             setTextColor(N9.TEXT_SECONDARY); textSize = 12f; typeface = N9.FONT
         }
         private var item: Feeds.Item? = null
-        private fun picture() = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP; visibility = GONE; contentDescription = "Picture"
-        }
-        /** The post's picture (Settings → Events → Pictures in feeds): a squircle beside the text, or wide under it. */
-        private val small = picture().apply { IconFactory.clipView(this) }
-        private val large = picture().apply {
-            outlineProvider = object : android.view.ViewOutlineProvider() {
-                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(8f).toFloat())
-            }
-            clipToOutline = true
+        /** The post's picture (Settings → Events → Pictures in feeds) as Glance shows its stories': the width of the screen, 16:9. */
+        private val picture = object : ImageView(ctx) {
+            init { scaleType = ScaleType.CENTER_CROP; visibility = GONE; contentDescription = "Picture" }
+            override fun onMeasure(w: Int, h: Int) { val width = MeasureSpec.getSize(w); setMeasuredDimension(width, width * 9 / 16) }
         }
 
         init {
             id = R.id.feed_post
-            orientation = HORIZONTAL
-            setPadding(dp(16f), dp(10f), dp(16f), dp(12f))
-            addView(icon, LayoutParams(dp(56f), dp(56f)).apply { marginEnd = dp(14f) })
+            orientation = VERTICAL
+            setPadding(0, dp(10f), 0, dp(12f))
             addView(LinearLayout(ctx).apply {
-                orientation = VERTICAL
-                addView(title)
-                addView(text)
-                addView(large, LayoutParams(LayoutParams.MATCH_PARENT, dp(170f)).apply { topMargin = dp(8f) })
-                addView(meta, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f) })
-            }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            addView(small, LayoutParams(dp(76f), dp(76f)).apply { marginStart = dp(12f); topMargin = dp(4f) })
+                setPadding(dp(16f), 0, dp(16f), 0)
+                addView(icon, LayoutParams(dp(56f), dp(56f)).apply { marginEnd = dp(14f) })
+                addView(LinearLayout(ctx).apply {
+                    orientation = VERTICAL
+                    addView(title)
+                    addView(text)
+                    addView(meta, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f) })
+                }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            })
+            addView(picture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10f) })
             setOnClickListener {
                 val i = item ?: return@setOnClickListener
                 if (dismissMode) feedMenu(i) else runCatching { context.startActivity(Feeds.openItem(i.id, i.link, feedUrl = null)) }
@@ -998,14 +994,10 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             meta.text = if (DateUtils.isToday(item.time)) DateFormat.getTimeFormat(context).format(java.util.Date(item.time))
                 else DateUtils.formatDateTime(context, item.time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
             icon.setImageDrawable(Feeds.feedIcon(context))
-            small.visibility = GONE; large.visibility = GONE; small.setImageDrawable(null); large.setImageDrawable(null)
-            val (view, px) = when (Prefs.eventsFeedPictures(context)) {
-                Prefs.PICTURES_SMALL -> small to dp(76f)
-                Prefs.PICTURES_LARGE -> large to dp(170f)
-                else -> return
-            }
-            fun show(b: android.graphics.Bitmap) { view.setImageBitmap(b); view.visibility = VISIBLE }
-            FeedPicture.get(context, item, px) { b -> if (this.item === item) show(b) }?.let(::show)
+            picture.visibility = GONE; picture.setImageDrawable(null)
+            if (!Prefs.eventsFeedPictures(context)) return
+            fun show(b: android.graphics.Bitmap) { picture.setImageBitmap(b); picture.visibility = VISIBLE }
+            FeedPicture.get(context, item, list.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) { b -> if (this.item === item) show(b) }?.let(::show)
         }
     }
 

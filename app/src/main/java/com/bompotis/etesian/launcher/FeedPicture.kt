@@ -34,7 +34,7 @@ object FeedPicture {
                 val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
                 var sample = 1
-                while (minOf(size.outWidth, size.outHeight) / (sample * 2) >= px) sample *= 2
+                while (size.outWidth / (sample * 2) >= px) sample *= 2
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
             }.getOrNull()
             main.post {

@@ -245,12 +245,9 @@ object Prefs {
     const val TAP_APP = "app"
     fun eventsGroupTap(ctx: Context) = of(ctx).getString(EVENTS_GROUP_TAP, TAP_EXPAND) ?: TAP_EXPAND
 
-    /** The pictures of feed posts: none (as on the N9), small beside the text, or large under it. */
-    const val EVENTS_FEED_PICTURES = "events_feed_pictures"
-    const val PICTURES_OFF = "off"
-    const val PICTURES_SMALL = "small"
-    const val PICTURES_LARGE = "large"
-    fun eventsFeedPictures(ctx: Context) = of(ctx).getString(EVENTS_FEED_PICTURES, PICTURES_OFF) ?: PICTURES_OFF
+    /** Feed posts show their pictures under the text, the width of the screen; off, as on the N9. */
+    const val EVENTS_FEED_PICTURES = "events_feed_pictures_shown"
+    fun eventsFeedPictures(ctx: Context) = of(ctx).getBoolean(EVENTS_FEED_PICTURES, false)
     fun iconPack(ctx: Context) = of(ctx).getString(ICON_PACK, defaultIconPack(ctx))!!
     /** Meeye when the ROM has it (it is preinstalled), else none. */
     fun defaultIconPack(ctx: Context) =

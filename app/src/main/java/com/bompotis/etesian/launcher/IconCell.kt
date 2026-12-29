@@ -82,9 +82,7 @@ internal class IconCell(ctx: Context, neutral: Boolean = false) {
         v.text = text
         v.contentDescription = if (dot) "New notifications" else "$text notifications"
         // A black rim keeps it apart from a light icon.
-        v.background = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = ctx.dp(11f).toFloat(); setColor(N9.ACCENT); setStroke(ctx.dp(1.5f), N9.BACKGROUND)
-        }
+        v.background = SquircleBox(N9.ACCENT, N9.BACKGROUND, ctx.dp(1.5f).toFloat())
         v.minWidth = ctx.dp(if (dot) 14f else 22f); v.minimumWidth = v.minWidth
         v.minHeight = ctx.dp(if (dot) 14f else 22f); v.minimumHeight = v.minHeight
         v.setPadding(if (dot) 0 else ctx.dp(6f), 0, if (dot) 0 else ctx.dp(6f), 0)

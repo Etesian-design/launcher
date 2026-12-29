@@ -384,9 +384,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(px(9f), px(3f), px(9f), px(3f))
-            background = GradientDrawable().apply {
-                setColor(if (combo) 0xFF3A3B40.toInt() else 0xFF26272A.toInt()); cornerRadius = px(99f).toFloat(); setStroke(px(1f), 0xFF47484C.toInt())
-            }
+            background = SquircleBox(if (combo) 0xFF3A3B40.toInt() else 0xFF26272A.toInt(), 0xFF47484C.toInt(), px(1f).toFloat())
             contentDescription = desc
             addView(TextView(context).apply {
                 text = a.title; textSize = 12f; typeface = N9.FONT; setSingleLine(true)

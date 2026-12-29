@@ -134,7 +134,7 @@ class AiAsk(context: Context, private val name: String, private val open: (() ->
             set(v) {
                 field = v
                 mark.visibility = if (v) VISIBLE else GONE
-                background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat(); if (v) setColor(AiLook.ACCENT) else setStroke(dp(2f), 0xFFB9B9B9.toInt()) }
+                background = if (v) SquircleBox(AiLook.ACCENT) else SquircleBox(0, 0xFFB9B9B9.toInt(), dp(2f).toFloat())
             }
     }
 }

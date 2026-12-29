@@ -845,7 +845,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             gravity = Gravity.CENTER
             minWidth = dp(24f)
             setPadding(dp(7f), dp(1f), dp(7f), dp(1f))
-            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat(); setColor(N9.ACCENT) }
+            background = SquircleBox(N9.ACCENT)
         }
         private val body = TextView(ctx).apply {
             setTextColor(N9.TEXT_SECONDARY); textSize = 14f; typeface = N9.FONT

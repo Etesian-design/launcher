@@ -123,10 +123,7 @@ class PrivateCodeActivity : Activity() {
         val n = input.text.length
         repeat(maxOf(4, n)) { i ->
             dots.addView(View(this).apply {
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    if (i < n) setColor(N9.TEXT) else { setColor(0); setStroke(dp(2f), 0xFF8A8A8A.toInt()) }
-                }
+                background = if (i < n) SquircleBox(N9.TEXT) else SquircleBox(0, 0xFF8A8A8A.toInt(), dp(2f).toFloat())
             }, LinearLayout.LayoutParams(dp(14f), dp(14f)).apply { marginStart = dp(5f); marginEnd = dp(5f) })
         }
         dots.contentDescription = "Code: $n digits"

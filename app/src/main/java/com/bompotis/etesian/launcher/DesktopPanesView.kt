@@ -93,7 +93,7 @@ class DesktopPanesView(ctx: Context) : LinearLayout(ctx) {
         addView(TextView(ctx).apply {
             text = "Back to defaults"; textSize = 14f; setTextColor(N9.TEXT); typeface = N9.FONT
             setPadding(px(16f), px(8f), px(16f), px(8f))
-            background = GradientDrawable().apply { setColor(0xFF26272A.toInt()); cornerRadius = px(99f).toFloat(); setStroke(px(1f), 0xFF47484C.toInt()) }
+            background = SquircleBox(0xFF26272A.toInt(), 0xFF47484C.toInt(), px(1f).toFloat())
             setOnClickListener { save(listOf(DesktopPanes.EVENTS, DesktopPanes.WINDOWS, DesktopPanes.APPS)) }
         }, LayoutParams(-2, -2).apply { topMargin = px(14f) })
         refresh()
@@ -131,7 +131,7 @@ class DesktopPanesView(ctx: Context) : LinearLayout(ctx) {
     private fun chip(p: DesktopPanes.Pane) = LinearLayout(context).apply {
         orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         setPadding(px(10f), px(6f), px(12f), px(6f))
-        background = GradientDrawable().apply { setColor(0xFF26272A.toInt()); cornerRadius = px(99f).toFloat(); setStroke(px(1f), 0xFF47484C.toInt()) }
+        background = SquircleBox(0xFF26272A.toInt(), 0xFF47484C.toInt(), px(1f).toFloat())
         contentDescription = "Add ${p.title}"
         addView(ImageView(context).apply { setImageResource(p.icon); setColorFilter(N9.TEXT) }, LayoutParams(px(18f), px(18f)))
         addView(TextView(context).apply { text = p.title; textSize = 13f; setTextColor(N9.TEXT); typeface = N9.FONT; setPadding(px(6f), 0, 0, 0) })

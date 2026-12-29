@@ -23,7 +23,7 @@ object Today {
 
     fun on(ctx: Context) = Extras.on(ctx, Extras.TODAY)
     fun shown(ctx: Context): Set<String> =
-        (Settings.Secure.getString(ctx.contentResolver, KEY_ITEMS) ?: ALL.joinToString(",") { it.first }).split(',').map { it.trim() }.toSet()
+        (EventsOptions.get(ctx, KEY_ITEMS) ?: ALL.joinToString(",") { it.first }).split(',').map { it.trim() }.toSet()
 
     fun items(ctx: Context, agenda: List<Agenda.Entry>): List<Item> {
         val show = shown(ctx)

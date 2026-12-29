@@ -65,15 +65,22 @@ object Extras {
         Extra(STATUS_NOTIFICATIONS, "Notifications in the status menu", "A Notifications block to add to the status menu, from all apps or the ones you pick"),
     )
 
+    /**
+     * The switches only the launcher itself obeys: where it is an ordinary app and Android's store refuses the write,
+     * they are kept in its own settings ([EventsOptions.set]) and work all the same.
+     */
+    val OWN = setOf(ACTIONS, INLINE_REPLY, GHOST_ROWS, PRIORITY, TODAY)
+
     fun key(name: String) = ALL.first { it.name == name }.key
 
     /** On: switched on, on an install where it can do anything ([Offered.extra]); elsewhere it is off, whatever is stored. */
-    fun on(ctx: Context, name: String) = Settings.Secure.getInt(ctx.contentResolver, key(name), 0) == 1 &&
+    fun on(ctx: Context, name: String) = (if (name in OWN) EventsOptions.get(ctx, key(name)) == "1"
+        else Settings.Secure.getInt(ctx.contentResolver, key(name), 0) == 1) &&
         Offered.extra(Capabilities.of(ctx), name)
 
     fun set(ctx: Context, name: String, value: Boolean) {
-        // Android refuses the write where the launcher is an ordinary app; no switch is shown there.
-        runCatching { Settings.Secure.putInt(ctx.contentResolver, key(name), if (value) 1 else 0) }
+        // Android refuses the write where the launcher is an ordinary app; no switch but [OWN] is shown there.
+        if (name in OWN) EventsOptions.set(ctx, key(name), if (value) "1" else "0") else runCatching { Settings.Secure.putInt(ctx.contentResolver, key(name), if (value) 1 else 0) }
         if (name == SHARE) ShareActivity.sync(ctx)
     }
 

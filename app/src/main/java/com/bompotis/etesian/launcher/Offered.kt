@@ -35,20 +35,19 @@ object Offered {
         "Networks" to "sharing", "Priority people" to "priority", "Dismissed notifications" to "dismissed",
         "Feeds" to "feeds", "Feeds shown in Events" to "feeds", "Notifications shown as feeds" to "feeds",
         "Connections" to "feeds", "Desktop menu" to "desktop", "Backup and restore" to "backup",
-        "Hidden applications" to "hidden")
+        "Hidden applications" to "hidden",
+        "Order and layout" to "sections", "Applications with their own layout" to "sections")
 
     /** What a category needs; one not listed needs nothing. */
     private val CATEGORY_NEEDS: Map<String, List<Can>> = mapOf(
         "Swipes on the home screen" to listOf(Can.SYSTEM_GESTURES),
-        // Kept in the system's store, for the other Etesian apps to follow.
-        "Backgrounds" to listOf(Can.ETESIAN_SETTINGS), "Home wallpaper" to listOf(Can.ETESIAN_SETTINGS),
         "Single hand mode" to listOf(Can.SYSTEM_GESTURES, Can.ETESIAN_SYSTEM),
         "Breeze" to listOf(Can.SYSTEM_GESTURES), "Breeze gestures" to listOf(Can.SYSTEM_GESTURES),
         "Breeze shortcuts" to listOf(Can.SYSTEM_GESTURES), "Breeze widgets" to listOf(Can.SYSTEM_GESTURES),
         "Notifications on the lock screen" to listOf(Can.ETESIAN_SYSTEM), "Standby screen" to listOf(Can.ETESIAN_SYSTEM, Can.SLEEP),
         "Under the clock" to listOf(Can.ETESIAN_SYSTEM),
         "Toolbar" to listOf(Can.ETESIAN_SYSTEM),
-        "Today" to listOf(Can.ETESIAN_SETTINGS), "Over apps" to listOf(Can.ETESIAN_SYSTEM),
+        "Over apps" to listOf(Can.ETESIAN_SYSTEM),
         // The status menu opens from the status bar, which is the system's.
         "Status menu" to listOf(Can.SYSTEM_GESTURES, Can.ETESIAN_SETTINGS),
         "Arranging" to listOf(Can.SYSTEM_GESTURES),
@@ -58,7 +57,6 @@ object Offered {
         "Emergency contacts" to listOf(Can.ETESIAN_SYSTEM),
         "Share sheet" to listOf(Can.ETESIAN_SYSTEM),
         "Networks" to listOf(Can.WIFI_PASSWORD, Can.ETESIAN_SETTINGS),
-        "Priority people" to listOf(Can.ETESIAN_SETTINGS), "Dismissed notifications" to listOf(Can.ETESIAN_SETTINGS),
         "Feeds" to listOf(Can.FEEDS_APP), "Feeds shown in Events" to listOf(Can.FEEDS_APP), "Connections" to listOf(Can.FEEDS_APP),
         "Desktop menu" to listOf(Can.SYSTEM_GESTURES),
     )
@@ -97,7 +95,7 @@ object Offered {
         "quick_mobile",
         "quick_brightness")
 
-    /** What each of the switches kept in the system's store needs ([Extras]); all of them need that store. */
+    /** What each of the switches kept in the system's store needs ([Extras]); all but [Extras.OWN] need that store. */
     private val EXTRA_NEEDS: Map<String, List<Can>> = mapOf(
         Extras.STATUS_MENU to listOf(Can.SYSTEM_GESTURES), Extras.MUSIC to listOf(Can.SYSTEM_GESTURES),
         Extras.STATUS_NOTIFICATIONS to listOf(Can.SYSTEM_GESTURES), Extras.MODES to listOf(Can.SYSTEM_GESTURES, Can.MODES),
@@ -111,7 +109,7 @@ object Offered {
     )
 
     /** Whether the switch [name] ([Extras]) can do anything here: its row shows, and it counts as on, only then. */
-    fun extra(c: Capabilities, name: String) = c.can(Can.ETESIAN_SETTINGS) && EXTRA_NEEDS[name].orEmpty().all(c::can)
+    fun extra(c: Capabilities, name: String) = (name in Extras.OWN || c.can(Can.ETESIAN_SETTINGS)) && EXTRA_NEEDS[name].orEmpty().all(c::can)
 
     /** The switches that show, as [Extras.ALL] orders them. */
     fun extras(c: Capabilities) = Extras.ALL.map { it.name }.filter { extra(c, it) }
@@ -132,13 +130,16 @@ object Offered {
     const val GRANT_SYSTEM_SETTINGS = "grant_system_settings"
     const val GRANT_SILENCE = "grant_silence"
     const val GRANT_USAGE = "grant_usage"
+    const val GRANT_CALENDAR = "grant_calendar"
+    const val GRANT_CONTACTS = "grant_contacts"
 
     /**
      * System → the rows that open Android's own pages. Notification access is always there. The others are for what an
      * ordinary install must be allowed by the user, and show until it is; the ROM has all of it from the start.
-     * [usageAccess]: whether Android's usage access is allowed (AppRepository.usageAccess).
+     * [usageAccess]: whether Android's usage access is allowed (AppRepository.usageAccess); [calendar] and [contacts]:
+     * whether the launcher may read them.
      */
-    fun grants(c: Capabilities, usageAccess: Boolean) = listOfNotNull(
+    fun grants(c: Capabilities, usageAccess: Boolean, calendar: Boolean = true, contacts: Boolean = true) = listOfNotNull(
         Grant(GRANT_SWIPES, "Swipe gestures and live previews", "Turn on “Etesian swipe gestures” in Accessibility")
             .takeIf { !c.can(Can.SYSTEM_GESTURES) },
         Grant(GRANT_NOTIFICATIONS, "Notification access", "Lets the Events view show your notifications"),
@@ -148,6 +149,8 @@ object Offered {
             .takeIf { !c.can(Can.SILENCE) },
         Grant(GRANT_USAGE, "Usage access", "Lets Last opened and Most used count every application, and the Data tracker widget count mobile data")
             .takeIf { !usageAccess },
+        Grant(GRANT_CALENDAR, "Calendar access", "Under Permissions: lets the Events view show today's entries").takeIf { !calendar },
+        Grant(GRANT_CONTACTS, "Contacts access", "Under Permissions: lets Priority people and birthdays work").takeIf { !contacts },
     )
 
     // ----- gestures -----

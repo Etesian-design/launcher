@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
-import android.provider.Settings
 
 /**
  * Android extras → Priority people (story Phone v2, state priority): priority is per contact, not
@@ -22,12 +21,12 @@ object Priority {
     private val cache = mutableMapOf<String, Long>()
 
     fun on(ctx: Context) = Extras.on(ctx, Extras.PRIORITY)
-    fun ids(ctx: Context): Set<Long> = Settings.Secure.getString(ctx.contentResolver, KEY).orEmpty()
+    fun ids(ctx: Context): Set<Long> = EventsOptions.get(ctx, KEY).orEmpty()
         .split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
     fun isPriority(ctx: Context, id: Long) = id in ids(ctx)
     fun set(ctx: Context, id: Long, on: Boolean) {
         val s = ids(ctx).toMutableSet().apply { if (on) add(id) else remove(id) }
-        runCatching { Settings.Secure.putString(ctx.contentResolver, KEY, s.joinToString(",")) }
+        EventsOptions.set(ctx, KEY, s.joinToString(","))
     }
 
     private fun can(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED

@@ -38,6 +38,13 @@ object EventsClassifier {
         return defaultSection(e.category, e.importance, EventsOptions.otherToFeed(ctx))
     }
 
+    /** The section [e] is in, by its key: a group of the user's ([EventsSections]), or what [classify] says. */
+    fun place(ctx: Context, e: EventItem, groups: List<EventsSections.Group> = EventsSections.groups(ctx)): String {
+        val p = prefs(ctx)
+        val key = p.getString(channelKey(e), null) ?: p.getString(e.pkg, null)
+        return groups.firstOrNull { it.id == key }?.id ?: classify(ctx, e).key
+    }
+
     /**
      * Where an ongoing notification goes by the user's choice: Low priority, or nowhere at all (Hidden). Null: with the
      * other ongoing ones, where Settings → Events puts them; what kind of notification it is does not matter there.
@@ -67,14 +74,17 @@ object EventsClassifier {
     }
 
     /** Files every notification from [e]'s app, or only its channel, under [section]. */
-    fun assign(ctx: Context, e: EventItem, section: Section, wholeApp: Boolean) {
+    fun assign(ctx: Context, e: EventItem, section: Section, wholeApp: Boolean) = assign(ctx, e, section.key, wholeApp)
+
+    /** The same, for a section or a group of the user's by its key. */
+    fun assign(ctx: Context, e: EventItem, place: String, wholeApp: Boolean) {
         prefs(ctx).edit().apply {
             if (wholeApp) {
                 // A whole-app choice replaces earlier per-channel choices for that app.
                 prefs(ctx).all.keys.filter { it.startsWith("${e.pkg}|") }.forEach { remove(it) }
-                putString(e.pkg, section.key)
+                putString(e.pkg, place)
             } else {
-                putString(channelKey(e), section.key)
+                putString(channelKey(e), place)
             }
         }.apply()
     }
@@ -90,6 +100,11 @@ object EventsClassifier {
         Section.entries.firstOrNull { it.key == v && it in sections }?.let { Filed(k, it) }
     }
 
+    /** Everything filed under the section or group [place] goes back to where Etesian would put it. */
+    fun forget(ctx: Context, place: String) = prefs(ctx).edit().apply {
+        prefs(ctx).all.filterValues { it == place }.keys.forEach { remove(it) }
+    }.apply()
+
     /** Files the app or channel [key] under [section]; null: back to where Etesian would put it. */
     fun set(ctx: Context, key: String, section: Section?) = prefs(ctx).edit().apply {
         if (section == null) remove(key) else putString(key, section.key)
@@ -102,7 +117,9 @@ object EventsClassifier {
     /** How a section lays out its notifications (see Prefs.eventsStyle). */
     enum class Style(val key: String, val title: String) {
         GROUPED("grouped", "Grouped per app"),
-        INDIVIDUAL("individual", "Each one separately"),
+        LINES("lines", "Grouped per app, one line each"),
+        INDIVIDUAL("individual", "Timeline, each one separately"),
+        LINE("line", "Timeline, one line each"),
         CARD("card", "One card per app (Android)"),
         STACK("stack", "Stacked cards (iPhone)"),
     }

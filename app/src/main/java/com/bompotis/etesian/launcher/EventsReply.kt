@@ -46,7 +46,7 @@ object EventsReply {
             if (text.isEmpty()) return
             val fill = Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             RemoteInput.addResultsToIntent(arrayOf(input), fill, Bundle().apply { putCharSequence(input.resultKey, text) })
-            runCatching { action.actionIntent.send(ctx, 0, fill) }
+            action.actionIntent.run(ctx, fill)
             d.dismiss()
         }
         field.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { send(); true } else false }
@@ -91,4 +91,17 @@ object EventsReply {
         d.show()
         field.requestFocus()
     }
+}
+
+/**
+ * Presses a notification, or one of its buttons; false when it could not be. Many lead to an activity of their
+ * application (Messaging's Reply sends the text from one), which Android starts only when the sender lends its own
+ * right to: the user has just pressed it in the launcher.
+ */
+fun android.app.PendingIntent.run(ctx: Context, fill: Intent? = null): Boolean {
+    val o = android.app.ActivityOptions.makeBasic()
+    if (android.os.Build.VERSION.SDK_INT >= 34) o.setPendingIntentBackgroundActivityStartMode(
+        if (android.os.Build.VERSION.SDK_INT >= 36) android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+        else @Suppress("DEPRECATION") android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+    return runCatching { send(ctx, 0, fill, null, null, null, o.toBundle()) }.isSuccess
 }

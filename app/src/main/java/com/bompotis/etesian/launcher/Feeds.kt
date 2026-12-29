@@ -30,6 +30,8 @@ object Feeds {
         val id: String,
         /** Opened (or marked read) in the app: gone from Events, no orange dot on the widgets. */
         val read: Boolean = false,
+        /** Where the Feeds app has the post's picture ([FeedPicture]); empty without one. */
+        val picture: String = "",
     )
 
     const val PACKAGE = "com.bompotis.etesian.feeds"
@@ -76,9 +78,11 @@ object Feeds {
                     val fu = col("feedUrl"); val ft = col("feedTitle"); val t = col("title"); val s = col("summary")
                     val l = col("link"); val d = col("time"); val id = col("id")
                     val r = c.getColumnIndex("read")  // -1 from an older Feeds app
+                    val pic = c.getColumnIndex("picture")
                     buildList {
                         while (c.moveToNext()) add(Item(c.getString(fu), c.getString(ft), c.getString(t),
-                            c.getString(s), c.getString(l), c.getLong(d), c.getString(id), r >= 0 && c.getInt(r) == 1))
+                            c.getString(s), c.getString(l), c.getLong(d), c.getString(id), r >= 0 && c.getInt(r) == 1,
+                            if (pic >= 0) c.getString(pic).orEmpty() else ""))
                     }
                 }
             }.getOrNull().orEmpty()

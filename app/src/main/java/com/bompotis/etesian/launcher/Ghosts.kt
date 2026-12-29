@@ -2,7 +2,6 @@ package com.bompotis.etesian.launcher
 
 import android.app.PendingIntent
 import android.content.Context
-import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -32,14 +31,14 @@ object Ghosts {
     private var suppressUntil = 0L
 
     fun on(ctx: Context) = Extras.on(ctx, Extras.GHOST_ROWS)
-    fun big(ctx: Context) = Settings.Secure.getString(ctx.contentResolver, KEY_SIZE) == "big"
+    fun big(ctx: Context) = EventsOptions.get(ctx, KEY_SIZE) == "big"
     fun rows(ctx: Context): Float {
-        val r = Settings.Secure.getString(ctx.contentResolver, KEY_ROWS)?.toFloatOrNull() ?: 2.5f
+        val r = EventsOptions.get(ctx, KEY_ROWS)?.toFloatOrNull() ?: 2.5f
         // 0.5 only exists for big rows.
         return if (r < 1f && !big(ctx)) 1f else r.coerceIn(0.5f, 3f)
     }
     /** Hours; 0 = forever. Fractions are allowed (device tests). */
-    fun keepHours(ctx: Context) = Settings.Secure.getString(ctx.contentResolver, KEY_KEEP)?.toFloatOrNull() ?: 24f
+    fun keepHours(ctx: Context) = EventsOptions.get(ctx, KEY_KEEP)?.toFloatOrNull() ?: 24f
 
     private fun load(ctx: Context): MutableList<Ghost> = cache ?: run {
         val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("list", "[]")
@@ -85,13 +84,7 @@ object Ghosts {
 
     /** Opens it like the original: its own tap action while we have it, else the app. */
     fun open(ctx: Context, g: Ghost) {
-        val pi = g.intent
-        if (pi != null) {
-            val opts = android.app.ActivityOptions.makeBasic()
-            if (android.os.Build.VERSION.SDK_INT >= 36) opts.setPendingIntentBackgroundActivityStartMode(
-                android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS)
-            if (runCatching { pi.send(ctx, 0, null, null, null, null, opts.toBundle()) }.isSuccess) return
-        }
+        if (g.intent?.run(ctx) == true) return
         ctx.packageManager.getLaunchIntentForPackage(g.pkg)?.let {
             runCatching { ctx.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }

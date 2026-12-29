@@ -69,6 +69,7 @@ class SettingsActivity : AppCompatActivity() {
             Section("dismissed", "Dismissed notifications", "", 0, main = false),
             Section("feeds", "Feeds", "", 0, main = false),
             Section("hidden", "Hidden applications", "", 0, main = false),
+            Section("sections", "Order and layout", "", 0, main = false),
         )
         /** Pages that start with a live preview of what their settings change. */
         val PREVIEWS = setOf("apps", "events", "status", "open", "lock", "emergency", "sharing", "priority", "dismissed")
@@ -368,6 +369,60 @@ class SettingsActivity : AppCompatActivity() {
             N9Sheet.show(ctx, items, title = title, label = "Breeze item")
         }
 
+        /** Order and layout: the sections in order, each with its layout; the user's groups; applications apart from them. */
+        private fun fillSections(cat: PreferenceCategory, apps: PreferenceCategory, shown: Boolean) {
+            if (!shown) return
+            val ctx = cat.context
+            cat.removeAll(); apps.removeAll()
+            fun again() = fillSections(cat, apps, true)
+            fun row(into: PreferenceCategory, title: String, summary: String?, click: () -> Unit) = Preference(ctx).apply {
+                this.title = title; this.summary = summary; isIconSpaceReserved = false; isPersistent = false
+                setOnPreferenceClickListener { click(); true }
+                into.addPreference(this)
+            }
+            val keys = EventsSections.order(ctx)
+            val groups = EventsSections.groups(ctx).associateBy { it.id }
+            val calendar = EventsClassifier.Section.CALENDAR.key; val low = EventsClassifier.Section.LOW.key
+            fun layoutOf(key: String): Pair<List<String>, List<EventsClassifier.Style>> =
+                if (key == calendar) listOf("Time and title", "One line each, small") to listOf(EventsClassifier.Style.GROUPED, EventsClassifier.Style.LINE)
+                else EventsClassifier.Style.entries.let { s -> s.map { it.title } to s }
+            fun layoutName(key: String) = layoutOf(key).let { (names, styles) -> names[styles.indexOf(Prefs.eventsStyle(ctx, key)).coerceAtLeast(0)] }
+            fun chooseLayout(key: String, title: String) {
+                val (names, styles) = layoutOf(key)
+                N9Sheet.choose(ctx, "$title: layout", names, styles.indexOf(Prefs.eventsStyle(ctx, key)).coerceAtLeast(0)) {
+                    Prefs.of(ctx).edit().putString(Prefs.eventsStyleKey(key), styles[it].key).apply(); again()
+                }
+            }
+            keys.forEachIndexed { i, key ->
+                val title = EventsSections.title(ctx, key)
+                row(cat, title, layoutName(key)) {
+                    fun move(to: Int) { EventsSections.setOrder(ctx, keys.toMutableList().apply { add(to, removeAt(i)) }); again() }
+                    N9Sheet.show(ctx, listOfNotNull(
+                        N9Sheet.Item("Move up") { move(i - 1) }.takeIf { i > 0 },
+                        N9Sheet.Item("Move down") { move(i + 1) }.takeIf { i < keys.size - 1 },
+                        N9Sheet.Item("Layout\u2026", layoutName(key)) { chooseLayout(key, title) },
+                        groups[key]?.let { g -> N9Sheet.Item("Rename") { NameSheet.ask(ctx, "Name of the group", g.name) { EventsSections.rename(ctx, g.id, it); again() } } },
+                        groups[key]?.let { g -> N9Sheet.Item("Remove", "What is in it goes back to where it was") { EventsSections.remove(ctx, g.id); again() } },
+                    ), title = title, label = "Section")
+                }
+            }
+            row(cat, EventsClassifier.Section.LOW.title, "Always last, folded \u00b7 ${layoutName(low)}") { chooseLayout(low, EventsClassifier.Section.LOW.title) }
+            row(cat, "Add a group", "A section of your own. Put applications in it from Events: long-press, tap a notification, Show under") {
+                NameSheet.ask(ctx, "New group") { EventsSections.add(ctx, it); again() }
+            }
+            val pm = ctx.packageManager
+            fun label(pkg: String) = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+            val own = Prefs.eventsAppStyles(ctx)
+            own.entries.sortedBy { label(it.key).lowercase() }.forEach { (pkg, style) ->
+                row(apps, label(pkg), style.title) { EventsPage.appLayout(ctx, pkg, label(pkg)) { again() } }
+            }
+            row(apps, "Add an application", if (own.isEmpty()) "Its notifications in a layout of their own, whatever the section has" else null) {
+                val all = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                    .map { it.activityInfo.packageName }.distinct().filter { it !in own }.map { it to label(it) }.sortedBy { it.second.lowercase() }
+                N9Sheet.choose(ctx, "Application", all.map { it.second }, -1) { i -> EventsPage.appLayout(ctx, all[i].first, all[i].second) { again() } }
+            }
+        }
+
         /** Breeze's menu shows this many buttons (BreezeMenu.MAX_BUTTONS, in the platform sources). */
         private val platformMenuMax = 5
 
@@ -378,6 +433,13 @@ class SettingsActivity : AppCompatActivity() {
                 if (p is androidx.preference.PreferenceGroup) find(p, title)?.let { return it }
             }
             return null
+        }
+
+        /** The answer to "Show today's calendar": allowed, its row goes; refused for good, Android's page has the switch. */
+        private val askCalendar = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+            if (ok) findPreference<Preference>("calendar_access")?.isVisible = false
+            else if (!shouldShowRequestPermissionRationale(android.Manifest.permission.READ_CALENDAR))
+                runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${SharedPrefsProvider.LAUNCHER}"))) }
         }
 
         /** Which background ("light"/"dark") the picture being picked is for. */
@@ -392,7 +454,7 @@ class SettingsActivity : AppCompatActivity() {
                 val ok = Backgrounds.setImage(ctx, kind, uri)
                 // A home wallpaper picked straight from the mode choice is also switched on.
                 val home = kind == Backgrounds.HOME_SCROLL_KIND || Backgrounds.PAGES.any { it.first == kind }
-                if (ok && home) runCatching { android.provider.Settings.Secure.putInt(ctx.contentResolver, Backgrounds.setting(kind), 1) }
+                if (ok && home) EventsOptions.set(ctx, Backgrounds.setting(kind), 1.toString())
                 activity?.runOnUiThread {
                     if (ok && home) findPreference<ListPreference>("bg_$kind")?.value = "1"
                     android.widget.Toast.makeText(ctx, if (ok) "Wallpaper set" else "Couldn't use that picture",
@@ -420,11 +482,11 @@ class SettingsActivity : AppCompatActivity() {
                 isIconSpaceReserved = false
                 entries = labels
                 entryValues = Array(labels.size) { it.toString() }
-                value = android.provider.Settings.Secure.getInt(cr, setting, 0).toString()
+                value = Backgrounds.choice(ctx, setting, 0).toString()
                 summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
                 setOnPreferenceChangeListener { _, v ->
                     val n = (v as String).toInt()
-                    runCatching { android.provider.Settings.Secure.putInt(cr, setting, n) }
+                    EventsOptions.set(ctx, setting, n.toString())
                     refresh(n)
                     if (n == wallpaperValue && !Backgrounds.hasImage(ctx, kind)) {
                         pickingFor = kind; pickImage.launch(arrayOf("image/*"))
@@ -452,12 +514,12 @@ class SettingsActivity : AppCompatActivity() {
                 summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
                 setOnPreferenceChangeListener { _, v ->
                     val n = (v as String).toInt()
-                    Thread { runCatching { android.provider.Settings.Secure.putInt(cr, "etesian_${kind}_bg_effect", n); Backgrounds.process(ctx, kind) } }.start()
+                    Thread { runCatching { EventsOptions.set(ctx, "etesian_${kind}_bg_effect", n.toString()); Backgrounds.process(ctx, kind) } }.start()
                     true
                 }
                 cat.addPreference(this)
             }
-            refresh(android.provider.Settings.Secure.getInt(cr, setting, 0))
+            refresh(Backgrounds.choice(ctx, setting, 0))
         }
 
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
@@ -658,7 +720,8 @@ class SettingsActivity : AppCompatActivity() {
             list(gridCat, Prefs.ICON_SIZE, "Icon size", arrayOf("Small", "Medium", "Large"), arrayOf("48", "58", "70"), "58")
 
             val backgrounds = category("Backgrounds")
-            backgroundPrefs(backgrounds, Backgrounds.LIGHT, "Apps (light on the N9)", Backgrounds.SETTING_LIGHT,
+            // The light pages are the other Etesian applications', which follow the system's store.
+            if (caps.can(Capabilities.Can.ETESIAN_SETTINGS)) backgroundPrefs(backgrounds, Backgrounds.LIGHT, "Apps (light on the N9)", Backgrounds.SETTING_LIGHT,
                 arrayOf("N9 light", "True black", "Dark grey (Google dark theme)", "Wallpaper"), 3)
             backgroundPrefs(backgrounds, Backgrounds.DARK, "Black screens (home, menus)", Backgrounds.SETTING_DARK,
                 arrayOf("Black", "Wallpaper"), 1)
@@ -678,13 +741,13 @@ class SettingsActivity : AppCompatActivity() {
                 summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
                 setOnPreferenceChangeListener { _, v ->
                     val m = (v as String).toInt()
-                    runCatching { Settings.Secure.putInt(ctx.contentResolver, Backgrounds.SETTING_HOME_MODE, m) }
+                    EventsOptions.set(ctx, Backgrounds.SETTING_HOME_MODE, m.toString())
                     showMode(m)
                     if (m == Backgrounds.HOME_SCROLL && !Backgrounds.hasImage(ctx, Backgrounds.HOME_SCROLL_KIND)) {
                         pickingFor = Backgrounds.HOME_SCROLL_KIND; pickImage.launch(arrayOf("image/*"))
                     } else if (m == Backgrounds.HOME_SCROLL) {
                         // The picture is there already: show it (the switch below may have been left off).
-                        runCatching { Settings.Secure.putInt(ctx.contentResolver, Backgrounds.setting(Backgrounds.HOME_SCROLL_KIND), 1) }
+                        EventsOptions.set(ctx, Backgrounds.setting(Backgrounds.HOME_SCROLL_KIND), 1.toString())
                         findPreference<ListPreference>("bg_${Backgrounds.HOME_SCROLL_KIND}")?.value = "1"
                     }
                     true
@@ -717,13 +780,33 @@ class SettingsActivity : AppCompatActivity() {
             list(events, Prefs.WEATHER_UNITS, "Temperature", arrayOf("Celsius", "Fahrenheit"), arrayOf("c", "f"), "c")
                 .also { if (section == "events") it.dependency = Prefs.WEATHER }
             val styles = EventsClassifier.Style.entries
-            EventsClassifier.Section.shown.filter { it != EventsClassifier.Section.CALENDAR }.forEach { section ->
-                list(events, Prefs.eventsStyleKey(section), "${section.title} layout", styles.map { it.title }.toTypedArray(),
-                    styles.map { it.key }.toTypedArray(), EventsClassifier.Style.GROUPED.key)
+            list(events, Prefs.eventsStyleKey(EventsClassifier.Section.NOTIFICATIONS.key), "Notifications layout", styles.map { it.title }.toTypedArray(),
+                styles.map { it.key }.toTypedArray(), EventsClassifier.Style.GROUPED.key)
+            list(events, Prefs.EVENTS_GROUP_TAP, "Tapping a group", arrayOf("Shows its notifications", "Opens the newest one", "Opens the application"),
+                arrayOf(Prefs.TAP_EXPAND, Prefs.TAP_NEWEST, Prefs.TAP_APP), Prefs.TAP_EXPAND)
+            list(events, Prefs.eventsStyleKey(EventsClassifier.Section.CALENDAR.key), "Calendar entries", arrayOf("Time and title", "One line each, small"),
+                arrayOf(EventsClassifier.Style.GROUPED.key, EventsClassifier.Style.LINE.key), EventsClassifier.Style.GROUPED.key)
+            // An ordinary install must be allowed to read the calendar; Events itself keeps no space for asking.
+            if (ctx.packageManager.checkPermission(android.Manifest.permission.READ_CALENDAR, SharedPrefsProvider.LAUNCHER) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                Preference(ctx).apply {
+                    key = "calendar_access"; title = "Show today\u2019s calendar"; isIconSpaceReserved = false; isPersistent = false
+                    summary = "Allow Etesian to read your calendar"
+                    setOnPreferenceClickListener {
+                        askCalendar.launch(android.Manifest.permission.READ_CALENDAR); true
+                    }
+                    events.addPreference(this)
+                }
+            if (Offered.row(caps, "feeds_app")) list(events, Prefs.EVENTS_FEED_PICTURES, "Pictures in feeds", arrayOf("None", "Small, beside the text", "Large, under the text"),
+                arrayOf(Prefs.PICTURES_OFF, Prefs.PICTURES_SMALL, Prefs.PICTURES_LARGE), Prefs.PICTURES_OFF)
+            Preference(ctx).apply {
+                key = "page_sections"; title = "Order and layout"; isIconSpaceReserved = false; isPersistent = false
+                summary = "What comes first, groups of your own, and the layout of each section or application"
+                intent = Intent(ctx, SettingsActivity::class.java).putExtra(EXTRA_SECTION, "sections")
+                events.addPreference(this)
             }
             Preference(ctx).apply {
                 title = "Sorting notifications"
-                summary = "Long-press in the Events view to start tidying: swipe entries away to dismiss them, or tap one to show that app (or only that kind of its notifications) under Notifications, Calendar, Feed or Low priority; tap the date to finish"
+                summary = "Long-press in the Events view to start tidying: swipe entries away to dismiss them, tap one to show that app (or only that kind of its notifications) under another section, or Select several at once"
                 isSelectable = false
                 isIconSpaceReserved = false
                 events.addPreference(this)
@@ -953,6 +1036,13 @@ class SettingsActivity : AppCompatActivity() {
                 setOnPreferenceChangeListener { _, v ->
                     Extras.set(ctx, name, v as Boolean)
                     if (v && name == Extras.LOCK_WEATHER) Weather.refresh(ctx) {}
+                    // Where the launcher is an ordinary app the user has to let it see the people and days these are about.
+                    if (v && !RemotePrefs.isSettingsApp(ctx)) when (name) {
+                        Extras.PRIORITY -> arrayOf(android.Manifest.permission.READ_CONTACTS)
+                        Extras.TODAY -> arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.READ_CONTACTS)
+                        else -> emptyArray()
+                    }.filter { ctx.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+                        .takeIf { it.isNotEmpty() }?.let { activity?.requestPermissions(it.toTypedArray(), 9) }
                     if (v && name == Extras.EMERGENCY &&
                         ctx.checkSelfPermission(android.Manifest.permission.CALL_PHONE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                         activity?.requestPermissions(arrayOf(android.Manifest.permission.CALL_PHONE), 7)
@@ -971,11 +1061,11 @@ class SettingsActivity : AppCompatActivity() {
             fun secureList(cat: PreferenceCategory, k: String, t: String, names: Array<String>, values: Array<String>, def: String) = ListPreference(ctx).apply {
                 key = "secure_$k"; title = t; isIconSpaceReserved = false; isPersistent = false
                 entries = names; entryValues = values
-                value = (if (k in EventsOptions.KEYS) EventsOptions.get(ctx, k) else Settings.Secure.getString(ctx.contentResolver, k))
+                value = (if (k in EventsOptions.KEPT) EventsOptions.get(ctx, k) else Settings.Secure.getString(ctx.contentResolver, k))
                     ?.takeIf { it in values } ?: def
                 summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
                 setOnPreferenceChangeListener { _, v ->
-                    if (k in EventsOptions.KEYS) EventsOptions.set(ctx, k, v as String)
+                    if (k in EventsOptions.KEPT) EventsOptions.set(ctx, k, v as String)
                     else runCatching { Settings.Secure.putString(ctx.contentResolver, k, v as String) }.isSuccess
                 }
                 cat.addPreference(this)
@@ -989,7 +1079,6 @@ class SettingsActivity : AppCompatActivity() {
                 EventsOptions.ongoing(ctx))
             secureList(notes, EventsOptions.OTHER, "Other notifications go to", EventsOptions.OTHER_NAMES, EventsOptions.OTHER_VALUES,
                 "notifications")
-            secureList(notes, EventsOptions.FEED_FIRST, "Feed position", EventsOptions.FEED_NAMES, EventsOptions.FEED_VALUES, "0")
             page(notes, "priority", "A person's messages, mail and calls first, grouped under them")
             page(notes, "dismissed", "Keep dismissed notifications as faded rows")
             page(notes, "feeds", "How often feeds update; notifications shown as feeds or hidden")
@@ -1004,7 +1093,7 @@ class SettingsActivity : AppCompatActivity() {
                 summary = sum(values)
                 setOnPreferenceChangeListener { p, v ->
                     @Suppress("UNCHECKED_CAST") val set = v as Set<String>
-                    runCatching { Settings.Secure.putString(ctx.contentResolver, Today.KEY_ITEMS, Today.ALL.map { it.first }.filter { it in set }.joinToString(",")) }
+                    EventsOptions.set(ctx, Today.KEY_ITEMS, Today.ALL.map { it.first }.filter { it in set }.joinToString(","))
                     p.summary = sum(set); true
                 }
                 today.addPreference(this)
@@ -1021,6 +1110,9 @@ class SettingsActivity : AppCompatActivity() {
                 runCatching { Settings.Secure.putString(ctx.contentResolver, NotifOver.STYLE, v as String) }; overOptions(v as String); true
             }
             extra(over, Extras.COPIED, "“Copied” bubble", "A short bubble when something is copied, instead of the clipboard overlay")
+
+            // Events and notifications → Order and layout
+            fillSections(category("Order and layout").apply { title = null }, category("Applications with their own layout"), section == "sections")
 
             // Events and notifications → Priority people
             val prio = category("Priority people")
@@ -1298,12 +1390,15 @@ class SettingsActivity : AppCompatActivity() {
             // What the user allows in Android's own settings ([Offered.grants]): the swipe service and the special
             // accesses where the launcher is an ordinary app, notification access everywhere.
             val launcher = android.net.Uri.parse("package:${SharedPrefsProvider.LAUNCHER}")
-            Offered.grants(caps, AppRepository.usageAccess(ctx)).forEach { g ->
+            fun allowed(p: String) = ctx.packageManager.checkPermission(p, SharedPrefsProvider.LAUNCHER) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            Offered.grants(caps, AppRepository.usageAccess(ctx), allowed(android.Manifest.permission.READ_CALENDAR), allowed(android.Manifest.permission.READ_CONTACTS)).forEach { g ->
                 link(system, g.title, g.summary, when (g.id) {
                     Offered.GRANT_SWIPES -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
                     Offered.GRANT_SYSTEM_SETTINGS -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, launcher)
                     Offered.GRANT_SILENCE -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
                     Offered.GRANT_USAGE -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, launcher)
+                    // Android asks only so many times itself: its page for the launcher always has the switch.
+                    Offered.GRANT_CALENDAR, Offered.GRANT_CONTACTS -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, launcher)
                     else -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
                 }).key = g.id
             }

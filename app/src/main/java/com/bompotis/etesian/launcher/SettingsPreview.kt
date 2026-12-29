@@ -264,6 +264,7 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
         }
         y = card(c, y, 0xFFE6007E.toInt(), "Mail", "Your order has shipped")
         if (on(Extras.GHOST_ROWS)) card(c, y, 0xFF8C8C8C.toInt(), "Calendar", "Dentist moved", 110, small = true)
+        if (!Offered.category(Capabilities.of(context), "Over apps")) return
         // Over an app (Over apps): the chosen style on a light app, and the "Copied" bubble.
         val bx = x0 + w * .52f; val bw = w * .45f
         bar(c, bx, y0 + 6 * d, bw, 80 * d, 0xFFF2F2F2.toInt(), 6f)

@@ -56,7 +56,7 @@ class OrdinaryPhoneDeviceTest : DeviceKit() {
     @Test fun nothingTheSystemKeepsForItselfIsHeld() {
         Capabilities.PERMISSIONS.keys.forEach { assertFalse("$it", caps.can(it)) }
         assertFalse(caps.can(Can.WIFI_SWITCH))
-        assertEquals(listOf("gestures", "apps", "events", "system", "backup"), Offered.sections(caps))
+        assertEquals(listOf("gestures", "apps", "events", "wallpapers", "system", "backup"), Offered.sections(caps))
     }
 
     // ------------------------------------------------------------ Etesian settings
@@ -151,7 +151,7 @@ class OrdinaryPhoneDeviceTest : DeviceKit() {
     @Test fun theMainPageHasOnlyWhatWorksAndEveryRowOpensSomething() {
         val titles = tapEveryRow(null)
         assertEquals(listOf("Internet connection", "Mobile network", "quick_brightness", "Home screen and gestures", "Applications",
-            "Events and notifications", "System", "Backup and restore"), titles)
+            "Events and notifications", "Wallpapers and backgrounds", "System", "Backup and restore"), titles)
     }
 
     @Test fun theBrightnessSliderLeadsToAndroidsPageUntilItIsAllowed() {
@@ -169,16 +169,19 @@ class OrdinaryPhoneDeviceTest : DeviceKit() {
         for (s in Offered.sections(caps)) shown[s] = tapEveryRow(s)
         // Sub pages: Feeds (notifications shown as feeds) and Hidden applications (a switch per application: two will do).
         shown["feeds"] = tapEveryRow("feeds")
+        // What only the launcher obeys is kept by the launcher itself, and works here too.
+        for (s in listOf("priority", "dismissed", "sections")) shown[s] = tapEveryRow(s)
         shown["hidden"] = tapEveryRow("hidden", most = 2)
         val all = shown.values.flatten()
         // What needs the Etesian system is on no page.
-        for (gone in listOf("Flight mode", "Share network", "Private space", "Actions and snooze", "Inline reply", "Ongoing notifications",
-            "Other notifications go to", "Feed position", "Priority people", "Dismissed notifications", "Today in Events",
+        for (gone in listOf("Flight mode", "Share network", "Private space",
             "Notifications over apps", "“Copied” bubble", "Your own layout", "N9 toolbar", "Standby screen", "Glance line",
             "N9 share sheet", "Auto-arrange", "Actions under the card", "App pinning", "Swipe distance to leave an app"))
             assertFalse("$gone is shown", gone in all)
         // Without the Feeds application only the page of that name is left (notifications shown as feeds), not the link.
         if (!caps.can(Can.FEEDS_APP)) assertEquals(1, shown.getValue("events").count { it == "Feeds" })
+        for (row in listOf("Actions and snooze", "Inline reply", "Ongoing notifications", "Priority people", "Dismissed notifications", "Order and layout"))
+            assertTrue(row, row in shown.getValue("events"))
         // What the user can allow is on the System page, with the rows that were always there.
         val system = shown.getValue("system")
         for (row in Offered.grants(caps, AppRepository.usageAccess(ctx)).map { it.title } + "Default home app") assertTrue(row, row in system)
@@ -186,7 +189,7 @@ class OrdinaryPhoneDeviceTest : DeviceKit() {
     }
 
     @Test fun aPageThatIsNotOfferedShowsNothingEvenWhenOpenedByName() {
-        for (s in Offered.MAIN - Offered.sections(caps).toSet() + listOf("priority", "dismissed")) {
+        for (s in Offered.MAIN - Offered.sections(caps).toSet()) {
             val a = open(s)
             assertEquals(s, emptyList<String>(), main { headings(fragment(a).preferenceScreen) })
             assertEquals(s, emptyList<String>(), main { rows(fragment(a).preferenceScreen).map(::name) })

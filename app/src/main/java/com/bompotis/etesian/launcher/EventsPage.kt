@@ -53,6 +53,17 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
     private val adapter = Adapter()
     private val listener: () -> Unit = { refresh() }
 
+    /** Edit mode, choosing several: what is ticked, by a notification's key or "feed:" and a post's id. */
+    private var selecting = false
+    private val picked = linkedSetOf<String>()
+    /** Edit mode's toolbar, as on the other views: Done and Select, or what is done to the ticked ones. */
+    private val editBar = N9.editBar(context).apply { visibility = GONE }
+    private var insets = android.graphics.Rect()
+    // The launcher's own settings: Events' options, and where it is an ordinary app those Android's store refuses.
+    private val prefsChanged = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
+        if (k == null || k.startsWith("events_") || k.startsWith("etesian_")) refresh()
+    }
+
     init {
         list.layoutManager = LinearLayoutManager(context)
         list.adapter = adapter
@@ -71,7 +82,10 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         if (notificationsFrom != null) {
             list.isNestedScrollingEnabled = false
             addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        } else addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        } else {
+            addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            addView(editBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        }
     }
 
     /**
@@ -109,6 +123,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         super.onAttachedToWindow()
         EventsStore.addListener(listener)
         Feeds.addListener(listener)
+        Prefs.of(context).registerOnSharedPreferenceChangeListener(prefsChanged)
         liveObserver = Extras.observe(context, Extras.LIVE_UPDATES) { refresh() }
         ghostObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) = refresh()
@@ -125,6 +140,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         ghostObserver?.let { context.contentResolver.unregisterContentObserver(it) }
         EventsStore.removeListener(listener)
         Feeds.removeListener(listener)
+        Prefs.of(context).unregisterOnSharedPreferenceChangeListener(prefsChanged)
         super.onDetachedFromWindow()
     }
     override fun onShown() {
@@ -132,12 +148,14 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         agenda = Agenda.today(context)
         if (Extras.on(context, Extras.GLANCE)) Agenda.publishGlance(context, agenda)
         Weather.refresh(context) { refresh() }
+        FeedPicture.retry()
         Feeds.refresh(context, force = false)
         refresh()
     }
     override fun exitModes(): Boolean {
         if (!dismissMode) return false
-        setDismissMode(false)
+        // Back leaves choosing first, then edit mode.
+        if (selecting) setSelecting(false) else setDismissMode(false)
         return true
     }
 
@@ -149,8 +167,80 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         dismissMode = on
         if (on) {
             N9Sounds.longPress(this)
-        }
+        } else { selecting = false; picked.clear() }
+        fillBar()
         refresh()
+    }
+
+    private fun setSelecting(on: Boolean) {
+        selecting = on; picked.clear()
+        fillBar(); refresh()
+    }
+
+    /** The toolbar's buttons for what edit mode is doing now. In the status menu there is no room for one. */
+    private fun fillBar() {
+        editBar.visibility = if (dismissMode && !embedded) VISIBLE else GONE
+        placeList()
+        if (!dismissMode || embedded) return
+        val buttons = if (!selecting) listOf("Done" to { setDismissMode(false) }, "Select" to { setSelecting(true) })
+        else listOf("Back" to { setSelecting(false) },
+            "All" to { adapter.all().flatMap(::keysOf).let { all -> if (picked.containsAll(all)) picked.clear() else picked += all }; fillBar(); refresh() },
+            (if (picked.isEmpty()) "Dismiss" else "Dismiss ${picked.size}") to { dismissPicked() },
+            "More" to { pickedMenu() })
+        editBar.removeAllViews()
+        buttons.forEachIndexed { i, (label, act) ->
+            val works = !selecting || i < 2 || picked.isNotEmpty()
+            editBar.addView(N9.editButton(context, label) { if (works) act() }.apply {
+                if (selecting) textSize = 14f
+                maxLines = 1; alpha = if (works) 1f else 0.4f; isEnabled = works
+            }, LinearLayout.LayoutParams(if (selecting) 0 else dp(N9.EDIT_BUTTON_W), dp(N9.EDIT_BUTTON_H), if (selecting) (if (i == 2) 1.4f else 1f) else 0f)
+                .apply { marginStart = dp(3.5f); marginEnd = dp(3.5f) })
+        }
+    }
+
+    /** What of [row] can be ticked: its notifications, or its feed post. */
+    private fun keysOf(row: Row): List<String> = if (row is Row.FeedEntry) listOf("feed:" + row.item.id) else itemsOf(row).map { it.key }
+
+    /** Ticks or unticks the whole row that shows [key]. */
+    private fun pick(key: String) {
+        val keys = adapter.all().map(::keysOf).firstOrNull { key in it } ?: return
+        if (picked.containsAll(keys)) picked -= keys.toSet() else picked += keys
+        fillBar(); refresh()
+    }
+
+    private fun pickedItems() = EventsStore.items.filter { it.key in picked }
+
+    private fun dismissPicked() {
+        val posts = picked.filter { it.startsWith("feed:") }.map { it.removePrefix("feed:") }
+        val items = pickedItems()
+        posts.forEach { swipedFeeds += it; Feeds.setRead(context, it) }
+        picked.clear()
+        items.forEach { EventsStore.service?.cancelNotification(it.key) }
+        fillBar(); refresh()
+    }
+
+    /** More, with some ticked: the same as one notification's menu, for all of them. */
+    private fun pickedMenu() {
+        val items = pickedItems()
+        if (items.isEmpty()) {
+            N9Sheet.show(context, listOf(N9Sheet.Item("Mark as read") { dismissPicked() }), title = "${picked.size} chosen", label = "Events actions")
+            return
+        }
+        val apps = items.distinctBy { it.pkg }
+        val out = mutableListOf(N9Sheet.Item("Show under\u2026", if (apps.size == 1) "All of ${appLabel(apps[0].pkg)}" else "All of these ${apps.size} applications") {
+            choosePlace(if (apps.size == 1) "Show ${appLabel(apps[0].pkg)} under" else "Show ${apps.size} applications under", null) { place ->
+                apps.forEach { EventsClassifier.assign(context, it, place, wholeApp = true) }
+                setSelecting(false)
+            }
+        })
+        if (Extras.on(context, Extras.ACTIONS)) {
+            val readable = items.filter { it.markReadAction != null }
+            if (readable.isNotEmpty()) out += N9Sheet.Item("Mark as read", if (readable.size < items.size) "${readable.size} of ${items.size} can be" else null) {
+                readable.forEach { e -> e.markReadAction?.actionIntent?.run(context) }; setSelecting(false)
+            }
+            out += N9Sheet.Item("Snooze", "15 minutes, 1 hour or tomorrow") { snooze(items) { setSelecting(false) } }
+        }
+        N9Sheet.show(context, out, title = "${picked.size} chosen", label = "Events actions")
     }
 
     /** Long-press anywhere on an entry locks the view into dismiss mode. */
@@ -172,14 +262,18 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         val reply = Extras.on(context, Extras.INLINE_REPLY) && e.replyAction != null
         val contact = if (Priority.on(context)) Priority.contactOf(context, e) else -1L
         val items = mutableListOf<N9Sheet.Item>()
-        items += N9Sheet.Item("Show under\u2026", EventsClassifier.classify(context, e).title) { reclassify(e) }
+        items += N9Sheet.Item("Show under\u2026", EventsSections.title(context, EventsClassifier.place(context, e))) { reclassify(e) }
+        items += layoutItem(e.pkg)
         if (reply) items += N9Sheet.Item("Reply") {
             val app = iconFor(e)
             EventsReply.show(context, e, EventPicture.bitmap(context, e, app, dp(56f)) {} ?: app)
         }
         if (actions) {
-            e.markReadAction?.let { a -> items += N9Sheet.Item("Mark as read") { runCatching { a.actionIntent.send() } } }
-            items += N9Sheet.Item("Snooze", "15 minutes, 1 hour or tomorrow") { snooze(e) }
+            e.markReadAction?.let { a -> items += N9Sheet.Item("Mark as read") { a.actionIntent.run(context) } }
+            items += N9Sheet.Item("Snooze", "15 minutes, 1 hour or tomorrow") { snooze(listOf(e)) }
+            // The notification's own other buttons (Archive, Call back...).
+            e.actions.filter { it !== e.markReadAction && it.actionIntent != null && it.remoteInputs.isNullOrEmpty() && !it.title.isNullOrBlank() }
+                .take(3).forEach { a -> items += N9Sheet.Item(a.title.toString()) { a.actionIntent.run(context) } }
         }
         if (contact >= 0) {
             val name = Priority.person(context, contact)?.name.orEmpty()
@@ -214,12 +308,12 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
     }
 
     /** Snooze choices as an N9 selection sheet; tomorrow = 08:00 next morning. */
-    private fun snooze(e: EventItem) {
+    private fun snooze(items: List<EventItem>, done: () -> Unit = {}) {
         val tomorrow = java.util.Calendar.getInstance().apply {
             add(java.util.Calendar.DAY_OF_YEAR, 1)
             set(java.util.Calendar.HOUR_OF_DAY, 8); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0)
         }.timeInMillis - System.currentTimeMillis()
-        fun go(ms: Long) { runCatching { EventsStore.service?.snoozeNotification(e.key, ms) } }
+        fun go(ms: Long) { items.forEach { e -> runCatching { EventsStore.service?.snoozeNotification(e.key, ms) } }; done() }
         N9Sheet.show(context, listOf(
             N9Sheet.Item("15 minutes") { go(15 * 60_000L) },
             N9Sheet.Item("1 hour") { go(60 * 60_000L) },
@@ -228,12 +322,14 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
     }
 
     /** In edit mode a tap opens the entry's menu (file it elsewhere, actions, dismiss) instead of opening it. */
-    private fun onTap(e: EventItem, open: () -> Unit) = if (dismissMode) entryMenu(e) else open()
+    private fun onTap(e: EventItem, open: () -> Unit) = if (selecting) pick(e.key) else if (dismissMode) entryMenu(e) else open()
 
     /** The notifications a row stands for, for dismissing it. */
     private fun itemsOf(row: Row): List<EventItem> = when (row) {
         is Row.Event -> listOf(row.item)
         is Row.Group -> row.items
+        is Row.Lines -> row.items
+        is Row.Line -> listOf(row.item)
         is Row.Card -> row.items
         is Row.Stack -> row.items
         is Row.PriorityGroup -> row.items
@@ -264,26 +360,33 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
     }
 
     override fun applyInsets(left: Int, top: Int, right: Int, bottom: Int) {
-        list.setPadding(left, top, right, bottom + dp(16f))
+        insets = android.graphics.Rect(left, top, right, bottom)
+        editBar.setPadding(dp(8f) + left, dp(14f), dp(8f) + right, dp(14f) + bottom)
+        placeList()
     }
+
+    /** The last row ends above the toolbar in edit mode. */
+    private fun placeList() = list.setPadding(insets.left, insets.top, insets.right,
+        insets.bottom + dp(16f) + if (dismissMode && !embedded) dp(N9.EDIT_BUTTON_H + 28f) else 0)
 
     @SuppressLint("NotifyDataSetChanged")
     private fun refresh() = adapter.notifyDataSetChanged()
 
     private fun open(item: EventItem) { EventsStore.open(context, item); onOpened?.invoke() }
 
+    /** The sections and the user's groups to put something under, the one it is in now marked; and a new group. */
+    private fun choosePlace(title: String, now: String?, done: (String) -> Unit) {
+        val places = EventsClassifier.Section.shown.map { it.key to it.title } + EventsSections.groups(context).map { it.id to it.name }
+        N9Sheet.show(context, places.map { (key, name) -> N9Sheet.Item(name, if (key == now) "Now" else null) { done(key) } } +
+            N9Sheet.Item("New group\u2026", "A section of your own") {
+                NameSheet.ask(context, "New group") { done(EventsSections.add(context, it).id) }
+            }, title = title, label = "Show under")
+    }
+
     /** File this app, or only this kind of its notifications, under another section (N9 menus, as Snooze). */
     private fun reclassify(e: EventItem) {
-        val current = EventsClassifier.classify(context, e)
-        fun pick(wholeApp: Boolean) {
-            N9Sheet.show(context, EventsClassifier.Section.shown.map { sec ->
-                N9Sheet.Item(sec.title, if (sec == current) "Now" else null) {
-                    EventsClassifier.assign(context, e, sec, wholeApp)
-                    refresh()
-                }
-            }, title = if (wholeApp) "Show ${appLabel(e.pkg)} under" else "Show \u201c${e.channelName}\u201d under",
-                label = "Show under")
-        }
+        fun pick(wholeApp: Boolean) = choosePlace(if (wholeApp) "Show ${appLabel(e.pkg)} under" else "Show \u201c${e.channelName}\u201d under",
+            EventsClassifier.place(context, e)) { EventsClassifier.assign(context, e, it, wholeApp); refresh() }
         if (e.channelName.isEmpty()) { pick(true); return }
         N9Sheet.show(context, listOf(
             N9Sheet.Item("All notifications from this app") { pick(true) },
@@ -291,17 +394,41 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         ), title = appLabel(e.pkg), label = "Show under")
     }
 
+    /** An application's own layout, apart from its section's. */
+    private fun layoutItem(pkg: String) = N9Sheet.Item("Layout\u2026", Prefs.eventsAppStyle(context, pkg)?.title ?: "As the rest of its section") {
+        appLayout(context, pkg, appLabel(pkg)) { refresh() }
+    }
+
     /** Tap on an app's group in edit mode: the same menu as one notification, for all of them. */
-    private fun groupMenu(items: List<EventItem>) {
+    private fun groupMenu(items: List<EventItem>, key: String? = null) {
         val e = items.firstOrNull() ?: return
-        N9Sheet.show(context, listOf(
-            N9Sheet.Item("Show under\u2026", EventsClassifier.classify(context, e).title) { reclassify(e) },
+        if (selecting) { pick(e.key); return }
+        N9Sheet.show(context, listOfNotNull(
+            // A tap on the group may be set to open something: from here it opens out all the same.
+            key?.let { k -> N9Sheet.Item(if (k in expanded) "Fold" else "Show them all") { toggle(k) } },
+            N9Sheet.Item("Show under\u2026", EventsSections.title(context, EventsClassifier.place(context, e))) { reclassify(e) },
+            layoutItem(e.pkg),
             N9Sheet.Item("Dismiss all", "${items.size}") { items.forEach { EventsStore.service?.cancelNotification(it.key) } },
         ), title = appLabel(e.pkg), label = "Events actions")
     }
 
+    /** Tap on an app's group: what Settings → Events → Tapping a group says. One that is open folds. */
+    private fun onGroupTap(key: String, items: List<EventItem>) {
+        if (dismissMode) { groupMenu(items, key); return }
+        val e = items.firstOrNull()
+        if (e == null || key in expanded) { toggle(key); return }
+        when (Prefs.eventsGroupTap(context)) {
+            Prefs.TAP_NEWEST -> open(e)
+            Prefs.TAP_APP -> context.packageManager.getLaunchIntentForPackage(e.pkg)?.let {
+                runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; onOpened?.invoke()
+            } ?: open(e)
+            else -> toggle(key)
+        }
+    }
+
     /** Tap on a feed post in edit mode: everything from its site read, or the feeds' settings. */
     private fun feedMenu(item: Feeds.Item) {
+        if (selecting) { pick("feed:" + item.id); return }
         N9Sheet.show(context, listOf(
             N9Sheet.Item("Mark all as read", item.feedTitle) { Feeds.markAllRead(context, item.feedUrl) },
             N9Sheet.Item("Feed settings", "Feeds shown here, how often they update, apps shown as feeds") {
@@ -319,12 +446,16 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         object DismissHint : Row()
         object Permission : Row()
         class Message(val text: String) : Row()
-        class Section(val section: EventsClassifier.Section, val count: Int) : Row()
+        /** [key]: one of Etesian's sections, or a group of the user's. */
+        class Section(val key: String, val title: String, val count: Int) : Row()
         class Event(val item: EventItem, val nested: Boolean = false, val card: Boolean = false, val live: Boolean = false) : Row()
         class Group(val key: String, val items: List<EventItem>, val open: Boolean) : Row()
+        /** An app's notifications under its name, one line each. */
+        class Lines(val key: String, val items: List<EventItem>, val open: Boolean) : Row()
+        class Line(val item: EventItem) : Row()
         class Card(val items: List<EventItem>) : Row()
         class Stack(val key: String, val items: List<EventItem>) : Row()
-        class AgendaRow(val entry: Agenda.Entry) : Row()
+        class AgendaRow(val entry: Agenda.Entry, val line: Boolean) : Row()
         class LowToggle(val count: Int, val open: Boolean) : Row()
         class FeedEntry(val item: Feeds.Item) : Row()
         class PriorityGroup(val person: Priority.Person, val items: List<EventItem>) : Row()
@@ -342,7 +473,8 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         var k = when (row) {
             Row.Top -> "top"; Row.DismissHint -> "hint"; Row.Permission -> "perm"
             is Row.Message -> "m:" + row.text
-            is Row.Section -> "s:" + row.section.name
+            is Row.Section -> "s:" + row.key
+            is Row.Lines -> "l:" + row.key; is Row.Line -> "i:" + row.item.key
             is Row.Event -> "e:${row.item.key}:${row.nested}:${row.card}:${row.live}"
             is Row.Group -> "g:" + row.key
             is Row.Card -> "c:" + row.items.first().key
@@ -368,24 +500,25 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             if (dismissMode) out += Row.DismissHint
             val items = EventsStore.items.filter { (apps.isEmpty() || it.pkg in apps) &&
                 EventsClassifier.classify(context, it) == EventsClassifier.Section.NOTIFICATIONS }
-            if (items.isNotEmpty()) layout(EventsClassifier.Section.NOTIFICATIONS, items, out)
+            if (items.isNotEmpty()) layout(EventsClassifier.Section.NOTIFICATIONS.key, items, out)
             return out
         }
         val out = mutableListOf<Row>(Row.Top)
         if (dismissMode) out += Row.DismissHint
         if (!EventsStore.isEnabled(context)) { out += Row.Permission; return out }
-        val bySection = EventsStore.items.groupBy { EventsClassifier.classify(context, it) }
-        fun section(s: EventsClassifier.Section, extra: List<Row> = emptyList()) {
-            val items = bySection[s].orEmpty()
+        val groups = EventsSections.groups(context)
+        val bySection = EventsStore.items.groupBy { EventsClassifier.place(context, it, groups) }
+        fun section(key: String, title: String, extra: List<Row> = emptyList()) {
+            val items = bySection[key].orEmpty()
             if (items.isEmpty() && extra.isEmpty()) return
-            out += Row.Section(s, items.size)
+            out += Row.Section(key, title, items.size)
             out += extra
-            layout(s, items, out)
+            layout(key, items, out)
         }
         // Android extras → Today: one-line items above Notifications.
         val today = if (Today.on(context)) Today.items(context, agenda) else emptyList()
         if (today.isNotEmpty()) { out += Row.TodayHeader(); today.forEach { out += Row.TodayRow(it) } }
-        var notifications = bySection[EventsClassifier.Section.NOTIFICATIONS].orEmpty()
+        var notifications = bySection[EventsClassifier.Section.NOTIFICATIONS.key].orEmpty()
         // Android extras → Priority people: their notifications (any app) first, grouped under them.
         val priority = mutableListOf<Row.PriorityGroup>()
         Priority.clearCache()  // contacts change: match afresh on each refresh
@@ -411,10 +544,10 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         fun notificationsSection() {
             // As on the N9, no notifications means no Notifications section at all (no header, no message).
             if (notifications.isNotEmpty() || pinned.isNotEmpty() || priority.isNotEmpty()) {
-                out += Row.Section(EventsClassifier.Section.NOTIFICATIONS, notifications.size + priority.sumOf { it.items.size })
+                out += Row.Section(EventsClassifier.Section.NOTIFICATIONS.key, EventsClassifier.Section.NOTIFICATIONS.title, notifications.size + priority.sumOf { it.items.size })
                 pinned.forEach { out += Row.Event(it, live = true) }
                 out += priority
-                if (notifications.isNotEmpty()) layout(EventsClassifier.Section.NOTIFICATIONS, notifications, out)
+                if (notifications.isNotEmpty()) layout(EventsClassifier.Section.NOTIFICATIONS.key, notifications, out)
             }
             if (ongoingMode == EventsOptions.ONGOING_FOLDED && ongoing.isNotEmpty()) {
                 out += Row.OngoingToggle(ongoing.size, ongoingOpen)
@@ -429,52 +562,62 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             // Nothing to read means no Feed section at all, as with Notifications (2026-11-22, user).
             val feedRows = if (Feeds.feeds(context).isEmpty()) emptyList()
                 else Feeds.forEvents(Feeds.items(context), Feeds.hiddenInEvents(context)).filter { it.id !in swipedFeeds }.take(FEED_ROWS).map { Row.FeedEntry(it) }
-            section(EventsClassifier.Section.FEED, feedRows)
+            section(EventsClassifier.Section.FEED.key, EventsClassifier.Section.FEED.title, feedRows)
         }
-        // Settings → Events → Feed: below Notifications (default) or above them.
-        val feedFirst = EventsOptions.feedFirst(context)
-        if (feedFirst) feedSection()
-        notificationsSection()
-        // Today's upcoming events already list today's agenda: no second Calendar section then.
-        val agendaRows = if (Today.on(context) && "upcoming" in Today.shown(context)) emptyList() else agenda.map { Row.AgendaRow(it) }
-        section(EventsClassifier.Section.CALENDAR, agendaRows)
-        if (!feedFirst) feedSection()
-        val low = bySection[EventsClassifier.Section.LOW].orEmpty()
+        // No entries left today: no heading either.
+        fun calendarSection() {
+            // Today's upcoming events already list today's agenda: no second Calendar section then.
+            val line = Prefs.eventsStyle(context, EventsClassifier.Section.CALENDAR.key) == EventsClassifier.Style.LINE
+            val entries: List<Row> = if (Today.on(context) && "upcoming" in Today.shown(context)) emptyList()
+                else agenda.map { Row.AgendaRow(it, line) }
+            section(EventsClassifier.Section.CALENDAR.key, EventsClassifier.Section.CALENDAR.title, entries)
+        }
+        // Settings → Events → Order and layout: what comes first, and the user's own groups among it.
+        EventsSections.order(context).forEach { key ->
+            when (key) {
+                EventsClassifier.Section.CALENDAR.key -> calendarSection()
+                EventsClassifier.Section.NOTIFICATIONS.key -> notificationsSection()
+                EventsClassifier.Section.FEED.key -> feedSection()
+                else -> groups.firstOrNull { it.id == key }?.let { section(it.id, it.name) }
+            }
+        }
+        val low = bySection[EventsClassifier.Section.LOW.key].orEmpty()
         if (low.isNotEmpty() || lowOngoing.isNotEmpty()) {
             out += Row.LowToggle(low.size + lowOngoing.size, lowOpen)
             if (lowOpen) {
                 lowOngoing.forEach { out += Row.OngoingRow(it) }
-                if (low.isNotEmpty()) layout(EventsClassifier.Section.LOW, low, out)
+                if (low.isNotEmpty()) layout(EventsClassifier.Section.LOW.key, low, out)
             }
         }
         return out
     }
 
-    /** Lays [items] out in the style the user picked for [s]. */
-    private fun layout(s: EventsClassifier.Section, items: List<EventItem>, out: MutableList<Row>) {
-        val style = Prefs.eventsStyle(context, s)
-        val groups = items.groupBy { it.pkg }.values.sortedByDescending { it.first().time }
-        when (style) {
-            EventsClassifier.Style.INDIVIDUAL -> items.forEach { out += Row.Event(it) }
-            EventsClassifier.Style.CARD -> groups.forEach { out += Row.Card(it) }
-            EventsClassifier.Style.STACK -> groups.forEach { g ->
-                val key = "${s.key}/${g[0].pkg}"
-                if (g.size == 1) out += Row.Event(g[0], card = true)
-                else if (key in expanded) {
-                    out += Row.Stack(key, g.take(0))
-                    g.forEach { out += Row.Event(it, card = true) }
-                } else out += Row.Stack(key, g)
-            }
-            EventsClassifier.Style.GROUPED -> groups.forEach { g ->
-                if (g.size == 1) out += Row.Event(g[0])
-                else {
-                    val key = "${s.key}/${g[0].pkg}"
-                    val open = key in expanded
-                    out += Row.Group(key, g, open)
-                    if (open) g.forEach { out += Row.Event(it, nested = true) }
-                }
+    /**
+     * Lays [items] out in the layout of the section [place], each application in its own where the user gave it one.
+     * Newest first throughout: a group stands where its newest is.
+     */
+    private fun layout(place: String, items: List<EventItem>, out: MutableList<Row>) {
+        val base = Prefs.eventsStyle(context, place)
+        class Block(val time: Long, val rows: List<Row>)
+        val blocks = mutableListOf<Block>()
+        items.groupBy { it.pkg }.forEach { (pkg, g) ->
+            val key = "$place/$pkg"
+            val open = key in expanded
+            fun block(vararg r: Row) = blocks.add(Block(g[0].time, r.toList()))
+            when (Prefs.eventsAppStyle(context, pkg) ?: base) {
+                EventsClassifier.Style.INDIVIDUAL -> g.forEach { blocks += Block(it.time, listOf(Row.Event(it))) }
+                EventsClassifier.Style.LINE -> g.forEach { blocks += Block(it.time, listOf(Row.Line(it))) }
+                EventsClassifier.Style.LINES -> if (g.size == 1) block(Row.Event(g[0])) else block(Row.Lines(key, g, open))
+                EventsClassifier.Style.CARD -> block(Row.Card(g))
+                EventsClassifier.Style.STACK -> if (g.size == 1) block(Row.Event(g[0], card = true))
+                    else if (open) block(Row.Stack(key, g.take(0)), *g.map { Row.Event(it, card = true) }.toTypedArray())
+                    else block(Row.Stack(key, g))
+                EventsClassifier.Style.GROUPED -> if (g.size == 1) block(Row.Event(g[0]))
+                    else if (open) block(Row.Group(key, g, true), *g.map { Row.Event(it, nested = true) }.toTypedArray())
+                    else block(Row.Group(key, g, false))
             }
         }
+        blocks.sortedByDescending { it.time }.forEach { out += it.rows }
     }
 
     private fun toggle(key: String) {
@@ -487,6 +630,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         private var rowIds = LongArray(0)
         init { setHasStableIds(true) }
         fun rowAt(position: Int) = rows.getOrNull(position)
+        fun all(): List<Row> = rows
 
         override fun getItemCount(): Int {
             rows = rows()
@@ -497,9 +641,10 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         override fun getItemId(position: Int) = rowIds.getOrElse(position) { RecyclerView.NO_ID }
         override fun getItemViewType(position: Int) = when (rows[position]) {
             Row.Top -> 0; Row.Permission -> 1; is Row.Message -> 2; is Row.Event -> 3; is Row.Group -> 4
-            is Row.Section -> 5; is Row.Card -> 6; is Row.Stack -> 7; is Row.AgendaRow -> 8; is Row.LowToggle -> 9
+            is Row.Section -> 5; is Row.Card -> 6; is Row.Stack -> 7; is Row.AgendaRow -> if ((rows[position] as Row.AgendaRow).line) 14 else 8; is Row.LowToggle -> 9
             Row.DismissHint -> 10; is Row.FeedEntry -> 11; is Row.Ghosts -> 12; is Row.TodayHeader -> 13; is Row.TodayRow -> 14; is Row.PriorityGroup -> 15
             is Row.OngoingHeader -> 16; is Row.OngoingRow -> 17; is Row.OngoingToggle -> 18
+            is Row.Lines -> 19; is Row.Line -> 20
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -528,13 +673,16 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
                 16 -> SectionRow(ctx).apply { bindOngoing() }
                 17 -> OngoingView(ctx)
                 18 -> LowRow(ctx)
+                19 -> LinesView(ctx)
+                20 -> OngoingView(ctx)
                 10 -> TextView(ctx).apply {
-                    text = "Swipe entries away to dismiss them \u00b7 tap one for more \u00b7 tap the date to finish"
-                    setTextColor(N9.TEXT); textSize = 14f; typeface = N9.FONT
+                    text = "Swipe entries away to dismiss them \u00b7 tap one for more" + if (embedded) " \u00b7 tap here to finish" else ""
+                    setTextColor(if (embedded) N9.TEXT else N9.TEXT_SECONDARY); textSize = 14f; typeface = N9.FONT
                     gravity = Gravity.CENTER
                     setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
-                    background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat(); setColor(N9.ACCENT) }
-                    setOnClickListener { setDismissMode(false) }
+                    // The other views' toolbar ends edit mode; in the status menu there is none, and this does.
+                    if (embedded) background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat(); setColor(N9.ACCENT) }
+                    if (embedded) setOnClickListener { setDismissMode(false) }
                 }
                 else -> EventRow(ctx)
             }
@@ -547,6 +695,10 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, position: Int) {
             // A recycled row never keeps a slide's clip or offset from its last item.
             if (h.itemView.getTag(R.id.events_slide) == null) { h.itemView.clipBounds = null; h.itemView.translationY = 0f }
+            val keys = if (selecting) keysOf(rows[position]) else emptyList()
+            val ticked = keys.isNotEmpty() && picked.containsAll(keys)
+            h.itemView.foreground = if (ticked) PickedMark(context) else null
+            h.itemView.isSelected = ticked
             when (val row = rows[position]) {
                 Row.Top -> (h.itemView as TopRow).bind()
                 is Row.Message -> (h.itemView as TextView).text = row.text
@@ -555,7 +707,9 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
                 is Row.Section -> (h.itemView as SectionRow).bind(row)
                 is Row.Card -> (h.itemView as CardRow).bind(row.items)
                 is Row.Stack -> (h.itemView as StackRow).bind(row)
-                is Row.AgendaRow -> (h.itemView as AgendaView).bind(row.entry)
+                is Row.AgendaRow -> (h.itemView as? TodayView)?.bind(Agenda.line(context, row.entry)) ?: (h.itemView as AgendaView).bind(row.entry)
+                is Row.Lines -> (h.itemView as LinesView).bind(row)
+                is Row.Line -> (h.itemView as OngoingView).bind(row.item, dated = true)
                 is Row.LowToggle -> (h.itemView as LowRow).bind(row)
                 is Row.FeedEntry -> (h.itemView as FeedRow).bind(row.item)
                 is Row.Ghosts -> (h.itemView as GhostView).bind(row.ghosts)
@@ -632,7 +786,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             setPadding(dp(18f), dp(5f), dp(18f), dp(5f))
             background = N9.sectionButton(context)
         }
-        private var section = EventsClassifier.Section.NOTIFICATIONS
+        private var section = EventsClassifier.Section.NOTIFICATIONS.key
         private val refreshButton = TextView(ctx).apply {
             text = "Refresh"
             setTextColor(N9.TEXT)
@@ -654,8 +808,8 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             clear.setOnClickListener {
                 // Clears that section only.
                 // Clear also clears the kept dismissed ones, and the cleared ones are not kept.
-                if (section == EventsClassifier.Section.NOTIFICATIONS) { Ghosts.suppress(); Ghosts.expireAll(context); refresh() }
-                EventsStore.items.filter { EventsClassifier.classify(context, it) == section }
+                if (section == EventsClassifier.Section.NOTIFICATIONS.key) { Ghosts.suppress(); Ghosts.expireAll(context); refresh() }
+                EventsStore.items.filter { EventsClassifier.place(context, it) == section }
                     .forEach { EventsStore.service?.cancelNotification(it.key) }
             }
         }
@@ -670,12 +824,12 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
         }
 
         fun bind(r: Row.Section) {
-            section = r.section
-            title.text = r.section.title
-            clear.visibility = if (r.count > 0 || (r.section == EventsClassifier.Section.NOTIFICATIONS &&
+            section = r.key
+            title.text = r.title
+            clear.visibility = if (r.count > 0 || (r.key == EventsClassifier.Section.NOTIFICATIONS.key &&
                 Ghosts.on(context) && Ghosts.list(context).isNotEmpty())) VISIBLE else GONE
             // N9: the Feed carries Refresh.
-            val feed = r.section == EventsClassifier.Section.FEED && Feeds.feeds(context).isNotEmpty()
+            val feed = r.key == EventsClassifier.Section.FEED.key && Feeds.feeds(context).isNotEmpty()
             refreshButton.visibility = if (feed) VISIBLE else GONE
             refreshButton.text = if (Feeds.refreshing) "Refreshing\u2026" else "Refresh"
         }
@@ -805,6 +959,17 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             setTextColor(N9.TEXT_SECONDARY); textSize = 12f; typeface = N9.FONT
         }
         private var item: Feeds.Item? = null
+        private fun picture() = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP; visibility = GONE; contentDescription = "Picture"
+        }
+        /** The post's picture (Settings → Events → Pictures in feeds): a squircle beside the text, or wide under it. */
+        private val small = picture().apply { IconFactory.clipView(this) }
+        private val large = picture().apply {
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(8f).toFloat())
+            }
+            clipToOutline = true
+        }
 
         init {
             id = R.id.feed_post
@@ -815,8 +980,10 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
                 orientation = VERTICAL
                 addView(title)
                 addView(text)
+                addView(large, LayoutParams(LayoutParams.MATCH_PARENT, dp(170f)).apply { topMargin = dp(8f) })
                 addView(meta, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f) })
             }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            addView(small, LayoutParams(dp(76f), dp(76f)).apply { marginStart = dp(12f); topMargin = dp(4f) })
             setOnClickListener {
                 val i = item ?: return@setOnClickListener
                 if (dismissMode) feedMenu(i) else runCatching { context.startActivity(Feeds.openItem(i.id, i.link, feedUrl = null)) }
@@ -831,6 +998,14 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             meta.text = if (DateUtils.isToday(item.time)) DateFormat.getTimeFormat(context).format(java.util.Date(item.time))
                 else DateUtils.formatDateTime(context, item.time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
             icon.setImageDrawable(Feeds.feedIcon(context))
+            small.visibility = GONE; large.visibility = GONE; small.setImageDrawable(null); large.setImageDrawable(null)
+            val (view, px) = when (Prefs.eventsFeedPictures(context)) {
+                Prefs.PICTURES_SMALL -> small to dp(76f)
+                Prefs.PICTURES_LARGE -> large to dp(170f)
+                else -> return
+            }
+            fun show(b: android.graphics.Bitmap) { view.setImageBitmap(b); view.visibility = VISIBLE }
+            FeedPicture.get(context, item, px) { b -> if (this.item === item) show(b) }?.let(::show)
         }
     }
 
@@ -871,7 +1046,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
                 addView(body)
                 addView(latest)
             }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            setOnClickListener { if (dismissMode) groupMenu(items) else toggle(key) }
+            setOnClickListener { onGroupTap(key, items) }
             setOnLongClickListener { onLongPress(); true }
         }
 
@@ -924,6 +1099,8 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             (layoutParams as? MarginLayoutParams)?.setMargins(dp(10f), dp(4f), dp(10f), dp(4f))
             removeAllViews()
             val first = items.first()
+            setOnClickListener { if (dismissMode) groupMenu(items) }
+            isClickable = dismissMode
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(ImageView(context).apply { setImageBitmap(iconFor(first)) }, LayoutParams(dp(22f), dp(22f)).apply { marginEnd = dp(8f) })
@@ -967,7 +1144,6 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             }
             addView(top, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(12f)) })
             addView(collapse, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END))
-            top.setOnClickListener { toggle(key) }
             collapse.setOnClickListener { toggle(key) }
         }
 
@@ -979,7 +1155,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             collapse.visibility = if (open) VISIBLE else GONE
             if (!open) {
                 top.bind(r.items.first(), nested = false, card = true)
-                top.setOnClickListener { toggle(key) }
+                top.setOnClickListener { onGroupTap(key, r.items) }
             }
         }
     }
@@ -1250,6 +1426,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             indeterminateTintList = android.content.res.ColorStateList.valueOf(N9.ACCENT)
             visibility = GONE; contentDescription = "Live update progress"
         }
+        private val time = TextView(ctx).apply { setTextColor(N9.TEXT_SECONDARY); textSize = 12f; typeface = N9.FONT; visibility = GONE }
         private var item: EventItem? = null
         init {
             gravity = Gravity.CENTER_VERTICAL
@@ -1261,19 +1438,86 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
                 addView(text)
                 addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, dp(3f)).apply { topMargin = dp(2f) })
             }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            addView(time, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8f) })
             setOnClickListener { item?.let { e -> onTap(e) { open(e) } } }
             setOnLongClickListener { onLongPress(); true }
         }
-        fun bind(e: EventItem) {
+        /** [dated]: an ordinary notification on one line (Timeline, one line each), with how long ago it came. */
+        fun bind(e: EventItem, dated: Boolean = false) {
             item = e
+            time.visibility = if (dated) VISIBLE else GONE
+            time.text = age(e.time)
             icon.setImageBitmap(iconFor(e))
             val line = listOf(e.title, e.text).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
-            text.text = line; contentDescription = "Ongoing: $line"
+            text.text = line; contentDescription = if (dated) line else "Ongoing: $line"
             val has = e.progressMax > 0 || e.indeterminate
             bar.visibility = if (has) VISIBLE else GONE
             bar.isIndeterminate = e.indeterminate
             if (e.progressMax > 0) { bar.max = e.progressMax; bar.progress = e.progress }
         }
+    }
+
+    /**
+     * An app's notifications, one line each under what they are ("3 new messages"): as a priority person's are. Five at
+     * most until it is opened out. A line opens its own notification; the rest answers as any group does.
+     */
+    private inner class LinesView(ctx: Context) : LinearLayout(ctx) {
+        private val icon = ImageView(ctx)
+        private val title = TextView(ctx).apply { setTextColor(N9.TEXT); textSize = 16f; typeface = N9.FONT_BOLD; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        private val lines = LinearLayout(ctx).apply { orientation = VERTICAL }
+        init {
+            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+            addView(icon, LayoutParams(dp(56f), dp(56f)).apply { marginEnd = dp(14f) })
+            addView(LinearLayout(ctx).apply { orientation = VERTICAL; addView(title); addView(lines) }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        }
+        fun bind(g: Row.Lines) {
+            icon.setImageBitmap(iconFor(g.items.first()))
+            title.text = groupTitle(g.items)
+            contentDescription = title.text
+            // Its lines already show: with nothing more to open out, a tap opens the newest.
+            setOnClickListener {
+                if (!dismissMode && g.items.size <= LINES && Prefs.eventsGroupTap(context) == Prefs.TAP_EXPAND) open(g.items.first())
+                else onGroupTap(g.key, g.items)
+            }
+            setOnLongClickListener { onLongPress(); true }
+            lines.removeAllViews()
+            (if (g.open) g.items else g.items.take(LINES)).forEach { e ->
+                lines.addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = dp(26f)
+                    val line = listOf(e.title, e.text.replace('\n', ' ')).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+                    addView(TextView(context).apply {
+                        text = line; setTextColor(N9.TEXT); textSize = 15f; typeface = N9.FONT_LIGHT; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                    addView(TextView(context).apply { text = age(e.time); setTextColor(N9.TEXT_SECONDARY); textSize = 12f; typeface = N9.FONT },
+                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8f) })
+                    contentDescription = line
+                    setOnClickListener { onTap(e) { open(e) } }
+                    setOnLongClickListener { onLongPress(e); true }
+                })
+            }
+            if (g.items.size > LINES) lines.addView(TextView(context).apply {
+                text = if (g.open) "Show less" else "${g.items.size - LINES} more"
+                setTextColor(N9.TEXT_SECONDARY); textSize = 14f; typeface = N9.FONT; gravity = Gravity.CENTER_VERTICAL; minHeight = dp(26f)
+                setOnClickListener { if (dismissMode) groupMenu(g.items, g.key) else toggle(g.key) }
+            })
+        }
+    }
+
+    /** A ticked row: a wash of the accent, and the tick on a squircle at its end. */
+    private class PickedMark(ctx: Context) : android.graphics.drawable.Drawable() {
+        private val side = ctx.dp(26f); private val gap = ctx.dp(8f)
+        private val box = SquircleBox(N9.ACCENT, N9.TEXT, ctx.dp(1.5f).toFloat())
+        private val tick = Glyphs.drawable("check", N9.TEXT)
+        override fun draw(c: android.graphics.Canvas) {
+            c.save(); c.clipRect(bounds); c.drawColor((N9.ACCENT and 0xFFFFFF) or 0x38000000); c.restore()
+            val x = bounds.right - gap - side; val y = bounds.centerY() - side / 2
+            box.setBounds(x, y, x + side, y + side); box.draw(c)
+            val m = side / 6; tick.setBounds(x + m, y + m, x + side - m, y + side - m); tick.draw(c)
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(f: android.graphics.ColorFilter?) {}
+        @Deprecated("Deprecated in Java") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
     }
 
     /**
@@ -1356,6 +1600,20 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
     private fun age(t: Long): String {
         val m = ((System.currentTimeMillis() - t) / 60_000).coerceAtLeast(0)
         return when { m < 1 -> "now"; m < 60 -> "$m min"; m < 24 * 60 -> "${m / 60} h"; else -> DateFormat.getDateFormat(context).format(t) }
+    }
+
+    companion object {
+        /** Lines an app's group shows until it is opened out. */
+        private const val LINES = 5
+
+        /** Asks for [pkg]'s own layout: as its section, or one of its own. */
+        fun appLayout(ctx: Context, pkg: String, label: String, done: () -> Unit) {
+            val styles = EventsClassifier.Style.entries
+            val now = Prefs.eventsAppStyle(ctx, pkg)
+            N9Sheet.choose(ctx, "$label: layout", listOf("As the rest of its section") + styles.map { it.title }, if (now == null) 0 else styles.indexOf(now) + 1) {
+                Prefs.setEventsAppStyle(ctx, pkg, if (it == 0) null else styles[it - 1]); done()
+            }
+        }
     }
 
     private val avatars = mutableMapOf<Long, android.graphics.Bitmap>()

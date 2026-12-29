@@ -52,6 +52,10 @@ object Agenda {
             from, DeskTime.note(ctx, if (e.allDay) null else e.begin))
     }
 
+    /** [e] on one line, as Today's items and the ongoing notifications are. */
+    fun line(ctx: Context, e: Entry) = Today.Item("calendar", 0xFFEF5500.toInt(),
+        if (e.allDay) e.title else "${android.text.format.DateFormat.getTimeFormat(ctx).format(e.begin)} ${e.title}", e.intent())
+
     fun today(ctx: Context): List<Entry> {
         if (ctx.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return emptyList()
         val now = System.currentTimeMillis()

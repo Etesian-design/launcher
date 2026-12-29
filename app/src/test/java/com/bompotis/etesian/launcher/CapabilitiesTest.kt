@@ -44,7 +44,7 @@ class CapabilitiesTest {
     }
 
     @Test fun theRomShowsEveryCategoryOfEveryPage() {
-        assertEquals(44, Offered.OWNER.size)
+        assertEquals(46, Offered.OWNER.size)
         Offered.OWNER.keys.forEach { assertTrue(it, Offered.category(rom, it)) }
         assertEquals(setOf("Notifications on the lock screen", "Standby screen", "Under the clock"), Offered.categories(rom, "lock"))
         assertEquals(setOf("Events view", "Notifications", "Today", "Over apps"), Offered.categories(rom, "events"))
@@ -96,9 +96,8 @@ class CapabilitiesTest {
     // ----- an ordinary phone, nothing granted -----
 
     @Test fun anOrdinaryPhoneListsOnlyThePagesItCanUse() {
-        assertEquals(listOf("gestures", "apps", "events", "system", "backup"), Offered.sections(phone))
-        // Sub pages: the two kept in the system's store are gone, and no row leads to them.
-        assertFalse(Offered.section(phone, "priority")); assertFalse(Offered.section(phone, "dismissed"))
+        assertEquals(listOf("gestures", "apps", "events", "wallpapers", "system", "backup"), Offered.sections(phone))
+        assertTrue(Offered.section(phone, "priority")); assertTrue(Offered.section(phone, "dismissed")); assertTrue(Offered.section(phone, "sections"))
         assertFalse(Offered.section(phone, "emergency"))
         assertTrue(Offered.section(phone, "feeds")); assertTrue(Offered.section(phone, "hidden"))
     }
@@ -107,11 +106,11 @@ class CapabilitiesTest {
         assertEquals(setOf("Gestures", "Home screen views", "Taps and pinches on the home screen", "Swipes on a Home view"),
             Offered.categories(phone, "gestures"))
         assertEquals(setOf("Appearance", "App grid", "Row of applications", "Search"), Offered.categories(phone, "apps"))
-        assertEquals(setOf("Events view", "Notifications"), Offered.categories(phone, "events"))
+        assertEquals(setOf("Events view", "Notifications", "Today"), Offered.categories(phone, "events"))
         assertEquals(setOf("Notifications shown as feeds"), Offered.categories(phone, "feeds"))
         assertEquals(setOf("System"), Offered.categories(phone, "system"))
         assertEquals(setOf("Backup and restore"), Offered.categories(phone, "backup"))
-        for (gone in listOf("desktop", "status", "open", "wallpapers", "singlehand", "sidesense", "lock", "emergency", "sharing", "toolbar"))
+        for (gone in listOf("desktop", "status", "open", "singlehand", "sidesense", "lock", "emergency", "sharing", "toolbar"))
             assertEquals(gone, emptySet<String>(), Offered.categories(phone, gone))
     }
 
@@ -119,13 +118,16 @@ class CapabilitiesTest {
         assertEquals(listOf("quick_internet", "quick_mobile", "quick_brightness"), Offered.quickRows(phone, shareNetwork = false))
         assertEquals("the switch may be left on in a restored setup", listOf("quick_internet", "quick_mobile", "quick_brightness"),
             Offered.quickRows(phone, shareNetwork = true))
-        assertEquals(emptyList<String>(), Offered.extras(phone))
+        // Only the launcher obeys these: it keeps them itself where Android's store is closed to it.
+        assertEquals(Extras.OWN, Offered.extras(phone).toSet())
         assertFalse(Offered.row(phone, "feeds_app"))
     }
 
     @Test fun anOrdinaryPhonesSystemPageLeadsToEverythingTheUserCanAllow() {
         assertEquals(listOf(Offered.GRANT_SWIPES, Offered.GRANT_NOTIFICATIONS, Offered.GRANT_SYSTEM_SETTINGS, Offered.GRANT_SILENCE,
             Offered.GRANT_USAGE), Offered.grants(phone, usageAccess = false).map { it.id })
+        assertEquals(listOf(Offered.GRANT_CALENDAR, Offered.GRANT_CONTACTS), Offered.grants(phone, usageAccess = true, calendar = false, contacts = false)
+            .map { it.id }.filter { it == Offered.GRANT_CALENDAR || it == Offered.GRANT_CONTACTS })
         // Each goes once it is allowed.
         val allowed = Capabilities.of(Can.SYSTEM_SETTINGS, Can.SILENCE)
         assertEquals(listOf(Offered.GRANT_SWIPES, Offered.GRANT_NOTIFICATIONS), Offered.grants(allowed, usageAccess = true).map { it.id })

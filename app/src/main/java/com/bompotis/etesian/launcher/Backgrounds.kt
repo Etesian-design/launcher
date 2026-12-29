@@ -47,10 +47,12 @@ object Backgrounds {
     val PAGES = listOf("page_widgets" to "Widgets", "page_events" to "Events",
         "page_apps" to "Applications", "page_switcher" to "Open applications")
 
-    fun homeMode(ctx: Context) = Settings.Secure.getInt(ctx.contentResolver, SETTING_HOME_MODE, HOME_SAME)
+    /** A choice of these: from Android's store, or the launcher's own where it is an ordinary app ([EventsOptions.get]). */
+    internal fun choice(ctx: Context, key: String, def: Int) = EventsOptions.get(ctx, key)?.toIntOrNull() ?: def
+    fun homeMode(ctx: Context) = choice(ctx, SETTING_HOME_MODE, HOME_SAME)
     /** 0 none, 1 the picture: whether [kind] (a home wallpaper) is on. */
     fun setting(kind: String) = "etesian_${kind}_bg"
-    fun enabled(ctx: Context, kind: String) = Settings.Secure.getInt(ctx.contentResolver, setting(kind), 0) == 1 && hasImage(ctx, kind)
+    fun enabled(ctx: Context, kind: String) = choice(ctx, setting(kind), 0) == 1 && hasImage(ctx, kind)
 
     const val EFFECT_NONE = 0
     const val EFFECT_BLUR = 1
@@ -64,10 +66,10 @@ object Backgrounds {
     fun picture(ctx: Context, kind: String): Bitmap? = SharedFiles.bitmap(ctx, SharedFiles.BACKGROUNDS, processed(kind))
 
     fun effect(ctx: Context, kind: String) =
-        Settings.Secure.getInt(ctx.contentResolver, "etesian_${kind}_bg_effect", EFFECT_AMBIENCE)
+        choice(ctx, "etesian_${kind}_bg_effect", EFFECT_AMBIENCE)
 
     fun setEffect(ctx: Context, kind: String, effect: Int) {
-        runCatching { Settings.Secure.putInt(ctx.contentResolver, "etesian_${kind}_bg_effect", effect) }
+        EventsOptions.set(ctx, "etesian_${kind}_bg_effect", (effect).toString())
         process(ctx, kind)
     }
 
@@ -99,7 +101,7 @@ object Backgrounds {
             else -> src
         }
         SharedFiles.output(ctx, SharedFiles.BACKGROUNDS, processed(kind)).use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        runCatching { Settings.Secure.putLong(ctx.contentResolver, SETTING_VERSION, System.currentTimeMillis()) }
+        EventsOptions.set(ctx, SETTING_VERSION, (System.currentTimeMillis()).toString())
     }
 
     private fun dim(src: Bitmap, amount: Float): Bitmap {
@@ -208,7 +210,7 @@ class CroppedBitmap(private val bitmap: Bitmap) : android.graphics.drawable.Draw
 
 /** A black screen's background: black, or the user's black-screen wallpaper. */
 fun Backgrounds.blackScreen(ctx: Context): android.graphics.drawable.Drawable {
-    val wall = Settings.Secure.getInt(ctx.contentResolver, SETTING_DARK, 0) == 1
+    val wall = choice(ctx, SETTING_DARK, 0) == 1
     val bmp = if (wall) picture(ctx, DARK) else null
     return if (bmp != null) CroppedBitmap(bmp) else android.graphics.drawable.ColorDrawable(N9.BACKGROUND)
 }
@@ -218,7 +220,7 @@ fun Backgrounds.blackScreen(ctx: Context): android.graphics.drawable.Drawable {
  * colour), true black, Google's dark grey, or the user's app wallpaper.
  */
 fun Backgrounds.contentPage(ctx: Context): Pair<android.graphics.drawable.Drawable?, Boolean> =
-    when (Settings.Secure.getInt(ctx.contentResolver, SETTING_LIGHT, 0)) {
+    when (choice(ctx, SETTING_LIGHT, 0)) {
         1 -> android.graphics.drawable.ColorDrawable(0xFF000000.toInt()) to true
         2 -> android.graphics.drawable.ColorDrawable(0xFF121212.toInt()) to true
         3 -> (picture(ctx, LIGHT)?.let { CroppedBitmap(it) }

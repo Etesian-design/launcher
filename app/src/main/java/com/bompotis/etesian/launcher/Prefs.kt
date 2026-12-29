@@ -224,11 +224,33 @@ object Prefs {
     /** "lat,lon" of the place picked in the place picker, kept with its name (two towns can share one). */
     const val WEATHER_PLACE = "weather_place"
     fun weatherFahrenheit(ctx: Context) = of(ctx).getString(WEATHER_UNITS, "c") == "f"
-    fun eventsStyleKey(s: EventsClassifier.Section) = "events_style_${s.key}"
-    fun eventsStyle(ctx: Context, s: EventsClassifier.Section): EventsClassifier.Style {
-        val key = of(ctx).getString(eventsStyleKey(s), null)
-        return EventsClassifier.Style.entries.firstOrNull { it.key == key } ?: EventsClassifier.Style.GROUPED
-    }
+    fun eventsStyleKey(section: String) = "events_style_$section"
+    private fun style(key: String?) = EventsClassifier.Style.entries.firstOrNull { it.key == key }
+    /** The layout of a section, or of a group of the user's, by its key ([EventsSections]): a group's is Notifications' until it has one. */
+    fun eventsStyle(ctx: Context, section: String): EventsClassifier.Style = style(of(ctx).getString(eventsStyleKey(section), null))
+        ?: if (EventsClassifier.Section.entries.none { it.key == section }) eventsStyle(ctx, EventsClassifier.Section.NOTIFICATIONS.key) else EventsClassifier.Style.GROUPED
+
+    private const val EVENTS_APP_STYLE = "events_style_app_"
+    /** One application's own layout, whatever section its notifications are in; null: as the section. */
+    fun eventsAppStyle(ctx: Context, pkg: String) = style(of(ctx).getString(EVENTS_APP_STYLE + pkg, null))
+    fun setEventsAppStyle(ctx: Context, pkg: String, s: EventsClassifier.Style?) = of(ctx).edit()
+        .apply { if (s == null) remove(EVENTS_APP_STYLE + pkg) else putString(EVENTS_APP_STYLE + pkg, s.key) }.apply()
+    fun eventsAppStyles(ctx: Context): Map<String, EventsClassifier.Style> = of(ctx).all.entries
+        .filter { it.key.startsWith(EVENTS_APP_STYLE) }.mapNotNull { (k, v) -> style(v as? String)?.let { k.removePrefix(EVENTS_APP_STYLE) to it } }.toMap()
+
+    /** What a tap on an application's group does: opens it out, or opens the newest one, or the application. */
+    const val EVENTS_GROUP_TAP = "events_group_tap"
+    const val TAP_EXPAND = "expand"
+    const val TAP_NEWEST = "newest"
+    const val TAP_APP = "app"
+    fun eventsGroupTap(ctx: Context) = of(ctx).getString(EVENTS_GROUP_TAP, TAP_EXPAND) ?: TAP_EXPAND
+
+    /** The pictures of feed posts: none (as on the N9), small beside the text, or large under it. */
+    const val EVENTS_FEED_PICTURES = "events_feed_pictures"
+    const val PICTURES_OFF = "off"
+    const val PICTURES_SMALL = "small"
+    const val PICTURES_LARGE = "large"
+    fun eventsFeedPictures(ctx: Context) = of(ctx).getString(EVENTS_FEED_PICTURES, PICTURES_OFF) ?: PICTURES_OFF
     fun iconPack(ctx: Context) = of(ctx).getString(ICON_PACK, defaultIconPack(ctx))!!
     /** Meeye when the ROM has it (it is preinstalled), else none. */
     fun defaultIconPack(ctx: Context) =

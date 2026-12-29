@@ -13,7 +13,7 @@ object EventsOptions {
     const val ONGOING = "etesian_events_ongoing"
     /** Notifications with default importance or higher and no category the classifier knows. */
     const val OTHER = "etesian_events_other"
-    /** "1": the Feed is shown above Notifications. */
+    /** "1": the Feed first, as chosen before the sections had an order of their own ([EventsSections.order]). */
     const val FEED_FIRST = "etesian_events_feed_first"
 
     /** A one-line section of its own under the date, above Notifications. */
@@ -29,8 +29,6 @@ object EventsOptions {
     val ONGOING_NAMES = arrayOf("Own section, one line each", "Folded, tap to show", "Top of Notifications", "Not shown")
     val OTHER_VALUES = arrayOf("notifications", "feed")
     val OTHER_NAMES = arrayOf("Notifications", "Feed")
-    val FEED_VALUES = arrayOf("0", "1")
-    val FEED_NAMES = arrayOf("Below Notifications", "Above Notifications")
 
     /**
      * The ongoing choice from the stored [value]. Before this option there was only the Live updates switch:
@@ -65,4 +63,6 @@ object EventsOptions {
 
     /** The keys Events redraws on. */
     val KEYS = listOf(ONGOING, OTHER, FEED_FIRST)
+    /** Every key kept through [get] and [set]: the launcher's own settings hold them where Android's store is closed. */
+    val KEPT = KEYS + listOf(Ghosts.KEY_SIZE, Ghosts.KEY_ROWS, Ghosts.KEY_KEEP, Today.KEY_ITEMS)
 }

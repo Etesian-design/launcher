@@ -736,9 +736,9 @@ open class HomeActivity : ComponentActivity() {
             return
         }
         val cr = contentResolver
-        val wall = android.provider.Settings.Secure.getInt(cr, Backgrounds.SETTING_DARK, 0) == 1
+        val wall = Backgrounds.choice(this, Backgrounds.SETTING_DARK, 0) == 1
         val mode = Backgrounds.homeMode(this)
-        val key = "$wall:$mode:$layoutKey:" + android.provider.Settings.Secure.getLong(cr, Backgrounds.SETTING_VERSION, 0) +
+        val key = "$wall:$mode:$layoutKey:" + EventsOptions.get(this, Backgrounds.SETTING_VERSION) +
             Backgrounds.PAGES.joinToString("") { if (Backgrounds.enabled(this, it.first)) "1" else "0" } +
             Backgrounds.enabled(this, Backgrounds.HOME_SCROLL_KIND)
         if (key == backgroundKey) return

@@ -52,6 +52,12 @@ object RestoreTransition {
             setDisableStartingWindow(true)
         }.toBundle()
 
+    /** An application starting in its own home view ([com.bompotis.etesian.launcher.AppPanes]): it grows from [from] once drawn. */
+    fun zoomLaunch(from: android.graphics.Rect, onReady: () -> Unit): Bundle =
+        ActivityOptions.makeRemoteTransition(RemoteTransition(Runner(onReady, from), "EtesianZoomLaunch")).apply {
+            setDisableStartingWindow(true)
+        }.toBundle()
+
     private class Runner(private var onReady: (() -> Unit)?, private val zoomFrom: android.graphics.Rect? = null) :
         IRemoteTransition.Stub() {
         private fun ready() {
@@ -121,7 +127,9 @@ object RestoreTransition {
             t.setScale(c.leash, sx, sy)
             t.setPosition(c.leash, c.endRelOffset.x + (zoom.left - b.left) * (1 - f),
                 c.endRelOffset.y + (zoom.top - b.top) * (1 - f))
-            t.setCornerRadius(c.leash, 24f * (1 - f))
+            // The radius only applies within a crop (as in WindowDrag).
+            t.setWindowCrop(c.leash, b.width(), b.height())
+            t.setCornerRadius(c.leash, com.bompotis.etesian.launcher.AppPanes.CORNER * (1 - f))
         }
         else apps.forEach { c ->
             val end = c.endRelOffset

@@ -129,6 +129,7 @@ object Prefs {
             GestureDeck.Edge.entries.fold(x) { acc, e -> if (acc.hook(e).card?.type == GestureDeck.Type.GLANCE) acc.setHookCard(e, null) else acc }
         }
     }.let { Smartspacer.only(it, Smartspacer.installed(ctx)) }   // and Smartspacer's only while Smartspacer is there
+        .let { if (Offered.appPanes(Capabilities.of(ctx))) it else GestureDeck.without(it, GestureDeck.Type.APP) }
     /** The deck for a swipe with [fingers] fingers: one finger's cards, that count's own hooks (one finger's until set). */
     fun gestureDeck(ctx: Context, fingers: Int): GestureDeck = gestureDeck(ctx).let { base ->
         if (fingers <= 1) base else GestureDeck.withHooks(base, of(ctx).getString("${GESTURE_DECK}_$fingers", null))

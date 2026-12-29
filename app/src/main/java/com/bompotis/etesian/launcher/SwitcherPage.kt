@@ -32,7 +32,12 @@ import androidx.recyclerview.widget.RecyclerView
 class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
 
     /** The open windows; of those only the ones with a task in [only], when the AI workspace is open. */
-    private val entries: List<RunningApps.Entry> get() = only.let { o -> if (o == null) RunningApps.entries else RunningApps.entries.filter { it.taskId in o || it.second?.taskId?.let(o::contains) == true } }
+    private val entries: List<RunningApps.Entry> get() = only.let { o -> if (o == null) listed() else RunningApps.entries.filter { it.taskId in o || it.second?.taskId?.let(o::contains) == true } }
+    /** All but those with a home view of their own ([AppPanes]); a desktop has no such views. */
+    private fun listed(): List<RunningApps.Entry> {
+        val own = RunningApps.panes.values
+        return if (own.isEmpty() || DeskMotion.isDesk(context)) RunningApps.entries else RunningApps.entries.filter { it.taskId !in own }
+    }
     var only: Set<Int>? = null
         set(v) { if (v != field) { field = v; if (closeMode) exitModes(); refresh() } }
 

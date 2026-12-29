@@ -16,6 +16,8 @@ package com.bompotis.etesian.launcher
  *   (its card stays stored), at most once, and both may be on the deck together.
  * - Home (2026-12-22, owner): a free view of applications, folders and widgets ([HomePane]); like Widgets it can be
  *   added several times, each with its own contents. Not there until added.
+ * - Application (2026-12-29, owner): one application with a view of its own ([AppPanes]), ROM only. Several times, each
+ *   another application; on the deck only, never on a hook.
  * - Status menu is a view and an action in one, top only; it replaces the status-bar tap.
  * - Actions and shortcuts (2026-11-27, owner). An action runs at the end of the swipe and changes nothing else: it
  *   goes with a card and other actions (Close app). A shortcut replaces the swipe: it answers the finger at once (the
@@ -38,9 +40,11 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>, val ne
     enum class Type(val id: String, val title: String) {
         EVENTS("events", "Events"), APPS("apps", "Applications"), TASKS("tasks", "Task list"),
         WIDGETS("widgets", "Widgets"), GLANCE("glance", "Glance news"), HOME("home", "Home"),
-        SMARTSPACER("smartspacer", "Smartspacer");
+        SMARTSPACER("smartspacer", "Smartspacer"), APP("app", "Application");
         /** May be on the deck several times, each card with its own contents ([Card.variant]). */
-        val multi get() = this == WIDGETS || this == HOME
+        val multi get() = this == WIDGETS || this == HOME || this == APP
+        /** Only ever on the deck, not on a hook. */
+        val deckOnly get() = this == APP
         companion object { fun of(id: String) = entries.firstOrNull { it.id == id } }
     }
 
@@ -179,7 +183,7 @@ data class GestureDeck(val cards: List<Card>, val hooks: Map<Edge, Hook>, val ne
                 val (c, a) = p.split('|', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
                 val acts = a.split('+').mapNotNull { Action.of(it) }.filter { it != Action.STATUS || e == Edge.TOP }
                 // a shortcut from an older deck (stored with a card or actions) keeps the hook to itself
-                e to (acts.firstOrNull { it.shortcut }?.let { Hook(null, listOf(it)) } ?: Hook(card(c), acts))
+                e to (acts.firstOrNull { it.shortcut }?.let { Hook(null, listOf(it)) } ?: Hook(card(c)?.takeUnless { it.type.deckOnly }, acts))
             }.toMap().filterValues { !it.empty }
 
         private fun card(s: String): Card? {

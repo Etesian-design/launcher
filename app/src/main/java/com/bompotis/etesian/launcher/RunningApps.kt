@@ -31,6 +31,15 @@ object RunningApps {
     private var loaded = false
 
     val entries = mutableListOf<Entry>()
+    /** The applications with a home view of their own ([AppPanes]): variant to task. The phone's task list leaves them out. */
+    var panes: Map<Int, Int> = emptyMap()
+        private set
+    /** The view of the application used last, if it has one. */
+    val frontPane get() = panes.entries.firstOrNull { it.value == newest }?.key
+    private var newest = -1
+    /** How many times the tasks have been read. */
+    var syncs = 0
+        private set
     private val listeners = mutableSetOf<() -> Unit>()
 
     fun addListener(l: () -> Unit) { listeners += l }
@@ -47,7 +56,11 @@ object RunningApps {
         loaded = true
         val pm = ctx.packageManager
         val old = entries.associateBy { it.taskId }
-        val fresh = SystemTasks.recent(ctx, MAX).map { t ->
+        val tasks = SystemTasks.recent(ctx, MAX)
+        panes = AppPanes.claim(ctx, tasks)
+        newest = tasks.firstOrNull()?.id ?: -1
+        syncs++
+        val fresh = tasks.map { t ->
             old[t.id] ?: Entry(t.pkg, label(ctx, t.pkg, t.component), null, t.id, t.component)
         }
         fresh.forEach { it.second = null }

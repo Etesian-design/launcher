@@ -22,6 +22,9 @@ object Platform {
     /** The carousel's restore: the application's window grows from that rectangle (screen pixels) to full screen. */
     @Volatile var zoomOptions: ((android.graphics.Rect) -> Bundle)? = null
 
+    /** An application starting from its own home view ([AppPanePage]): as [launchOptions], growing from that rectangle. */
+    @Volatile var zoomLaunch: ((android.graphics.Rect, onReady: () -> Unit) -> Bundle)? = null
+
     /**
      * True while an edge swipe is in progress. Android hands the rest of that touch to home
      * once the app starts moving away; home must not treat it as its own swipe.

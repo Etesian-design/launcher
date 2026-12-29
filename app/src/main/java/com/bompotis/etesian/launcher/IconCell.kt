@@ -108,6 +108,8 @@ internal class IconCell(ctx: Context, neutral: Boolean = false) {
  * application only slides in once it's ready (no splash screen).
  */
 internal fun launchApp(context: Context, app: AppInfo, from: View) {
+    // An application with a home view of its own opens there ([AppPanes]).
+    if (app.user == android.os.Process.myUserHandle() && !DeskMotion.isDesk(context) && HomeActivity.openPane(app.component.flattenToString())) return
     val icon = from.findViewWithTag<View>("icon") ?: from
     val loc = IntArray(2).also { icon.getLocationOnScreen(it) }
     val bounds = Rect(loc[0], loc[1], loc[0] + icon.width, loc[1] + icon.height)

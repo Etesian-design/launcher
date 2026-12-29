@@ -201,6 +201,7 @@ class ProxyService : Service() {
         Platform.deskOptions = { display, fade -> DeskTransition.options(display, fade) }
         Platform.deskFrom = { display, from -> DeskTransition.from(display, from) }
         Platform.zoomOptions = { r -> RestoreTransition.zoomOptions(r) }
+        Platform.zoomLaunch = { r, onReady -> RestoreTransition.zoomLaunch(r, onReady) }
         Platform.launchOptions = { onReady -> RestoreTransition.launchOptions(onReady) }
         Platform.splitTasks = { first, second -> MultiWindow.split(first, second) }
         Platform.popupTask = { taskId -> MultiWindow.popup(this, taskId) }

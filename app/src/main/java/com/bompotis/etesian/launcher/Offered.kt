@@ -179,6 +179,9 @@ object Offered {
      */
     fun tasksRequired(c: Capabilities) = c.can(Can.SYSTEM_GESTURES)
 
+    /** Applications as home views ([AppPanes]): they need the system's tasks and gestures. */
+    fun appPanes(c: Capabilities) = c.can(Can.SYSTEM_GESTURES)
+
     // ----- status menu -----
 
     private val TOGGLE_NEEDS: Map<String, List<Can>> = mapOf(

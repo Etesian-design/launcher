@@ -19,6 +19,7 @@ import android.window.TaskSnapshot
 import android.window.TransitionInfo
 import com.android.wm.shell.recents.IRecentsAnimationController
 import com.android.wm.shell.recents.IRecentsAnimationRunner
+import com.bompotis.etesian.launcher.AppPanes
 import com.bompotis.etesian.launcher.HomeActivity
 import com.bompotis.etesian.launcher.N9Sounds
 import com.bompotis.etesian.launcher.SystemTasks
@@ -41,6 +42,11 @@ class WindowDrag(
      * behind it, as home does behind a leaving application (2026-11-24, user: the old minimise ran first, the view later).
      */
     private val viewIn: Boolean = false,
+    /**
+     * The application has a home view of its own ([AppPanes], its variant): it goes back into it, and from the left or
+     * right edge the row of views moves on with the finger (2026-12-29, owner).
+     */
+    pane: Int? = null,
 ) {
     companion object {
         private const val TAG = "EtesianDrag"
@@ -53,6 +59,8 @@ class WindowDrag(
         private const val CLOSE_DARKEST = 0.7f
         private const val PEEK_DARKEST = 0.55f
         private const val FLING_DP_PER_S = 900f
+        /** Two frames: home has drawn the application's picture. */
+        private const val PANE_DRAWN_MS = 40L
         private val main = Handler(Looper.getMainLooper())
     }
 
@@ -77,13 +85,21 @@ class WindowDrag(
         ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
         ?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat() ?: 0f
 
+    /** Which way the row moves on: -1 to the view before, 1 to the one after, 0 not at all. */
+    private var side = if (closing) 0 else when (edge) { Edge.LEFT -> -1; Edge.RIGHT -> 1; else -> 0 }
+    /** The page an application with a view of its own ends on; -1: it leaves as any other. */
+    private val paneTo = pane?.let { v ->
+        val own = HomeActivity.PAGE_APP_BASE + v
+        HomeActivity.paneDragBegin(v, taskId, side, closing).also { if (it == own) side = 0 }
+    } ?: -1
+
     fun begin() {
         val tasks = ProxyService.recentTasks ?: return
         if (viewIn) HomeActivity.prepareEdgeView(edge.name.lowercase())
         // Home is started (re-delivered) with this: it must ask for the edge's own view, or home switches back to Open
         // applications under the finger.
         val intent = HomeActivity.switcherIntent(ctx).apply {
-            putExtra(HomeActivity.EXTRA_PAGE, HomeActivity.pageAfterLeaving(ctx, edge.name.lowercase()))
+            putExtra(HomeActivity.EXTRA_PAGE, landing())
         }
         val pending = PendingIntent.getActivity(ctx, 0, Intent().setPackage(ctx.packageName),
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT or
@@ -122,7 +138,7 @@ class WindowDrag(
         }
 
         override fun onAnimationCanceled(taskIds: IntArray?, taskSnapshots: Array<TaskSnapshot>?) {
-            main.post { ended = true; controller = null }
+            main.post { ended = true; controller = null; if (paneTo >= 0) HomeActivity.paneDragEnd(left = true) }
         }
 
         override fun onTasksAppeared(app: Array<RemoteAnimationTarget>?, transitionInfo: TransitionInfo?) {}
@@ -153,6 +169,7 @@ class WindowDrag(
     private fun apply(p: Float = progress) {
         val t = SurfaceControl.Transaction()
         if (viewIn) { applyViewIn(t, p); t.apply(); return }
+        if (paneTo >= 0 && !closing) { applyPane(t, p); t.apply(); return }
         apps.forEach { target ->
             val b = target.screenSpaceBounds
             // The screen's own rounded corners, which the window keeps while it moves. The radius
@@ -181,6 +198,33 @@ class WindowDrag(
             t.setAlpha(target.leash, HOME_LIGHT + (1 - HOME_LIGHT) * p)
         }
         t.apply()
+    }
+
+    /**
+     * An application going back into its view: it shrinks to where it stands there while the row, fully lit behind it,
+     * moves along with it. With the app row up ([behindRow]) it drops into the shadow as any application does.
+     */
+    private fun applyPane(t: SurfaceControl.Transaction, p: Float) {
+        val k = peekShadow
+        val scale = AppPanes.scaleAt(p, side != 0).let { it + (1 - it) * k }
+        apps.forEach { target ->
+            val b = target.screenSpaceBounds
+            t.setWindowCrop(target.leash, b.width(), b.height())
+            t.setScale(target.leash, scale, scale)
+            t.setPosition(target.leash, b.left + b.width() * ((1 - scale) / 2 - side * p),
+                b.top + b.height() * ((1 - scale) / 2 - p * k))
+            val back = (1 - scale) / (1 - AppPanes.SCALE)
+            t.setCornerRadius(target.leash, cornerRadius + (AppPanes.CORNER - cornerRadius) * back)
+            dim(t, target, PEEK_DARKEST * k)
+        }
+        homes.forEach { target ->
+            val b = target.screenSpaceBounds
+            val s = 1 - (1 - HOME_SCALE) * (1 - p) * k
+            t.setScale(target.leash, s, s)
+            t.setPosition(target.leash, b.left + b.width() * (1 - s) / 2, b.top + b.height() * (1 - s) / 2)
+            t.setAlpha(target.leash, 1 - (1 - HOME_LIGHT) * (1 - p) * k)
+        }
+        HomeActivity.paneDragMove(side * p)
     }
 
     /** [viewIn]: home, with the edge's view, slides in over the application, which falls back into the dark. */
@@ -215,28 +259,40 @@ class WindowDrag(
     fun commit() {
         if (ended) return
         // Swiped in from the left edge, the window leaves to the right: the next one comes from there.
-        if (!closing && (edge == Edge.LEFT || edge == Edge.RIGHT)) RestoreTransition.fromRight = edge == Edge.LEFT
+        if (paneTo < 0 && !closing && (edge == Edge.LEFT || edge == Edge.RIGHT)) RestoreTransition.fromRight = edge == Edge.LEFT
         // Close first, then show Open applications: 2026-11-04 it was the other way round, so the
         // closed application's card stayed there, full size, as if nothing had closed.
         if (!running) {
             ended = true
             if (closing) closeTask()
             showAfter()
+            if (paneTo >= 0) HomeActivity.paneDragEnd(left = true)
             return
         }
         if (controller == null) { finishWhenReady = true; return }
         ended = true
+        if (paneTo >= 0 && !closing) {
+            animateTo(from = progress, to = 1f) {
+                // Its picture first, in the same place, then the window goes from over it: nothing blinks.
+                showAfter()
+                HomeActivity.paneDragEnd(left = true)
+                main.postDelayed({ finish(toHome = true) }, PANE_DRAWN_MS)
+            }
+            return
+        }
         animateTo(from = progress, to = 1f) {
             finish(toHome = true)
             if (closing) closeTask()
             // The transient launch doesn't deliver our intent; make sure home shows Open applications
             // (or the view picked for this edge in Settings → Gestures).
             showAfter()
+            if (paneTo >= 0) HomeActivity.paneDragEnd(left = true)
         }
     }
 
     /** Where the swipe lands, closing or not: its hook's view, or the N9's task list (Etesian settings → Gestures). */
-    private fun showAfter() = HomeActivity.showStill(ctx, HomeActivity.pageAfterLeaving(ctx, edge.name.lowercase()))
+    private fun showAfter() = HomeActivity.showStill(ctx, landing())
+    private fun landing() = if (paneTo >= 0) paneTo else HomeActivity.pageAfterLeaving(ctx, edge.name.lowercase())
 
     private fun closeTask() {
         N9Sounds.play(ctx, N9Sounds.CLOSE)
@@ -248,6 +304,7 @@ class WindowDrag(
         if (ended) return
         ended = true
         if (controller == null) { finishWhenReady = true; ended = false; return }
+        if (paneTo >= 0) HomeActivity.paneDragEnd(left = true)
         finish(toHome = true)
     }
 
@@ -285,10 +342,16 @@ class WindowDrag(
 
     /** Lets go early: the window springs back and the app carries on. */
     fun cancel() {
-        if (ended || !running) { ended = true; return }
+        if (ended || !running) {
+            if (!ended && paneTo >= 0) HomeActivity.paneDragEnd(left = false)
+            ended = true; return
+        }
         if (controller == null) { finishWhenReady = false; return }
         ended = true
-        animateTo(from = progress, to = 0f) { finish(toHome = false) }
+        animateTo(from = progress, to = 0f) {
+            finish(toHome = false)
+            if (paneTo >= 0) HomeActivity.paneDragEnd(left = false)
+        }
     }
 
     private fun animateTo(from: Float, to: Float, end: () -> Unit) {

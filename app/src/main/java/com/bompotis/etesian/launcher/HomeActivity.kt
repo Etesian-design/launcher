@@ -61,10 +61,13 @@ open class HomeActivity : ComponentActivity() {
             GestureDeck.Type.SMARTSPACER -> PAGE_SMARTSPACER
             GestureDeck.Type.WIDGETS -> if (c.variant == 0) PAGE_WIDGETS else PAGE_WIDGETS_BASE + c.variant
             GestureDeck.Type.HOME -> PAGE_HOME_BASE + c.variant
+            GestureDeck.Type.APP -> PAGE_APP_BASE + c.variant
         }
         private const val PAGE_WIDGETS_BASE = 100
         /** The Home views ([HomePanePage]): one page id per card, from here up. */
         const val PAGE_HOME_BASE = 200
+        /** The applications' own views ([AppPanePage]): one page id per card, from here up. */
+        const val PAGE_APP_BASE = 300
 
         /**
          * The home view an application swiped away from [edge] lands on (Etesian settings → Gestures, [GestureDeck]):
@@ -110,6 +113,21 @@ open class HomeActivity : ComponentActivity() {
         /** A view of an edge's own is in front: every other edge must still lead somewhere (EdgeGestures asks). */
         fun sheetShowing(): Boolean = live?.get()?.let { it.sheetPage >= 0 } == true
 
+        /** Goes to the view of the application [component] and brings it forward there; false when it has none. */
+        fun openPane(component: String): Boolean = live?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }?.toPane(component) == true
+
+        /**
+         * The application of the view [variant] is being swiped away (platform WindowDrag): the row is put on its view,
+         * with nothing in it, as its window is there. [side]: -1 the view before it follows, 1 the one after, 0 it stays.
+         * Returns the page it ends on, or -1 when home has no such view (then it leaves as any application).
+         */
+        fun paneDragBegin(variant: Int, taskId: Int, side: Int, closing: Boolean): Int =
+            live?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }?.beginPaneDrag(variant, taskId, side, closing) ?: -1
+        /** The row, [shift] views (-1..1) along from the application's. */
+        fun paneDragMove(shift: Float) { live?.get()?.movePaneDrag(shift) }
+        /** The window is where it ends: the view holds the application again. [left]: it went, else it came back. */
+        fun paneDragEnd(left: Boolean) { live?.get()?.endPaneDrag(left) }
+
         /** [showSwitcherStill] for any view: home already in front, switch its pane in place. */
         fun showStill(ctx: android.content.Context, page: Int) {
             val home = live?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
@@ -135,6 +153,9 @@ open class HomeActivity : ComponentActivity() {
     private var widgetsKey = ""
     /** One view per Home card, by its variant (2026-12-22: [HomePanePage], each with its own contents). */
     private var homes: Map<Int, HomePanePage> = emptyMap()
+
+    /** One view per Application card, by its variant ([AppPanes]). */
+    private var appPanes: Map<Int, AppPanePage> = emptyMap()
 
     /** Visible views in swipe order, as (page id, view). */
     private var pages: List<Pair<Int, HomePage>> = emptyList()
@@ -176,6 +197,8 @@ open class HomeActivity : ComponentActivity() {
             pages.forEachIndexed { i, p -> if (i != index) p.second.exitModes() }
             pages.getOrNull(index)?.second?.onShown()
             eventsShowing(resumed)
+            val open = paneToOpen; paneToOpen = -1
+            if (open >= 0) pages.getOrNull(index)?.takeIf { it.first == open }?.let { (it.second as AppPanePage).open() }
         }
         sheet = android.widget.FrameLayout(this).apply { visibility = View.GONE; setBackgroundColor(android.graphics.Color.BLACK) }
         setContentView(android.widget.FrameLayout(this).apply {
@@ -274,7 +297,8 @@ open class HomeActivity : ComponentActivity() {
         if (desktop != null) return
         val deck = Prefs.gestureDeck(this)
         val fixed = Prefs.widgetsFixed(this)
-        val key = "${deck.serialise()}/$fixed"
+        val chosen = AppPanes.chosen(this, deck).filterValues { AppPanes.here(this, it) }
+        val key = "${deck.serialise()}/$fixed/$chosen"
         if (key == layoutKey) return
         layoutKey = key
         val current = pages.getOrNull(pager.currentPage)?.first ?: PAGE_APPS
@@ -295,6 +319,8 @@ open class HomeActivity : ComponentActivity() {
             homes = homeVariants.associateWith { v -> homes[v] ?: HomePanePage(this, v).also { it.onTarget = ::runHomeTarget } }
             if (resumed) homes.values.forEach { it.startListening() }
         }
+        // Applications with a view of their own: kept while the card is the same application's.
+        appPanes = chosen.mapValues { (v, c) -> appPanes[v]?.takeIf { it.component == c } ?: AppPanePage(this, v, c) }
         val wantEvents = all.any { it.type == GestureDeck.Type.EVENTS }
         val wantNews = all.any { it.type == GestureDeck.Type.GLANCE }
         if (wantEvents && events == null) events = EventsPage(this)
@@ -309,6 +335,7 @@ open class HomeActivity : ComponentActivity() {
             GestureDeck.Type.EVENTS -> events; GestureDeck.Type.APPS -> apps; GestureDeck.Type.TASKS -> switcher
             GestureDeck.Type.GLANCE -> news; GestureDeck.Type.WIDGETS -> widgets[c.variant]
             GestureDeck.Type.HOME -> homes[c.variant]; GestureDeck.Type.SMARTSPACER -> smartspacer
+            GestureDeck.Type.APP -> appPanes[c.variant]
         }
         if (sheetPage >= 0) closeSheet(animate = false)
         edgeViews = deck.swipeOnly.values.distinct().mapNotNull { c -> view(c)?.let { pageOf(c) to it } }.toMap()
@@ -413,6 +440,7 @@ open class HomeActivity : ComponentActivity() {
         PAGE_NEWS -> "news"; PAGE_SMARTSPACER -> "smartspacer"
         in PAGE_WIDGETS_BASE + 1..PAGE_WIDGETS_BASE + 99 -> "widgets#${id - PAGE_WIDGETS_BASE}"
         in PAGE_HOME_BASE..PAGE_HOME_BASE + 99 -> "home#${id - PAGE_HOME_BASE}"
+        in PAGE_APP_BASE..PAGE_APP_BASE + 99 -> "app#${id - PAGE_APP_BASE}"
         else -> null
     }
 
@@ -421,6 +449,43 @@ open class HomeActivity : ComponentActivity() {
         if (page == PAGE_SWITCHER) switcher.fitView()
         RunningApps.sync(this)
         showPage(page, animate = false)
+    }
+
+    /** The view to bring its application forward in once the row has come to rest on it. */
+    private var paneToOpen = -1
+
+    private fun toPane(component: String): Boolean {
+        val id = appPanes.entries.firstOrNull { it.value.component == component }?.key?.let { PAGE_APP_BASE + it } ?: return false
+        if (pages.none { it.first == id }) return false
+        paneToOpen = id
+        showPage(id)
+        return true
+    }
+
+    /** Where the row stood when an application's window started to leave its view; -1 when none is. */
+    private var paneRow = -1
+
+    private fun beginPaneDrag(variant: Int, taskId: Int, side: Int, closing: Boolean): Int {
+        buildPages()   // the card may have been put on the deck while the application was in front
+        val at = pages.indexOfFirst { it.first == PAGE_APP_BASE + variant }.takeIf { it >= 0 } ?: return -1
+        if (sheetPage >= 0) closeSheet(animate = false)
+        pages.forEach { it.second.exitModes() }
+        pager.showPage(at, animate = false)
+        paneRow = at
+        val page = appPanes.getValue(variant)
+        if (closing) page.closing = true else { page.away = true; page.leaving(taskId) }
+        val n = pages.size
+        val to = if (pager.loops && n > 1) Math.floorMod(at + side, n) else at + side
+        return if (to in 0 until n) pages[to].first else pages[at].first
+    }
+
+    private fun movePaneDrag(shift: Float) { if (paneRow >= 0 && shift != 0f) pager.follow(paneRow + shift, settled = false) }
+
+    private fun endPaneDrag(left: Boolean) {
+        val at = paneRow.takeIf { it >= 0 } ?: return
+        paneRow = -1
+        if (!left) pager.showPage(at, animate = false)
+        appPanes.values.forEach { it.away = false; it.closing = false }
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
@@ -438,6 +503,8 @@ open class HomeActivity : ComponentActivity() {
         RunningApps.sync(this)
         val requested = intent.getIntExtra(EXTRA_PAGE, -1)
         when {
+            // An application's window is being swiped back into its view: the row is the finger's.
+            paneRow >= 0 -> Unit
             requested >= 0 -> showPage(requested, animate = resumed)
             wasEditing -> Unit
             // Home pressed while already home: back to Applications, scrolled to the top. Android
@@ -445,6 +512,8 @@ open class HomeActivity : ComponentActivity() {
             // [resumed] (2026-11-04: Home on Open applications or Events did nothing).
             // (Smartspacer's panel over home has the focus in home's place.)
             resumed || focused || smartspacerHost?.open == true -> if (sheetPage >= 0) closeSheet() else { showPage(PAGE_APPS); apps.scrollToTop() }
+            RunningApps.frontPane?.let { v -> pages.any { it.first == PAGE_APP_BASE + v } } == true ->
+                showPage(PAGE_APP_BASE + RunningApps.frontPane!!, animate = false)
             // Leaving an application minimises it into Open applications, as on the N9.
             RunningApps.entries.isNotEmpty() -> showPage(PAGE_SWITCHER, animate = false)
         }
@@ -611,7 +680,7 @@ open class HomeActivity : ComponentActivity() {
             is HomeTarget.View -> pageOf(t.card).let { id -> if (id in edgeViews || pages.any { it.first == id }) showPage(id) }
             HomeTarget.Search -> { showPage(PAGE_APPS); apps.search() }
             HomeTarget.Settings -> startActivity(RemotePrefs.settingsIntent(this))
-            is HomeTarget.App -> GestureActions.openApp(this, t.component)
+            is HomeTarget.App -> if (!toPane(t.component)) GestureActions.openApp(this, t.component)
         }
     }
 

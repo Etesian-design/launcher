@@ -15,7 +15,7 @@ object HomeTargetPicker {
     fun title(ctx: Context, t: HomeTarget?): String = when (t) {
         null -> "Nothing"
         is HomeTarget.Act -> t.action.title
-        is HomeTarget.View -> "Open " + name(t.card)
+        is HomeTarget.View -> "Open " + name(ctx, t.card)
         HomeTarget.Search -> "Open search"
         HomeTarget.Settings -> "Open Etesian settings"
         is HomeTarget.App -> "Open " + (runCatching {
@@ -25,7 +25,7 @@ object HomeTargetPicker {
     }
 
     /** As the deck names its cards: the Widgets views by number. */
-    private fun name(c: GestureDeck.Card) = c.type.title + if (c.type.multi) " ${c.variant + 1}" else ""
+    private fun name(ctx: Context, c: GestureDeck.Card) = if (c.type == GestureDeck.Type.APP) AppPanes.title(ctx, c.variant) else c.type.title + if (c.type.multi) " ${c.variant + 1}" else ""
 
     /**
      * The actions offered: all of [HomeSwipes.CHOICES] in the ROM; in the standalone app, on another system, only
@@ -47,7 +47,7 @@ object HomeTargetPicker {
     private fun views(ctx: Context, title: String, done: (HomeTarget?) -> Unit) {
         val deck = Prefs.gestureDeck(ctx)
         val cards = (deck.cards + deck.swipeOnly.values).distinct()
-        N9Sheet.show(ctx, cards.map { c -> N9Sheet.Item(name(c)) { done(HomeTarget.View(c)) } },
+        N9Sheet.show(ctx, cards.map { c -> N9Sheet.Item(name(ctx, c)) { done(HomeTarget.View(c)) } },
             title = "$title: open a view", label = "Views")
     }
 

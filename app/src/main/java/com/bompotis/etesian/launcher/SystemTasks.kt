@@ -13,7 +13,9 @@ import android.os.Bundle
  * reflection to keep the app buildable against the public SDK.
  */
 object SystemTasks {
-    class Task(val id: Int, val pkg: String, val component: android.content.ComponentName? = null)
+    class Task(val id: Int, val pkg: String, val component: android.content.ComponentName? = null,
+               /** The activity it was started with (an alias keeps its own name here), and whose it is. */
+               val started: android.content.ComponentName? = null, val user: Int = 0)
 
     fun available(ctx: Context) =
         ctx.checkSelfPermission("android.permission.MANAGE_ACTIVITY_TASKS") == PackageManager.PERMISSION_GRANTED
@@ -35,7 +37,7 @@ object SystemTasks {
                 val base = t.baseActivity ?: t.baseIntent.component
                 // Home itself, not the launcher's own applications (Etesian settings has a task of its own).
                 // Like the N9, only applications that are still open; emptied tasks linger in recents.
-                if (isHome(t.baseIntent, pkg, base) || !t.isRunning || pkg !in alive) null else Task(t.taskId, pkg, base)
+                if (isHome(t.baseIntent, pkg, base) || !t.isRunning || pkg !in alive) null else Task(t.taskId, pkg, base, t.baseIntent.component, userOf(t))
             }
         // Android's recents leave out other displays (a monitor's windows), so those come from the running tasks,
         // which hold every display's, newest first; the order is theirs.
@@ -61,8 +63,24 @@ object SystemTasks {
     private fun displayOf(t: ActivityManager.RunningTaskInfo): Int =
         runCatching { android.app.TaskInfo::class.java.getField("displayId").getInt(t) }.getOrDefault(android.view.Display.DEFAULT_DISPLAY)
 
-    /** The system's own snapshot of the task, scaled to [width] pixels wide. */
-    fun snapshot(taskId: Int, width: Int, displayRotation: Int = 0): Bitmap? = runCatching {
+    /** Whose task it is (TaskInfo.userId, hidden from the SDK): the private space's applications are another user's. */
+    private fun userOf(t: ActivityManager.RecentTaskInfo): Int =
+        runCatching { android.app.TaskInfo::class.java.getField("userId").getInt(t) }.getOrDefault(0)
+
+    /** Has the system take the task's snapshot now, while it is in front; [snapshot] then gives that one. */
+    fun takeSnapshot(taskId: Int) {
+        runCatching {
+            val cls = Class.forName("android.window.TaskSnapshotManager")
+            cls.getMethod("takeTaskSnapshot", Int::class.java, Boolean::class.java)
+                .invoke(cls.getMethod("getInstance").invoke(null), taskId, true)
+        }.onFailure { android.util.Log.w("Etesian", "take snapshot $taskId", it) }
+    }
+
+    /**
+     * The system's own snapshot of the task, scaled to [width] pixels wide. [displayRotation] null: as it was taken,
+     * upright, whichever way the phone is held now.
+     */
+    fun snapshot(taskId: Int, width: Int, displayRotation: Int? = 0): Bitmap? = runCatching {
         val cls = Class.forName("android.window.TaskSnapshotManager")
         val mgr = cls.getMethod("getInstance").invoke(null)
         // TaskSnapshotManager.RESOLUTION_HIGH, else ANY: ANY hands back the half-size copy when there is one, and its
@@ -77,7 +95,7 @@ object SystemTasks {
         // An app the phone was turned for (landscape, or the keyboard slid out) is snapshotted at that rotation. The
         // launcher may be at another one (it turns too, since 2026-11-22), so turn the picture by the difference, as
         // Launcher3 does: it fills the card and stands upright the way the phone is held.
-        val rotation = (runCatching { snap.javaClass.getMethod("getRotation").invoke(snap) as Int }.getOrDefault(0) -
+        val rotation = if (displayRotation == null) 0 else (runCatching { snap.javaClass.getMethod("getRotation").invoke(snap) as Int }.getOrDefault(0) -
             displayRotation + 4) % 4
         val soft = if (rotation == 0) copy
             else Bitmap.createBitmap(copy, 0, 0, copy.width, copy.height, android.graphics.Matrix().apply { setRotate(90f * rotation) }, true)

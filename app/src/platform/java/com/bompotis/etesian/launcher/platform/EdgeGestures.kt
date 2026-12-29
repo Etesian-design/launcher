@@ -19,6 +19,7 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.WindowManagerGlobal
+import com.bompotis.etesian.launcher.AppPanes
 import com.bompotis.etesian.launcher.Platform
 import com.bompotis.etesian.launcher.GestureDeck
 import com.bompotis.etesian.launcher.Prefs
@@ -96,8 +97,11 @@ class EdgeGestures(private val ctx: Context) {
         val id = top?.childTaskIds?.lastOrNull() ?: top?.taskId ?: -1
         when (action) {
             Prefs.ACTION_BACK -> sendBack()
-            Prefs.ACTION_MINIMISE -> if (inApp) WindowDrag(ctx, Edge.RIGHT, id, closing = false).apply { begin(); commit() }
-            Prefs.ACTION_CLOSE -> if (inApp) WindowDrag(ctx, Edge.TOP, id, closing = true).apply { begin(); commit() }
+            // An application with a home view of its own goes back into it (from the bottom: the row stays there).
+            Prefs.ACTION_MINIMISE -> if (inApp) AppPanes.of(ctx, id).let { v ->
+                WindowDrag(ctx, if (v != null) Edge.BOTTOM else Edge.RIGHT, id, closing = false, pane = v).apply { begin(); commit() }
+            }
+            Prefs.ACTION_CLOSE -> if (inApp) WindowDrag(ctx, Edge.TOP, id, closing = true, pane = AppPanes.of(ctx, id)).apply { begin(); commit() }
             Prefs.ACTION_SWITCHER -> ctx.startActivity(com.bompotis.etesian.launcher.HomeActivity.switcherIntent(ctx))
             Prefs.ACTION_SINGLE_HAND -> com.bompotis.etesian.launcher.SingleHand.toggle(ctx)
         }
@@ -382,8 +386,12 @@ class EdgeGestures(private val ctx: Context) {
                 monitor?.pilferPointers()
                 // An edge with a view of its own brings that view in over the application, with the finger, instead
                 // of minimising it first and switching views afterwards (2026-11-24, user).
-                viewIn = action != Action.BACK && deckEdge(edge!!) in deck.swipeOnly
-                drag = WindowDrag(ctx, edge!!, taskId, closing = action == Action.CLOSE, viewIn = viewIn).also { it.begin() }
+                // An application with a home view of its own goes back into it: from the sides always (the row moves on),
+                // from the top and bottom unless their hook has a view.
+                val side = edge == Edge.LEFT || edge == Edge.RIGHT
+                val pane = if (side || deck.hook(deckEdge(edge!!)).card == null) AppPanes.of(ctx, taskId) else null
+                viewIn = pane == null && action != Action.BACK && deckEdge(edge!!) in deck.swipeOnly
+                drag = WindowDrag(ctx, edge!!, taskId, closing = action == Action.CLOSE, viewIn = viewIn, pane = pane).also { it.begin() }
                 if (action == Action.PEEK && !viewIn) { stillX = e.rawX; stillY = e.rawY; main.postDelayed(peekHold, PEEK_HOLD_MS) }
             } else if (abs(across(e)) > slop * 2 && (edge != Edge.TOP || belowBar)) {
                 reset()

@@ -52,6 +52,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
     private val history = ArrayList<GestureDeck>()
     private val glance = Glance.available(ctx)
     private val smartspacer = Smartspacer.installed(ctx)
+    private val appPanes = Offered.appPanes(Capabilities.of(ctx))
 
     /** What is being dragged or moved: a card (from "deck" at [index], "tray" or "hook:<edge>") or an action. */
     private class Drag(val card: Card? = null, val action: Action? = null, val from: String = "tray", val index: Int = -1)
@@ -79,6 +80,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
     private val bubbles = HashMap<String, View>()
 
     init {
+        if (appPanes) AppPanes.tidy(ctx, deck)
         orientation = VERTICAL
         setPadding(px(16f), 0, px(16f), px(20f))
         contentDescription = "Gesture deck"
@@ -346,9 +348,9 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
     }
 
     /** Cards not in use ([DeckEditor.tray]): every type not placed, Widgets and Home always (each one is a new screen); Glance news only with Glance, Smartspacer only with Smartspacer. */
-    private fun tray() = DeckEditor.tray(deck, glance, swipes, smartspacer)
+    private fun tray() = DeckEditor.tray(deck, glance, swipes, smartspacer, appPanes)
 
-    private fun name(c: Card) = c.type.title + if (c.type.multi) " ${c.variant + 1}" else ""
+    private fun name(c: Card) = if (c.type == Type.APP) AppPanes.title(context, c.variant) else c.type.title + if (c.type.multi) " ${c.variant + 1}" else ""
 
     /** A hook's shortcut: the whole block, its name (the status menu with its drawing), × to take it off. */
     private fun shortcutTile(e: Edge, a: Action, side: Boolean): View = LinearLayout(context).apply {
@@ -373,11 +375,11 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
 
     private fun cardView(c: Card, mini: Boolean, desc: String, drag: Drag, only: Boolean = false, need: Boolean = false, tray: Boolean = false,
                          scrolls: Boolean = false) =
-        CardView(context, c.type.id, c.variant, if (tray) c.type.title else name(c), mini, deck.required(c.type), only, need, scrolls,
+        CardView(context, c.type.id, if (tray && c.type == Type.APP) -1 else c.variant, if (tray) c.type.title else name(c), mini, deck.required(c.type), only, need, scrolls,
             fixed = DeckEditor.first(c) && drag.from == "deck").apply {
             contentDescription = desc
             setOnLongClickListener { startDrag(it, drag) }
-            setOnClickListener { moveTo(drag, "Move ${c.type.title} to…") }
+            setOnClickListener { moveTo(drag, "Move ${if (tray) c.type.title else name(c)} to…") }
         }
 
     private fun chip(a: Action, combo: Boolean, desc: String, remove: (() -> Unit)?): View {
@@ -420,7 +422,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
         // The card that is always first has one place on the deck: there it only goes out ([DeckEditor.movable]).
         if (z == "deck" && g.from == "deck" && !DeckEditor.movable(c)) return false
         if (z == "deck") return g.from == "deck" || c.type.multi || x.cards.none { it.type == c.type }
-        return edge(z) != null
+        return edge(z) != null && !c.type.deckOnly
     }
 
     /** Applies a drop (check [canDrop] first); [at] is the deck index, counted without the card being moved. */
@@ -430,13 +432,34 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
         val c: Card = when {
             g.from == "deck" -> x.cards[g.index].also { x = x.withCards(x.cards.toMutableList().apply { removeAt(g.index) }) }
             g.from.startsWith("hook:") -> edge(g.from)!!.let { e -> x.hook(e).card!!.also { x = x.setHookCard(e, null) } }
-            else -> g.card!!.type.let { t -> if (t.multi) Card(t, x.next(t)) else Card(t) }
+            else -> g.card!!.type.let { t -> if (t == Type.APP) Card(t, AppPanes.next(x, Prefs.of(context).all.keys)) else if (t.multi) Card(t, x.next(t)) else Card(t) }
         }
         if (z == "tray") return x
         if (z == "deck") return x.withCards(DeckEditor.place(x.cards, c, at))
         // A home view on a hook stays on the deck too.
         if (g.from == "deck") x = x.withCards(x.cards.toMutableList().apply { add(g.index.coerceIn(0, size), c) })
         return x.setHookCard(edge(z)!!, c)
+    }
+
+    /** [drop], and for a new Application card first which application it is. */
+    private fun dropped(g: Drag, z: String, at: Int? = null) {
+        val x = drop(deck, g, z, at)
+        val new = x.cards.firstOrNull { it.type == Type.APP && it !in deck.cards }
+        if (new == null) { if (x == deck) gap(g, null); set(x); return }
+        gap(g, null)
+        pickApp { AppPanes.choose(context, new.variant, it); set(x) }
+    }
+
+    /** The applications without a view of their own yet, by name. */
+    private fun pickApp(done: (String) -> Unit) {
+        val taken = AppPanes.chosen(context, deck).values
+        val pm = context.packageManager
+        val apps = pm.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN)
+            .addCategory(android.content.Intent.CATEGORY_LAUNCHER), 0)
+            .map { android.content.ComponentName(it.activityInfo.packageName, it.activityInfo.name).flattenToString() to it.loadLabel(pm).toString() }
+            .filter { it.first !in taken }.sortedBy { it.second.lowercase() }
+        N9Sheet.show(context, apps.map { (cn, label) -> N9Sheet.Item(label) { done(cn) } },
+            title = "Application for this page", label = "Applications")
     }
 
     private fun set(x: GestureDeck) {
@@ -461,7 +484,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
         val offered = DeckEditor.zones(swipes)
         val targets = (if (g.action != null) TARGETS.filter { it.first.startsWith("hook:") } else TARGETS).filter { it.first in offered }
         val off = targets.filter { (z, _) -> !canDrop(deck, g, z) || (g.card != null && g.from == z) }.map { it.second }.toSet()
-        val dialog = N9Sheet.show(context, targets.map { (z, l) -> N9Sheet.Item(l) { if (l !in off) set(drop(deck, g, z)) } },
+        val dialog = N9Sheet.show(context, targets.map { (z, l) -> N9Sheet.Item(l) { if (l !in off) dropped(g, z) } },
             title = title, label = "Move to")
         // N9Sheet has no disabled rows: grey them here and make them do nothing.
         fun walk(v: View) {
@@ -510,9 +533,7 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
                     dropping = true
                     post {
                         dropping = false
-                        val x = drop(deck, g, id, at)
-                        if (x == deck) gap(g, null)
-                        set(x)
+                        dropped(g, id, at)
                     }
                     true
                 }
@@ -700,6 +721,11 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
         private val textSize = (if (mini) 9 else 11) * resources.displayMetrics.scaledDensity
         private val radius = (if (mini) 8 else 11) * d
 
+        private val appIcon = if (art == Type.APP.id && variant >= 0) runCatching {
+            val cn = android.content.ComponentName.unflattenFromString(AppPanes.component(context, variant)!!)!!
+            android.graphics.drawable.BitmapDrawable(resources, IconFactory.render(context.packageManager.getActivityIcon(cn), (artW * 24 / 60).toInt(), cn))
+        }.getOrNull() else null
+
         init { isClickable = true; isLongClickable = true }
 
         override fun onMeasure(w: Int, h: Int) {
@@ -784,6 +810,13 @@ class GestureDeckView(ctx: Context, private val swipes: Boolean = true) : Linear
                 // Smartspacer draws its own view: the card shows Smartspacer's own icon.
                 "smartspacer" -> runCatching { context.packageManager.getApplicationIcon(Smartspacer.PACKAGE) }.getOrNull()?.let {
                     it.setBounds(15, 30, 45, 60); it.draw(c)
+                }
+                // An application standing in its view, with its border; its icon once one is chosen.
+                "app" -> {
+                    rr(c, 6f, 9f, 48f, 72f, 3f, 0xFF1C1C1E.toInt())
+                    p.style = Paint.Style.STROKE; p.strokeWidth = 0.8f; p.color = 0xFF8C8C8C.toInt()
+                    c.drawRoundRect(6f, 9f, 54f, 81f, 3f, 3f, p)
+                    if (appIcon != null) { appIcon.setBounds(18, 33, 42, 57); appIcon.draw(c) } else sq(c, 18f, 33f, 24f, ICON[0])
                 }
                 "glance" -> {
                     l(c, 5f, 6f, 30f, WHITE, 3f)

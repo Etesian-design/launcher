@@ -26,12 +26,12 @@ object DeckEditor {
 
     /**
      * The cards offered to add: Widgets and Home always (each one is a new screen), Glance news only with Glance and Smartspacer
-     * only with Smartspacer (both may be on the deck, each once), the others while not in use. With hooks a card on one is in use; without them only the deck counts, so a view that
+     * only with Smartspacer (both may be on the deck, each once), Application only in the ROM ([Offered.appPanes]), the others while not in use. With hooks a card on one is in use; without them only the deck counts, so a view that
      * a restored setup has on a swipe alone can still be put on the home screen.
      */
-    fun tray(deck: GestureDeck, glance: Boolean, swipes: Boolean, smartspacer: Boolean = false) = Type.entries.filter { t ->
+    fun tray(deck: GestureDeck, glance: Boolean, swipes: Boolean, smartspacer: Boolean = false, apps: Boolean = false) = Type.entries.filter { t ->
         (t.multi || if (swipes) !deck.placed(t) else deck.cards.none { it.type == t }) && (t != Type.GLANCE || glance) &&
-            (t != Type.SMARTSPACER || smartspacer)
+            (t != Type.SMARTSPACER || smartspacer) && (t != Type.APP || apps)
     }
 
     /** Why Smartspacer's card goes first and stays there: shown while it is on the deck or being dragged ([firstNote]). */

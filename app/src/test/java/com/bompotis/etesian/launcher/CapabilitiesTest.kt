@@ -44,7 +44,7 @@ class CapabilitiesTest {
     }
 
     @Test fun theRomShowsEveryCategoryOfEveryPage() {
-        assertEquals(46, Offered.OWNER.size)
+        assertEquals(47, Offered.OWNER.size)
         Offered.OWNER.keys.forEach { assertTrue(it, Offered.category(rom, it)) }
         assertEquals(setOf("Notifications on the lock screen", "Standby screen", "Under the clock"), Offered.categories(rom, "lock"))
         assertEquals(setOf("Events view", "Notifications", "Today", "Over apps"), Offered.categories(rom, "events"))
@@ -96,7 +96,7 @@ class CapabilitiesTest {
     // ----- an ordinary phone, nothing granted -----
 
     @Test fun anOrdinaryPhoneListsOnlyThePagesItCanUse() {
-        assertEquals(listOf("gestures", "apps", "events", "wallpapers", "system", "backup"), Offered.sections(phone))
+        assertEquals(listOf("gestures", "apps", "events", "open", "wallpapers", "system", "backup"), Offered.sections(phone))
         assertTrue(Offered.section(phone, "priority")); assertTrue(Offered.section(phone, "dismissed")); assertTrue(Offered.section(phone, "sections"))
         assertFalse(Offered.section(phone, "emergency"))
         assertTrue(Offered.section(phone, "feeds")); assertTrue(Offered.section(phone, "hidden"))
@@ -110,7 +110,7 @@ class CapabilitiesTest {
         assertEquals(setOf("Notifications shown as feeds"), Offered.categories(phone, "feeds"))
         assertEquals(setOf("System"), Offered.categories(phone, "system"))
         assertEquals(setOf("Backup and restore"), Offered.categories(phone, "backup"))
-        for (gone in listOf("desktop", "status", "open", "singlehand", "sidesense", "lock", "emergency", "sharing", "toolbar"))
+        for (gone in listOf("desktop", "status", "singlehand", "sidesense", "lock", "emergency", "sharing", "toolbar"))
             assertEquals(gone, emptySet<String>(), Offered.categories(phone, gone))
     }
 

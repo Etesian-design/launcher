@@ -36,6 +36,8 @@ class EventItem(
     val people: List<String> = emptyList(),
     /** Its own picture: who wrote, who posted ([EventPicture]). */
     val picture: EventPicture? = null,
+    /** The pictures in it: sent in its messages, or its big one. */
+    val pictures: List<EntryPicture> = emptyList(),
 ) {
     val replyAction get() = actions.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }
     val markReadAction get() = actions.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ }
@@ -126,7 +128,8 @@ object EventsStore {
             indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE),
             color = n.color,
             people = peopleOf(n),
-            picture = EventPicture.of(n, if (ranked) rank.conversationShortcutInfo else null))
+            picture = EventPicture.of(n, if (ranked) rank.conversationShortcutInfo else null),
+            pictures = EntryPicture.of(n))
     }
 
     /** Person uris from EXTRA_PEOPLE_LIST and the MessagingStyle senders. */

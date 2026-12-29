@@ -245,9 +245,16 @@ object Prefs {
     const val TAP_APP = "app"
     fun eventsGroupTap(ctx: Context) = of(ctx).getString(EVENTS_GROUP_TAP, TAP_EXPAND) ?: TAP_EXPAND
 
-    /** Feed posts show their pictures under the text, the width of the screen; off, as on the N9. */
+    /** The names under the cards of Open applications; without them it is the N9's bare grid. */
+    const val TASK_NAMES = "open_app_names"
+    fun taskNames(ctx: Context) = of(ctx).getBoolean(TASK_NAMES, true)
+
+    /** Feed posts show their pictures under the text, as wide as it (N9); off until chosen. */
     const val EVENTS_FEED_PICTURES = "events_feed_pictures_shown"
     fun eventsFeedPictures(ctx: Context) = of(ctx).getBoolean(EVENTS_FEED_PICTURES, false)
+    /** The same for notifications: pictures sent in a message, a screenshot. */
+    const val EVENTS_NOTE_PICTURES = "events_note_pictures_shown"
+    fun eventsNotePictures(ctx: Context) = of(ctx).getBoolean(EVENTS_NOTE_PICTURES, false)
     fun iconPack(ctx: Context) = of(ctx).getString(ICON_PACK, defaultIconPack(ctx))!!
     /** Meeye when the ROM has it (it is preinstalled), else none. */
     fun defaultIconPack(ctx: Context) =

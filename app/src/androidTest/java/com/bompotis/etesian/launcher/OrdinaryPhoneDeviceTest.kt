@@ -56,7 +56,7 @@ class OrdinaryPhoneDeviceTest : DeviceKit() {
     @Test fun nothingTheSystemKeepsForItselfIsHeld() {
         Capabilities.PERMISSIONS.keys.forEach { assertFalse("$it", caps.can(it)) }
         assertFalse(caps.can(Can.WIFI_SWITCH))
-        assertEquals(listOf("gestures", "apps", "events", "wallpapers", "system", "backup"), Offered.sections(caps))
+        assertEquals(listOf("gestures", "apps", "events", "open", "wallpapers", "system", "backup"), Offered.sections(caps))
     }
 
     // ------------------------------------------------------------ Etesian settings
@@ -151,7 +151,7 @@ class OrdinaryPhoneDeviceTest : DeviceKit() {
     @Test fun theMainPageHasOnlyWhatWorksAndEveryRowOpensSomething() {
         val titles = tapEveryRow(null)
         assertEquals(listOf("Internet connection", "Mobile network", "quick_brightness", "Home screen and gestures", "Applications",
-            "Events and notifications", "Wallpapers and backgrounds", "System", "Backup and restore"), titles)
+            "Events and notifications", "Open applications", "Wallpapers and backgrounds", "System", "Backup and restore"), titles)
     }
 
     @Test fun theBrightnessSliderLeadsToAndroidsPageUntilItIsAllowed() {

@@ -856,6 +856,8 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         }
         private var item: EventItem? = null
+        /** Settings → Events → Pictures in notifications. */
+        private val pictures = PictureStrip(ctx)
         private val status = TextView(ctx).apply {
             setTextColor(N9.TEXT_SECONDARY); textSize = 13f; typeface = N9.FONT; text = "Ongoing"; visibility = GONE
         }
@@ -882,6 +884,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
                 orientation = VERTICAL
                 addView(titleRow)
                 addView(body)
+                addView(pictures, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f); bottomMargin = dp(2f) })
                 addView(status)
                 addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, dp(5f)).apply { topMargin = dp(6f) })
             }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
@@ -915,6 +918,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             title.text = e.title.ifEmpty { e.text }
             body.text = if (e.title.isEmpty()) "" else e.text
             body.visibility = if (body.text.isEmpty()) GONE else VISIBLE
+            pictures.show(if (Prefs.eventsNotePictures(context)) e.pictures else emptyList())
             time.text = if (DateUtils.isToday(e.time)) DateFormat.getTimeFormat(context).format(e.time)
             else DateFormat.getDateFormat(context).format(e.time)
         }
@@ -959,27 +963,21 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             setTextColor(N9.TEXT_SECONDARY); textSize = 12f; typeface = N9.FONT
         }
         private var item: Feeds.Item? = null
-        /** The post's picture (Settings → Events → Pictures in feeds) as Glance shows its stories': the width of the screen, 16:9. */
-        private val picture = object : ImageView(ctx) {
-            init { scaleType = ScaleType.CENTER_CROP; visibility = GONE; contentDescription = "Picture" }
-            override fun onMeasure(w: Int, h: Int) { val width = MeasureSpec.getSize(w); setMeasuredDimension(width, width * 9 / 16) }
-        }
+        /** Settings → Events → Pictures in feeds. */
+        private val picture = PictureStrip(ctx)
 
         init {
             id = R.id.feed_post
-            orientation = VERTICAL
-            setPadding(0, dp(10f), 0, dp(12f))
+            orientation = HORIZONTAL
+            setPadding(dp(16f), dp(10f), dp(16f), dp(12f))
+            addView(icon, LayoutParams(dp(56f), dp(56f)).apply { marginEnd = dp(14f) })
             addView(LinearLayout(ctx).apply {
-                setPadding(dp(16f), 0, dp(16f), 0)
-                addView(icon, LayoutParams(dp(56f), dp(56f)).apply { marginEnd = dp(14f) })
-                addView(LinearLayout(ctx).apply {
-                    orientation = VERTICAL
-                    addView(title)
-                    addView(text)
-                    addView(meta, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f) })
-                }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            })
-            addView(picture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10f) })
+                orientation = VERTICAL
+                addView(title)
+                addView(text)
+                addView(picture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f); bottomMargin = dp(2f) })
+                addView(meta, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f) })
+            }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             setOnClickListener {
                 val i = item ?: return@setOnClickListener
                 if (dismissMode) feedMenu(i) else runCatching { context.startActivity(Feeds.openItem(i.id, i.link, feedUrl = null)) }
@@ -994,10 +992,7 @@ class EventsPage(context: Context, private val notificationsFrom: Set<String>? =
             meta.text = if (DateUtils.isToday(item.time)) DateFormat.getTimeFormat(context).format(java.util.Date(item.time))
                 else DateUtils.formatDateTime(context, item.time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
             icon.setImageDrawable(Feeds.feedIcon(context))
-            picture.visibility = GONE; picture.setImageDrawable(null)
-            if (!Prefs.eventsFeedPictures(context)) return
-            fun show(b: android.graphics.Bitmap) { picture.setImageBitmap(b); picture.visibility = VISIBLE }
-            FeedPicture.get(context, item, list.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) { b -> if (this.item === item) show(b) }?.let(::show)
+            picture.show(if (item.picture.isNotEmpty() && Prefs.eventsFeedPictures(context)) listOf(EntryPicture(item.picture)) else emptyList())
         }
     }
 

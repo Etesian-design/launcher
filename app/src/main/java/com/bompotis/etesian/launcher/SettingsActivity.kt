@@ -796,6 +796,7 @@ class SettingsActivity : AppCompatActivity() {
                     }
                     events.addPreference(this)
                 }
+            switch(events, Prefs.EVENTS_NOTE_PICTURES, "Pictures in notifications", "Pictures sent in messages, and others notifications bring, show under their text", false)
             if (Offered.row(caps, "feeds_app")) switch(events, Prefs.EVENTS_FEED_PICTURES, "Pictures in feeds", "Posts that have a picture show it under their text", false)
             Preference(ctx).apply {
                 key = "page_sections"; title = "Order and layout"; isIconSpaceReserved = false; isPersistent = false
@@ -1251,6 +1252,7 @@ class SettingsActivity : AppCompatActivity() {
             extra(status, Extras.PRIVACY, "Privacy indicators", "Camera and microphone in use, in the status bar")
 
             // Open applications
+            switch(category("Cards"), Prefs.TASK_NAMES, "Application names", "Under each open application; off as on the N9", true)
             val arranging = category("Arranging")
             switch(arranging, RunningApps.AUTO_ARRANGE, "Auto-arrange", "The last opened app moves to the top", true)
             val carousel = category("Carousel")

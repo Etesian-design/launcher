@@ -29,7 +29,7 @@ object Offered {
         "Standby screen" to "lock",
         "Toolbar" to "toolbar", "System" to "system",
         "Notifications" to "events", "Today" to "events", "Over apps" to "events",
-        "Status menu" to "status", "Arranging" to "open", "Carousel" to "open", "Split screen" to "open",
+        "Status menu" to "status", "Cards" to "open", "Arranging" to "open", "Carousel" to "open", "Split screen" to "open",
         "Private space" to "apps", "Under the clock" to "lock", "Emergency information" to "emergency",
         "Medical details" to "emergency", "Emergency contacts" to "emergency", "Share sheet" to "sharing",
         "Networks" to "sharing", "Priority people" to "priority", "Dismissed notifications" to "dismissed",
@@ -79,6 +79,7 @@ object Offered {
     fun summary(c: Capabilities, key: String, whole: String, shield: Boolean = true) = when {
         key == "gestures" && !category(c, "Swipes on the home screen") -> "Views, taps and pinches"
         key == "apps" && !category(c, "Private space") -> "Grid, icons, search"
+        key == "open" && !category(c, "Arranging") -> "Names under the cards"
         // Etesian Shield comes with the ROM.
         key == "system" && !shield && !c.can(Can.ETESIAN_SYSTEM) -> "Permissions, default home app"
         else -> whole

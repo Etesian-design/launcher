@@ -359,21 +359,22 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
         val gap = 10 * d; val cw = (w - 3 * gap) / 2; val ch = 62 * d
         val cols = listOf(0xFFF2F2F2, 0xFF262626, 0xFFF2F2F2, 0xFF1C2A3A)
         val labels = listOf("Messages", "Music", "Mail", "Maps")
-        val split = on(Extras.SPLIT_MERGE)
+        val split = on(Extras.SPLIT_MERGE); val named = Prefs.taskNames(context)
         for (i in 0 until 4) {
             val x = x0 + gap + (i % 2) * (cw + gap); val y = y0 + 12 * d + (i / 2) * (ch + 24 * d)
             if (split && i == 0) {
                 bar(c, x, y, cw, ch / 2 - d, cols[0].toInt(), 4f); bar(c, x, y + ch / 2 + d, cw, ch / 2 - d, cols[1].toInt(), 4f)
                 bar(c, x + cw / 2 - 8 * d, y + ch / 2 - 1.5f * d, 16 * d, 3 * d, 0xFF8C8C8C.toInt(), 1.5f)
-                text(c, "Messages | Music", x, y + ch + 13 * d, 10f, bold = true)
+                if (named) text(c, "Messages | Music", x, y + ch + 13 * d, 10f, bold = true)
                 continue
             }
             if (split && i == 1) continue
             bar(c, x, y, cw, ch, cols[i].toInt(), 4f)
-            text(c, labels[i], x, y + ch + 13 * d, 10f, bold = true)
+            if (named) text(c, labels[i], x, y + ch + 13 * d, 10f, bold = true)
         }
         text(c, if (RunningApps.autoArrange(context)) "↑ The last opened moves to the top" else "Cards stay where you put them",
             x0 + w / 2, y0 + 12 * d + 2 * (ch + 24 * d) + 2 * d, 9f, 0xFF8C8C8C.toInt(), align = Paint.Align.CENTER)
+        if (!Offered.category(Capabilities.of(context), "Carousel")) return
         val acts = buildList {
             if (on(Extras.CARD_ACTIONS)) addAll(listOf("Split", "Pop-up", "Screenshot", "Info"))
             if (on(Extras.PINNING)) add("Pin")

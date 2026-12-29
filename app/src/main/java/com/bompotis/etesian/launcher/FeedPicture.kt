@@ -9,7 +9,10 @@ import android.os.Looper
 import android.util.LruCache
 import java.util.concurrent.Executors
 
-/** Feed posts' pictures, from the Feeds app, which fetches them: read once, off the main thread, at the size shown. */
+/**
+ * Pictures under entries of Events: feed posts' (from the Feeds app, which fetches them) and those in messages. Read once,
+ * off the main thread, at the size shown.
+ */
 object FeedPicture {
     private val made = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, b: Bitmap) = b.byteCount
@@ -19,10 +22,10 @@ object FeedPicture {
     private val io = Executors.newFixedThreadPool(2)
     private val main = Handler(Looper.getMainLooper())
 
-    /** [post]'s picture, about [px] wide, when it is there already; else [ready] gets it later, if there is one. */
-    fun get(ctx: Context, post: Feeds.Item, px: Int, ready: (Bitmap) -> Unit): Bitmap? {
-        if (post.picture.isEmpty()) return null
-        val key = "${post.picture}/$px"
+    /** The picture at [address] (a content uri), about [px] wide, when it is there already; else [ready] gets it later, if there is one. */
+    fun get(ctx: Context, address: String, px: Int, ready: (Bitmap) -> Unit): Bitmap? {
+        if (address.isEmpty()) return null
+        val key = "$address/$px"
         made.get(key)?.let { return it }
         if (key in none) return null
         waiting[key]?.let { it += ready; return null }
@@ -30,7 +33,7 @@ object FeedPicture {
         val app = ctx.applicationContext
         io.execute {
             val b = runCatching {
-                val bytes = app.contentResolver.openInputStream(Uri.parse(post.picture))!!.use { it.readBytes() }
+                val bytes = app.contentResolver.openInputStream(Uri.parse(address))!!.use { it.readBytes() }
                 val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
                 var sample = 1

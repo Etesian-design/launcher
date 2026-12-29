@@ -213,7 +213,12 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
         super.onDetachedFromWindow()
     }
 
-    override fun onShown() = refresh()
+    override fun onShown() {
+        if (names != Prefs.taskNames(context)) { names = !names; list.adapter?.notifyDataSetChanged() }
+        refresh()
+    }
+    /** Settings → Open applications → Application names. */
+    private var names = Prefs.taskNames(context)
 
     /** Empty space: off every card, the workspaces' row and the bars, while nothing is being closed or moved. */
     override fun emptyAt(rawX: Float, rawY: Float): Boolean {
@@ -1127,6 +1132,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
         override fun onBindViewHolder(h: Holder, position: Int) {
             val e = entries[position]
             h.label.text = e.title
+            h.label.visibility = if (names) View.VISIBLE else View.GONE
             h.itemView.contentDescription = e.title
             h.label.textSize = if (carousel) 16f else if (currentSpan() == 3) 11f else 13f
             // Carousel: one large card per page, with its neighbours peeking in.

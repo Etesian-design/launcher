@@ -1,0 +1,144 @@
+package com.bompotis.etesian.launcher
+
+import android.graphics.Bitmap
+import android.view.View
+import android.widget.EditText
+import androidx.preference.PreferenceManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** The applications search on the task list: off until asked for, its own place and trigger, the cards left alone. */
+@RunWith(AndroidJUnit4::class)
+class TaskSearchDeviceTest : DeviceKit() {
+    private val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
+    private val keys = listOf(Prefs.TASKS_SEARCH_ENABLED, Prefs.TASKS_SEARCH_POSITION, Prefs.TASKS_SEARCH_ALWAYS, Prefs.TASKS_SEARCH_KEYBOARD,
+        Prefs.SEARCH_ENABLED, Prefs.SEARCH_POSITION, Prefs.SEARCH_ALWAYS, Prefs.SEARCH_KEYBOARD)
+    private lateinit var before: Map<String, Any?>
+
+    @Before fun keep() {
+        before = keys.associateWith { prefs.all[it] }
+        prefs.edit().apply { keys.forEach { remove(it) } }.commit()
+    }
+
+    @After fun putBack() {
+        letGo()
+        home?.let { h -> inst.runOnMainSync { h.finish() } }
+        prefs.edit().apply { for ((k, v) in before) when (v) { null -> remove(k); is String -> putString(k, v); is Boolean -> putBoolean(k, v) } }.commit()
+    }
+
+    private fun set(vararg kv: Pair<String, Any>) {
+        prefs.edit().apply { for ((k, v) in kv) if (v is Boolean) putBoolean(k, v) else putString(k, v as String) }.commit()
+        home?.let { h -> main { h.field<SwitcherPage>("switcher").reloadSettings() }; settle() }
+    }
+    private fun tasks() = home!!.field<SwitcherPage>("switcher")
+    private fun search(): AppsPage? = tasks().field("search")
+    private fun bar(): EditText = search()!!.field("searchBar")
+    private fun cards(): RecyclerView = tasks().field("list")
+    private fun results(): RecyclerView = search()!!.field("list")
+    private fun type(s: String) { main { bar().setText(s) }; settle() }
+    private fun top(v: View) = middle(v).second - v.height / 2f
+    private fun bottom(v: View) = middle(v).second + v.height / 2f
+    private fun pull(two: Float = 0.5f) {
+        val w = tasks().width; val h = tasks().height
+        press(w / 2f to h * 0.35f); move(w / 2f to h * two); settle()
+    }
+    private fun open() = start(HomeActivity.PAGE_SWITCHER).also {
+        // Two open applications to look at, with a picture each.
+        main {
+            val made = listOf("com.android.settings" to "Settings", "com.android.chrome" to "Chrome").mapIndexed { i, (pkg, name) ->
+                RunningApps.Entry(pkg, name, thumb = Bitmap.createBitmap(270, 600, Bitmap.Config.ARGB_8888).apply { eraseColor(if (i == 0) 0xFF335577.toInt() else 0xFF557733.toInt()) })
+            }
+            RunningApps.entries.let { e -> @Suppress("UNCHECKED_CAST") (e as MutableList<RunningApps.Entry>).apply { clear(); addAll(made) } }
+            tasks().onShown()
+        }
+        settle()
+    }
+
+    @Test fun offUntilAskedFor() {
+        set(Prefs.SEARCH_ENABLED to true, Prefs.SEARCH_ALWAYS to true)   // the Applications view's says nothing about this one
+        open()
+        assertNull(search())
+        pull(); lift(); settle()
+        assertNull(search())
+    }
+
+    @Test fun pulledDownItOpensAndTheCardsFollowTheFinger() {
+        set(Prefs.TASKS_SEARCH_ENABLED to true, Prefs.TASKS_SEARCH_KEYBOARD to false)
+        open()
+        assertEquals(View.GONE, bar().visibility)
+        val rest = top(cards())
+        pull(0.40f)
+        assertTrue("the cards follow", main { cards().translationY } > 0f)
+        lift(); settle()
+        assertEquals("a short pull opens nothing", View.GONE, bar().visibility)
+        assertEquals(0f, main { cards().translationY }, 0f)
+        pull(0.75f); shot("tasks_pull"); lift(); settle()
+        assertEquals(View.VISIBLE, bar().visibility)
+        assertTrue("the cards make room", top(cards()) >= bottom(bar()) && top(cards()) > rest)
+        shot("tasks_open")
+        type("sett"); shot("tasks_typed")
+        assertEquals("the results take the cards' place", 0f, main { cards().alpha }, 0f)
+        assertTrue(onScreen("Settings"))
+        assertTrue(main { results().childCount } > 0)
+        main { assertTrue(tasks().exitModes()) }; settle()
+        assertEquals(View.GONE, bar().visibility)
+        assertEquals(1f, main { cards().alpha }, 0f)
+        assertEquals(rest, top(cards()), 1f)
+        shot("tasks_closed")
+    }
+
+    @Test fun alwaysThereAtTheBottomAboveTheKeyboard() {
+        set(Prefs.TASKS_SEARCH_ENABLED to true, Prefs.TASKS_SEARCH_ALWAYS to true, Prefs.TASKS_SEARCH_POSITION to "bottom")
+        open()
+        shot("tasks_bottom")
+        assertTrue(bottom(cards()) <= top(bar()))
+        val rest = top(bar())
+        tap(middle(bar()))
+        until("the bar rises with the keyboard") { top(bar()) < rest - 200 }
+        type("chro"); shot("tasks_bottom_typed")
+        assertTrue(bottom(results()) <= top(bar()))
+        main { tasks().exitModes() }
+        until("back down") { top(bar()) == rest }
+        assertEquals("still there", View.VISIBLE, bar().visibility)
+        // A hold on a card is still the N9's edit mode; the edit bar has the bottom to itself.
+        hold(middle(main { cards().getChildAt(0) }))
+        assertTrue(tasks().field("closeMode"))
+        assertFalse(bar().isEnabled); assertEquals(0f, main { bar().alpha }, 0f)
+        shot("tasks_edit")
+        main { tasks().exitModes() }; settle()
+        assertTrue(bar().isEnabled); assertEquals(1f, main { bar().alpha }, 0f)
+    }
+
+    @Test fun alwaysThereAtTheTopAndTakenAwayAgain() {
+        set(Prefs.TASKS_SEARCH_ENABLED to true, Prefs.TASKS_SEARCH_ALWAYS to true)
+        open()
+        shot("tasks_top")
+        assertTrue(top(cards()) >= bottom(bar()))
+        set(Prefs.TASKS_SEARCH_ENABLED to false)
+        assertNull(search())
+        assertEquals(0, main { (cards().layoutParams as android.view.ViewGroup.MarginLayoutParams).topMargin })
+    }
+
+    /** The pull is shared: the Applications view's own is as it was, and is not the task list's. */
+    @Test fun theApplicationsViewKeepsItsOwn() {
+        set(Prefs.SEARCH_ENABLED to true, Prefs.SEARCH_KEYBOARD to false, Prefs.TASKS_SEARCH_POSITION to "bottom")
+        val apps = start(HomeActivity.PAGE_APPS).field<AppsPage>("apps")
+        val field: EditText = apps.field("searchBar")
+        settle(); pull(0.75f); lift(); settle()
+        assertTrue(apps.field("searching"))
+        assertTrue("at the top", bottom(field) < apps.height / 4f)
+        main { field.setText("sett") }; settle()
+        assertTrue(onScreen("Settings"))
+        main { assertTrue(apps.exitModes()) }; settle()
+        assertEquals(View.GONE, field.visibility)
+        assertTrue("the grid is back", main { apps.field<RecyclerView>("list").childCount } > 4)
+    }
+}

@@ -210,7 +210,7 @@ open class HomeActivity : ComponentActivity() {
             bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             pager.topInset = bars.top
             applyInsets()
-            apps.setImeInset(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
+            insets.getInsets(WindowInsetsCompat.Type.ime()).bottom.let { apps.setImeInset(it); switcher.setImeInset(it) }
             insets
         }
 
@@ -843,6 +843,7 @@ open class HomeActivity : ComponentActivity() {
         syncDeskPanes()
         applyBackground()
         apps.reloadSettings()
+        switcher.reloadSettings()
         homes.values.forEach { it.refresh() }
         RunningApps.prune(this)
         N9Defaults.applyOnce(this)

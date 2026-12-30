@@ -1253,6 +1253,14 @@ class SettingsActivity : AppCompatActivity() {
 
             // Open applications
             switch(category("Cards"), Prefs.TASK_NAMES, "Application names", "Under each open application; off as on the N9", true)
+            // The applications search, on the task list too: the same rows as under Applications, each its own choice.
+            val tasksSearch = category("Search in the task list")
+            fun needsIt(p: Preference) { if (section == "open") p.dependency = Prefs.TASKS_SEARCH_ENABLED }
+            switch(tasksSearch, Prefs.TASKS_SEARCH_ENABLED, "Pull down to search",
+                "Pull the task list down from the top for the same search as in Applications", false)
+            needsIt(list(tasksSearch, Prefs.TASKS_SEARCH_POSITION, "Search bar position", arrayOf("Top", "Bottom"), arrayOf("top", "bottom"), "top"))
+            needsIt(switch(tasksSearch, Prefs.TASKS_SEARCH_ALWAYS, "Always show the search bar", "The bar stays on the task list: no pulling down", false))
+            needsIt(switch(tasksSearch, Prefs.TASKS_SEARCH_KEYBOARD, "Open keyboard automatically", "Otherwise tap the search bar to start typing", true))
             val arranging = category("Arranging")
             switch(arranging, RunningApps.AUTO_ARRANGE, "Auto-arrange", "The last opened app moves to the top", true)
             val carousel = category("Carousel")

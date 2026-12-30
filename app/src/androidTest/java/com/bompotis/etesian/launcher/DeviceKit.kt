@@ -76,11 +76,13 @@ open class DeviceKit {
     private var fx = 0f
     private var fy = 0f
     private var downTime = 0L
+    private var down = false
 
     private fun send(action: Int) {
         val e = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, fx, fy, 0)
         e.source = InputDevice.SOURCE_TOUCHSCREEN
         assertTrue(inst.uiAutomation.injectInputEvent(e, true))
+        down = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE
         e.recycle()
     }
 
@@ -90,6 +92,8 @@ open class DeviceKit {
         for (k in 1..steps) { fx = x0 + (to.first - x0) * k / steps; fy = y0 + (to.second - y0) * k / steps; send(MotionEvent.ACTION_MOVE); SystemClock.sleep(10) }
     }
     protected fun lift() = send(MotionEvent.ACTION_UP)
+    /** After a check that failed with the finger down: a finger left there makes every later touch fail, in every test. */
+    protected fun letGo() { if (down) send(MotionEvent.ACTION_CANCEL) }
     protected fun tap(at: Pair<Float, Float>) { press(at); SystemClock.sleep(40); lift(); inst.waitForIdleSync() }
     /** A hold, long enough for a long press, then let go. */
     protected fun hold(at: Pair<Float, Float>, ms: Long = 800) { press(at); SystemClock.sleep(ms); lift(); settle() }

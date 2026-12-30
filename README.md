@@ -7,7 +7,7 @@ button and no back button, just swipes.
   order you like.
 - **Events.** Notifications, today's calendar and your feeds in one list, with the weather.
 - **Applications.** In your own order, or by name, last opened, most used or last installed. The search bar can stay in
-  view, and so can one or two rows of the applications you pin, use most or opened last.
+  view, and so can one or two rows of the applications you pin, use most or opened last. The task list can have the same search.
 - **More views.** Add Widgets (Belle-style clocks, notes, music and more), Home views that hold the applications,
   their shortcuts, folders and widgets where you place them, and the pages of Glance and Smartspacer when those apps are installed.
 - **AI workspace.** On a desktop, with [Etesian Messaging](https://github.com/Etesian-design/messaging): a workspace in the

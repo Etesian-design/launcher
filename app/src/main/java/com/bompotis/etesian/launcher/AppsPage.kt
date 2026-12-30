@@ -43,7 +43,25 @@ import android.widget.GridLayout
  * and the Done / New folder bar shows.
  */
 @SuppressLint("ViewConstructor")
-class AppsPage(context: Context) : FrameLayout(context), HomePage {
+class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(context), HomePage {
+
+    /**
+     * The view this one is only the search of ([SwitcherPage]): the bar and the results lie over it, and there is no
+     * grid, row or edit mode of its own. It passes its touches on for the pull ([pullIntercept], [pullTouch]).
+     */
+    interface Over {
+        /** Room the bar takes from the view: above it from the top of the screen, below it from the bottom. */
+        fun room(top: Int, bottom: Int)
+        /** The results are over the view, or gone again. */
+        fun covered(on: Boolean)
+        /** How far the pull has moved the view down. */
+        fun pulled(y: Float, back: Boolean)
+        /** Whether a pull may start: at the top of the view, with nothing being edited. */
+        val pullable: Boolean
+        val editing: Boolean
+        /** What stands at the bottom, that the bar has to stay above. */
+        val foot: Int
+    }
 
     private val list = RecyclerView(context)
     private val adapter = Adapter()
@@ -110,7 +128,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
 
     /** The row as the settings have it now, with its applications; not on a desktop, whose dock is that already. */
     private fun bindRow() {
-        val at = if (DeskMotion.isDesk(context)) AppsRow.OFF else Prefs.appsRow(context)
+        val at = if (over != null || DeskMotion.isDesk(context)) AppsRow.OFF else Prefs.appsRow(context)
         if (at != rowAt) {
             rowAt = at
             row?.let(::removeView)
@@ -317,7 +335,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     private var query = ""
     private var filtered: List<GridEntry> = emptyList()
     /** What the grid shows: everything, or the search results (folders' apps included). */
-    private val shown: List<GridEntry> get() = if (searching && query.isNotEmpty()) filtered else items
+    private val shown: List<GridEntry> get() = if (searching && query.isNotEmpty()) filtered else if (over != null) emptyList() else items
 
     /** Glance's results for the query below the applications (headings and rows), when it is installed. */
     private var everything: List<Any> = emptyList()
@@ -346,6 +364,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     private var pullDownX = 0f
     private var pullDownY = 0f
     private var pulling = false
+    private var fingers = 1
     private var pull = 0f
 
     private val pullHint = TextView(context).apply {
@@ -525,8 +544,10 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         list.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
             override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean { tap.onTouchEvent(e); menuTouch(e); return false }
         })
-        setOnClickListener { exitModes() }
-        setOnLongClickListener { if (!editMode && !searching) setEditMode(true); true }
+        if (over == null) {
+            setOnClickListener { exitModes() }
+            setOnLongClickListener { if (!editMode && !searching) setEditMode(true); true }
+        } else list.visibility = GONE
         addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(pullHint, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP))
         addView(searchBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP))
@@ -560,7 +581,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     private var openPrivate = false
     private val privateReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: Context, i: android.content.Intent) {
-            if (i.action == PrivateCodeActivity.ACTION_OPEN) openPrivate = true
+            if (i.action == PrivateCodeActivity.ACTION_OPEN) openPrivate = over == null
             // The profile takes a moment to come up: reload now and once it is available.
             reload(); postDelayed({ reload() }, 1200)
         }
@@ -629,9 +650,9 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         appMenus = Prefs.appMenus(context)
         val notes = Prefs.noteBadges(context)
         if (notes != noteMode) { noteMode = notes; noteCounts = EventsStore.counts; showNotes() }
-        searchEnabled = Prefs.searchEnabled(context)
-        val top = Prefs.searchAtTop(context)
-        val always = Prefs.searchAlways(context)
+        searchEnabled = Prefs.searchEnabled(context, over != null)
+        val top = Prefs.searchAtTop(context, over != null)
+        val always = Prefs.searchAlways(context, over != null)
         if (top != searchAtTop || !searchEnabled || always != searchAlways) closeSearch()
         searchAtTop = top
         if (always != searchAlways || !searching) {
@@ -655,6 +676,11 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     override fun emptyAt(rawX: Float, rawY: Float): Boolean {
         if (editMode || searching || openFolder != null) return false
         val at = IntArray(2)
+        if (over != null) {
+            if (searchBar.visibility != VISIBLE) return true
+            searchBar.getLocationOnScreen(at)
+            return rawY < at[1] || rawY >= at[1] + searchBar.height
+        }
         // The row and the bar that are always there are not empty space.
         for (v in listOfNotNull(row, searchBar.takeIf { it.visibility == VISIBLE })) {
             v.getLocationOnScreen(at)
@@ -696,13 +722,19 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
 
     // ---- pull down to search ----
 
-    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = over == null && pullIntercept(ev)
+
+    /** Whether the finger has started to pull the search down: the rest of the touch is [pullTouch]'s. */
+    fun pullIntercept(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) { pullDownX = ev.x; pullDownY = ev.y; pulling = false; fingers = 1 }
         if (!searchEnabled || searchAlways || searching || editMode) return false
         when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { pullDownX = ev.x; pullDownY = ev.y; pulling = false }
+            // Two fingers pinch the task list: not a pull, also not once one of them is up.
+            MotionEvent.ACTION_POINTER_DOWN -> fingers = ev.pointerCount
             MotionEvent.ACTION_MOVE -> {
                 val dy = ev.y - pullDownY
-                if (!list.canScrollVertically(-1) && dy > slop && dy > abs(ev.x - pullDownX) * 1.5f) {
+                if (over != null && (fingers > 1 || !over.pullable)) return false
+                if ((over != null || !list.canScrollVertically(-1)) && dy > slop && dy > abs(ev.x - pullDownX) * 1.5f) {
                     pulling = true
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
@@ -712,13 +744,15 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (!pulling) return super.onTouchEvent(ev)
+    override fun onTouchEvent(ev: MotionEvent): Boolean = (over == null && pullTouch(ev)) || super.onTouchEvent(ev)
+
+    fun pullTouch(ev: MotionEvent): Boolean {
+        if (!pulling) return false
         when (ev.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
                 // Heavy resistance so an ordinary scroll never opens search by accident.
                 pull = max(0f, ev.y - pullDownY - slop) * 0.45f
-                list.translationY = pull
+                if (over != null) over.pulled(pull, false) else list.translationY = pull
                 pullHint.alpha = min(1f, pull / pullThreshold)
                 pullHint.text = if (pull >= pullThreshold) "Release to search" else "Pull down to search"
             }
@@ -726,7 +760,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
                 val open = ev.actionMasked == MotionEvent.ACTION_UP && pull >= pullThreshold
                 pulling = false
                 pull = 0f
-                list.animate().translationY(0f).setDuration(180).start()
+                if (over != null) over.pulled(0f, true) else list.animate().translationY(0f).setDuration(180).start()
                 pullHint.animate().alpha(0f).setDuration(120).start()
                 if (open) openSearch()
             }
@@ -747,13 +781,15 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             r.measuredHeight
         }
         // From the bottom up: the phone's own bar or the keyboard, edit mode's bar, the row, the search bar, the grid.
-        val foot = max(insetBottom, imeInset) + if (editMode) dp(56f) else 0
+        val foot = maxOf(insetBottom, imeInset, over?.foot ?: 0) + if (editMode) dp(56f) else 0
         val rowTop = if (rowAt == AppsRow.TOP) rowSpace else 0
         val rowBottom = if (rowAt == AppsRow.BOTTOM) rowSpace else 0
         lp.setMargins(dp(14f), if (searchAtTop) insetTop - dp(4f) else 0, dp(14f), if (searchAtTop) 0 else foot + rowBottom + dp(10f))
         searchBar.layoutParams = lp
-        searchBar.isEnabled = !editMode
-        searchBar.alpha = if (editMode) 0.5f else 1f
+        val editing = over?.editing ?: editMode
+        searchBar.isEnabled = !editing
+        // Over the task list the edit bar takes the place of a search bar at the bottom.
+        searchBar.alpha = if (!editing) 1f else if (over != null && !searchAtTop) 0f else 0.5f
         val topBar = if (searchAtTop) bar else 0
         r?.let {
             it.layoutParams = (it.layoutParams as LayoutParams).apply {
@@ -774,7 +810,17 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         }
         list.setPadding(list.paddingLeft, if (above > 0) dp(6f) else insetTop, list.paddingRight,
             if (below > 0) dp(16f) else insetBottom + dp(16f) + if (editMode) dp(68f) + dp(28f) else 0)
+        if (over != null) {
+            val results = searching && query.isNotEmpty()
+            list.visibility = if (results) VISIBLE else GONE
+            isClickable = results   // nothing under the results is touched through them
+            over.covered(results)
+            over.room(marginTop, marginBottom)
+        }
     }
+
+    /** What stands under the bar changed ([Over.foot], [Over.editing]). */
+    fun relayout() = layoutSearch()
 
     private fun openSearch() {
         if (searching) return
@@ -788,7 +834,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
             searchBar.animate().alpha(1f).translationY(0f).setDuration(180).start()
         }
         list.scrollToPosition(0)
-        if (Prefs.searchKeyboard(context)) {
+        if (Prefs.searchKeyboard(context, over != null)) {
             searchBar.requestFocus()
             searchBar.post {
                 context.getSystemService(InputMethodManager::class.java).showSoftInput(searchBar, InputMethodManager.SHOW_IMPLICIT)
@@ -824,7 +870,7 @@ class AppsPage(context: Context) : FrameLayout(context), HomePage {
         everything = emptyList()
         @SuppressLint("NotifyDataSetChanged")
         adapter.notifyDataSetChanged()
-        if (row != null) layoutSearch()
+        if (row != null || over != null) layoutSearch()
         searchEverything(query)
     }
 

@@ -164,6 +164,53 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
     })
     private val merge = Merge()
 
+    // ---- the search (Open applications → Search in the task list): the Applications view's own, over this one ----
+    private var search: AppsPage? = null
+    /** What the search bar takes from the top and the bottom of the screen; 0: nothing there. */
+    private var roomTop = 0
+    private var roomBottom = 0
+    private var imeInset = 0
+
+    private val over = object : AppsPage.Over {
+        override fun room(top: Int, bottom: Int) {
+            if (top == roomTop && bottom == roomBottom) return
+            roomTop = top; roomBottom = bottom
+            applyListPadding()
+        }
+        override fun covered(on: Boolean) { for (v in listOf(list, empty, prompt, actionRow)) v.alpha = if (on) 0f else 1f }
+        override fun pulled(y: Float, back: Boolean) {
+            for (v in listOf(list, empty)) if (back) v.animate().translationY(y).setDuration(180).start() else v.translationY = y
+        }
+        override val pullable get() = !closeMode && !dragging && !merge.busy && (carousel || !list.canScrollVertically(-1))
+        override val editing get() = closeMode
+        override val foot get() = if (prompt.visibility == VISIBLE) insets[3] + dp(16f) + prompt.height else 0
+    }
+
+    /** The search as the settings have it now; not on a desktop, whose Overview has the applications beside the windows. */
+    fun reloadSettings() {
+        val on = Prefs.searchEnabled(context, tasks = true) && !DeskMotion.isDesk(context)
+        val s = search
+        if (on && s == null) {
+            search = AppsPage(context, over).also {
+                addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+                it.applyInsets(insets[0], insets[1], insets[2], insets[3])
+                it.setImeInset(imeInset)
+            }
+        } else if (!on && s != null) {
+            s.exitModes()
+            removeView(s)
+            search = null
+            over.covered(false); over.room(0, 0)
+        } else s?.reloadSettings()
+    }
+
+    fun setImeInset(px: Int) { imeInset = px; search?.setImeInset(px) }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = search?.pullIntercept(ev) == true || super.onInterceptTouchEvent(ev)
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(ev: MotionEvent): Boolean = search?.pullTouch(ev) == true || super.onTouchEvent(ev)
+
     init {
         list.layoutManager = if (carousel) carouselLayout else grid
         if (carousel) snap.attachToRecyclerView(list)
@@ -191,13 +238,16 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
             override fun onLongPress(e: MotionEvent) {
                 if (closeMode || merge.busy || dragging || entries.isEmpty()) return
                 N9Sounds.longPress(list)
+                search?.exitModes()
                 closeMode = true; adapter.notifyItemRangeChanged(0, adapter.itemCount, "mode"); updateClearAll()
             }
         })
         list.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
             override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean { tap.onTouchEvent(e); return false }
         })
+        prompt.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot) post { search?.relayout() } }
         refresh()
+        reloadSettings()
     }
 
     /** A card's toolbar changed: rebind that card. */
@@ -220,6 +270,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
 
     override fun onShown() {
         if (names != Prefs.taskNames(context)) { names = !names; list.adapter?.notifyDataSetChanged() }
+        reloadSettings()
         refresh()
     }
     /** Settings → Open applications → Application names. */
@@ -227,7 +278,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
 
     /** Empty space: off every card, the workspaces' row and the bars, while nothing is being closed or moved. */
     override fun emptyAt(rawX: Float, rawY: Float): Boolean {
-        if (closeMode || dragging || merge.busy) return false
+        if (closeMode || dragging || merge.busy || search?.emptyAt(rawX, rawY) == false) return false
         val at = IntArray(2)
         for (v in listOfNotNull(header, bottomBar, actionRow, footer)) {
             if (v.visibility != VISIBLE) continue
@@ -306,7 +357,13 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
             else (resources.displayMetrics.widthPixels * 0.11f).toInt()
         val bars = (if (bottomBar.visibility == VISIBLE) dp(68f) else 0) + (if (actionRow.visibility == VISIBLE) dp(56f) else 0)
         val under = footer?.takeIf { it.visibility != GONE }?.height ?: 0
-        list.setPadding(l + side, t, r + side, maxOf(b, under) + dp(24f) + bars)
+        // The search bar takes its room from the list itself, so no card scrolls behind it.
+        val at = list.layoutParams as? LayoutParams
+        if (at != null && (at.topMargin != roomTop || at.bottomMargin != roomBottom)) {
+            at.topMargin = roomTop; at.bottomMargin = roomBottom
+            list.layoutParams = at
+        }
+        list.setPadding(l + side, if (roomTop > 0) dp(6f) else t, r + side, if (roomBottom > 0) dp(16f) + bars else maxOf(b, under) + dp(24f) + bars)
     }
 
     private fun updateClearAll() {
@@ -321,6 +378,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
         actionRow.visibility = if (any && carousel && (cardActions || pin)) VISIBLE else GONE
         if (!cardActions && splitFirst != null) setSplitFirst(null)
         applyListPadding()
+        search?.relayout()
         list.post { updateActions() }
         centreCarousel()
     }
@@ -372,11 +430,13 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
         (actionRow.layoutParams as LayoutParams).bottomMargin = bottom + dp(68f + 8f)
         insets = intArrayOf(left, top, right, bottom)
         applyHeader()
+        search?.applyInsets(left, top, right, bottom)
         (prompt.layoutParams as LayoutParams).setMargins(left + dp(16f), 0, right + dp(16f), bottom + dp(16f))
         prompt.requestLayout()
     }
 
     override fun exitModes(): Boolean {
+        if (search?.exitModes() == true) return true
         if (splitFirst != null) { setSplitFirst(null); return true }
         if (!closeMode) return false
         closeMode = false
@@ -784,7 +844,8 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
             val ref = starts.entries.firstOrNull { positions[it.key] == anchor } ?: starts.entries.firstOrNull() ?: return@getOrPut out
             val refRect = ref.value
             val aspect = refRect.height() / refRect.width().coerceAtLeast(1f)
-            val (l, t, r, _) = insets.toList()
+            val (l, _, r, _) = insets.toList()
+            val t = paddingTop
             val listW = width.toFloat()
             if (span == 1) {
                 val side = resources.displayMetrics.widthPixels * 0.11f

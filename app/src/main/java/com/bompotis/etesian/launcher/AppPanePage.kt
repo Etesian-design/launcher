@@ -103,10 +103,16 @@ class AppPanePage(context: Context, val variant: Int, val component: String) : F
         if (id != taskId) { taskId = id; picture.setImageDrawable(null) }
         show()
         // Once for each reading of the tasks: only leaving the application changes its picture.
-        if (id >= 0 && seen != RunningApps.syncs) { seen = RunningApps.syncs; load(id) }
+        if (id >= 0 && seen != RunningApps.syncs) { seen = RunningApps.syncs; load(id); again(id) }
     }
 
     private fun show() { picture.visibility = if (taskId >= 0 && !closing && picture.drawable != null) VISIBLE else GONE }
+
+    /** The system saves the picture a moment after the application is left: until then there is none, or the one before. */
+    private fun again(id: Int) {
+        postDelayed({ if (id == taskId) load(id) }, 900)
+        postDelayed({ if (id == taskId && picture.drawable == null) load(id) }, 2500)
+    }
 
     private fun load(id: Int) {
         val w = (if (width > 0) width else resources.displayMetrics.widthPixels).let { AppPanes.rect(it, it).width() }

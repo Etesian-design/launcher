@@ -70,6 +70,8 @@ class SettingsActivity : AppCompatActivity() {
             Section("feeds", "Feeds", "", 0, main = false),
             Section("hidden", "Hidden applications", "", 0, main = false),
             Section("sections", "Order and layout", "", 0, main = false),
+            Section("finds", "What search finds", "", 0, main = false),
+            Section("finds_tasks", "What search finds", "", 0, main = false),
         )
         /** Pages that start with a live preview of what their settings change. */
         val PREVIEWS = setOf("apps", "events", "status", "open", "lock", "emergency", "sharing", "priority", "dismissed")
@@ -380,7 +382,6 @@ class SettingsActivity : AppCompatActivity() {
                 setOnPreferenceClickListener { click(); true }
                 into.addPreference(this)
             }
-            val keys = EventsSections.order(ctx)
             val groups = EventsSections.groups(ctx).associateBy { it.id }
             val calendar = EventsClassifier.Section.CALENDAR.key; val low = EventsClassifier.Section.LOW.key
             fun layoutOf(key: String): Pair<List<String>, List<EventsClassifier.Style>> =
@@ -393,19 +394,22 @@ class SettingsActivity : AppCompatActivity() {
                     Prefs.of(ctx).edit().putString(Prefs.eventsStyleKey(key), styles[it].key).apply(); again()
                 }
             }
-            keys.forEachIndexed { i, key ->
+            fun menu(key: String) {
                 val title = EventsSections.title(ctx, key)
-                row(cat, title, layoutName(key)) {
-                    fun move(to: Int) { EventsSections.setOrder(ctx, keys.toMutableList().apply { add(to, removeAt(i)) }); again() }
-                    N9Sheet.show(ctx, listOfNotNull(
-                        N9Sheet.Item("Move up") { move(i - 1) }.takeIf { i > 0 },
-                        N9Sheet.Item("Move down") { move(i + 1) }.takeIf { i < keys.size - 1 },
-                        N9Sheet.Item("Layout\u2026", layoutName(key)) { chooseLayout(key, title) },
-                        groups[key]?.let { g -> N9Sheet.Item("Rename") { NameSheet.ask(ctx, "Name of the group", g.name) { EventsSections.rename(ctx, g.id, it); again() } } },
-                        groups[key]?.let { g -> N9Sheet.Item("Remove", "What is in it goes back to where it was") { EventsSections.remove(ctx, g.id); again() } },
-                    ), title = title, label = "Section")
-                }
+                val now = EventsSections.order(ctx); val i = now.indexOf(key)
+                fun move(to: Int) { EventsSections.setOrder(ctx, now.toMutableList().apply { add(to, removeAt(i)) }); again() }
+                N9Sheet.show(ctx, listOfNotNull(
+                    N9Sheet.Item("Layout\u2026", layoutName(key)) { chooseLayout(key, title) },
+                    groups[key]?.let { g -> N9Sheet.Item("Rename") { NameSheet.ask(ctx, "Name of the group", g.name) { EventsSections.rename(ctx, g.id, it); again() } } },
+                    N9Sheet.Item("Move up") { move(i - 1) }.takeIf { i > 0 },
+                    N9Sheet.Item("Move down") { move(i + 1) }.takeIf { i < now.size - 1 },
+                    groups[key]?.let { g -> N9Sheet.Item("Remove", "What is in it goes back to where it was") { EventsSections.remove(ctx, g.id); again() } },
+                ), title = title, label = "Section")
             }
+            // Dragged into order; a tap has the rest.
+            cat.addPreference(DragRows.Row(ctx, DragRows(ctx, tap = ::menu) { EventsSections.setOrder(ctx, it) }.apply {
+                show(EventsSections.order(ctx).map { DragRows.Item(it, EventsSections.title(ctx, it), layoutName(it)) })
+            }).apply { key = "sections_order" })
             row(cat, EventsClassifier.Section.LOW.title, "Always last, folded \u00b7 ${layoutName(low)}") { chooseLayout(low, EventsClassifier.Section.LOW.title) }
             row(cat, "Add a group", "A section of your own. Put applications in it from Events: long-press, tap a notification, Show under") {
                 NameSheet.ask(ctx, "New group") { EventsSections.add(ctx, it); again() }
@@ -637,6 +641,17 @@ class SettingsActivity : AppCompatActivity() {
                     cat.addPreference(this)
                 }
 
+            /** The row that leads to what a search finds, and says it. */
+            fun findsRow(cat: PreferenceCategory, tasks: Boolean) = Preference(ctx).apply {
+                key = if (tasks) "page_finds_tasks" else "page_finds"; title = "What search finds"
+                isIconSpaceReserved = false; isPersistent = false
+                intent = Intent(ctx, SettingsActivity::class.java).putExtra(EXTRA_SECTION, if (tasks) "finds_tasks" else "finds")
+                summaryProvider = Preference.SummaryProvider<Preference> {
+                    SearchFinds.summary(SearchFinds.chosen(ctx, tasks), SearchFinds.ALL.count { it.kinds.isEmpty() || Glance.available(ctx) })
+                }
+                cat.addPreference(this)
+            }
+
             // Both rows open the launcher's own page (BackupActivity): the files and the widgets are the launcher's.
             category("Backup and restore").let { cat ->
                 link(cat, "Save a backup", "One file with the whole setup: settings, views and gestures, the applications' order and folders, " +
@@ -729,14 +744,15 @@ class SettingsActivity : AppCompatActivity() {
             val homeWall = category("Home wallpaper")
             val scrollCat = PreferenceCategory(ctx).apply { title = "Scrolling wallpaper"; isIconSpaceReserved = false }
             val pageCat = PreferenceCategory(ctx).apply { title = "Wallpaper per view"; isIconSpaceReserved = false }
-            fun showMode(m: Int) { scrollCat.isVisible = m == Backgrounds.HOME_SCROLL; pageCat.isVisible = m == Backgrounds.HOME_PER_PAGE }
+            val phoneCat = PreferenceCategory(ctx).apply { title = "The phone's wallpaper"; isIconSpaceReserved = false }
+            fun showMode(m: Int) { scrollCat.isVisible = m == Backgrounds.HOME_SCROLL; pageCat.isVisible = m == Backgrounds.HOME_PER_PAGE; phoneCat.isVisible = m == Backgrounds.HOME_PHONE }
             ListPreference(ctx).apply {
                 key = "home_wallpaper_mode"
                 title = "Home screen"
                 isPersistent = false
                 isIconSpaceReserved = false
-                entries = arrayOf("Same as black screens", "One wallpaper, scrolling with the views", "A wallpaper per view")
-                entryValues = arrayOf("0", "1", "2")
+                entries = arrayOf("Same as black screens", "One wallpaper, scrolling with the views", "A wallpaper per view", "The phone's wallpaper, live ones too")
+                entryValues = arrayOf("0", "1", "2", "3")
                 value = Backgrounds.homeMode(ctx).toString()
                 summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
                 setOnPreferenceChangeListener { _, v ->
@@ -754,7 +770,19 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 homeWall.addPreference(this)
             }
-            (if (section == "wallpapers" && Offered.category(caps, "Home wallpaper")) screen else hidden).apply { addPreference(scrollCat); addPreference(pageCat) }
+            (if (section == "wallpapers" && Offered.category(caps, "Home wallpaper")) screen else hidden).apply { addPreference(scrollCat); addPreference(pageCat); addPreference(phoneCat) }
+            // Android's own pickers set it; the home screen shows it as it is, darkened as much as the user wants.
+            link(phoneCat, "Choose a wallpaper", "With the phone's wallpaper picker", Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
+            if (ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LIVE_WALLPAPER))
+                link(phoneCat, "Live wallpapers", "Those of the applications that bring one", Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+            ListPreference(ctx).apply {
+                key = "home_phone_dim"; title = "Darken"; isPersistent = false; isIconSpaceReserved = false
+                entries = arrayOf("Not at all", "A little", "Half", "Strongly"); entryValues = arrayOf("0", "30", "50", "70")
+                value = Backgrounds.homeDim(ctx).toString()
+                summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
+                setOnPreferenceChangeListener { _, v -> EventsOptions.set(ctx, Backgrounds.SETTING_HOME_DIM, v as String); true }
+                phoneCat.addPreference(this)
+            }
             backgroundPrefs(scrollCat, Backgrounds.HOME_SCROLL_KIND, "Wallpaper", Backgrounds.setting(Backgrounds.HOME_SCROLL_KIND),
                 arrayOf("Black", "Wallpaper"), 1)
             Backgrounds.PAGES.forEach { (kind, label) ->
@@ -830,9 +858,7 @@ class SettingsActivity : AppCompatActivity() {
                 "The bar stays on the Applications view: no pulling down", false).also { if (section == "apps") it.dependency = Prefs.SEARCH_ENABLED }
             switch(search, Prefs.SEARCH_KEYBOARD, "Open keyboard automatically",
                 "Otherwise tap the search bar to start typing", true).also { if (section == "apps") it.dependency = Prefs.SEARCH_ENABLED }
-            if (Glance.installed(ctx)) switch(search, Prefs.SEARCH_EVERYTHING, "Search everything",
-                "Below the applications: contacts, messages, notifications, shortcuts, files, settings, news and the web, from Glance",
-                true).also { if (section == "apps") it.dependency = Prefs.SEARCH_ENABLED }
+            findsRow(search, tasks = false).also { if (section == "apps") it.dependency = Prefs.SEARCH_ENABLED }
 
             // Desktop: the desktop menu's panes, as the home screen's deck (owner 2026-12-15).
             category("Desktop menu").also { if (section == "desktop") it.title = null }.addPreference(DesktopPanesView.Row(ctx))
@@ -1257,10 +1283,26 @@ class SettingsActivity : AppCompatActivity() {
             val tasksSearch = category("Search in the task list")
             fun needsIt(p: Preference) { if (section == "open") p.dependency = Prefs.TASKS_SEARCH_ENABLED }
             switch(tasksSearch, Prefs.TASKS_SEARCH_ENABLED, "Pull down to search",
-                "Pull the task list down from the top for the same search as in Applications", false)
+                "Pull the task list down from the top to show a search bar", false)
             needsIt(list(tasksSearch, Prefs.TASKS_SEARCH_POSITION, "Search bar position", arrayOf("Top", "Bottom"), arrayOf("top", "bottom"), "top"))
             needsIt(switch(tasksSearch, Prefs.TASKS_SEARCH_ALWAYS, "Always show the search bar", "The bar stays on the task list: no pulling down", false))
             needsIt(switch(tasksSearch, Prefs.TASKS_SEARCH_KEYBOARD, "Open keyboard automatically", "Otherwise tap the search bar to start typing", true))
+            needsIt(findsRow(tasksSearch, tasks = true))
+            // What each of the two searches finds, a switch each; the last one stays on.
+            for ((page, tasks) in listOf("finds" to false, "finds_tasks" to true)) {
+                val cat = category(if (tasks) "The task list's search finds" else "The applications search finds").apply { title = null }
+                if (section != page) continue
+                SearchFinds.ALL.filter { it.kinds.isEmpty() || Glance.available(ctx) }.forEach { f ->
+                    switch(cat, SearchFinds.key(f.id, tasks), f.title, f.summary, SearchFinds.default(ctx, f.id)).apply {
+                        if (f.id == SearchFinds.HIDDEN) dependency = SearchFinds.key(SearchFinds.APPS, tasks)
+                        setOnPreferenceChangeListener { _, on ->
+                            (on == true || (SearchFinds.chosen(ctx, tasks) - SearchFinds.HIDDEN) != setOf(f.id)).also {
+                                if (!it) android.widget.Toast.makeText(ctx, "A search has to find something", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+            }
             val arranging = category("Arranging")
             switch(arranging, RunningApps.AUTO_ARRANGE, "Auto-arrange", "The last opened app moves to the top", true)
             val carousel = category("Carousel")
@@ -1322,8 +1364,6 @@ class SettingsActivity : AppCompatActivity() {
             switch(gridCat, Prefs.APP_MENUS, "Shortcuts on long press",
                 "A hold on an application opens a menu: its shortcuts, Edit, App info and Edit home screen. " +
                 "A hold on empty space still starts edit mode", false)
-            switch(search, Prefs.SEARCH_HIDDEN, "Find hidden applications in search",
-                "A search also shows the applications you have hidden", false).also { if (section == "apps") it.dependency = Prefs.SEARCH_ENABLED }
             // Applications → Hidden applications: every application with a switch; on is hidden.
             val hiddenApps = category("Hidden applications")
             if (section == "hidden") {

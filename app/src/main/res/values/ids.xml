@@ -3,4 +3,6 @@
     <item name="events_slide" type="id" />
     <item name="feed_post" type="id" />
     <item name="ai_add_action" type="id" />
+    <item name="drag_up" type="id" />
+    <item name="drag_down" type="id" />
 </resources>

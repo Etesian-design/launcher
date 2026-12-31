@@ -7,6 +7,10 @@ import org.json.JSONObject
  * [AppRepository] and [AppsPage], the unit tests with fakes. Applications are named by their flattened component.
  */
 object AppTweaks {
+    /** A name or a search as it is compared: no capitals, no accents. */
+    fun plain(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(MARKS, "")
+    private val MARKS = Regex("\\p{Mn}+")
+
     // ---- hidden applications ----
 
     /** A stored set: one entry a line. */

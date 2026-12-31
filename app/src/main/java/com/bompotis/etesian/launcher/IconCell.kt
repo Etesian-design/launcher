@@ -127,7 +127,8 @@ internal fun launchApp(context: Context, app: AppInfo, from: View) {
  * ([edit]; null for an application whose name and icon can't be changed), App info and Edit home screen ([editHome]).
  * Android gives an application's shortcuts to the default home app only: anywhere else the menu is the same without them.
  */
-internal fun showAppMenu(context: Context, app: AppInfo, from: View, edit: (() -> Unit)?, home: (() -> Unit)? = null, editHome: () -> Unit): android.app.Dialog {
+internal fun showAppMenu(context: Context, app: AppInfo, from: View, edit: (() -> Unit)?, home: (() -> Unit)? = null,
+                         more: List<N9Sheet.Item> = emptyList(), editHome: (() -> Unit)?): android.app.Dialog {
     val la = context.getSystemService(LauncherApps::class.java)
     val pkg = app.component.packageName
     val found = runCatching {
@@ -137,7 +138,7 @@ internal fun showAppMenu(context: Context, app: AppInfo, from: View, edit: (() -
     }.getOrNull()
     val rows = AppMenu.rows(found?.map {
         AppMenu.Found(it.id, (it.shortLabel ?: it.longLabel)?.toString().orEmpty(), it.isDeclaredInManifest, it.rank, it.isEnabled)
-    }, own = edit != null, home = home != null)
+    }, own = edit != null, home = home != null, editHome = editHome != null)
     val icon = from.findViewWithTag<View>("icon") ?: from
     fun bounds() = IntArray(2).also { icon.getLocationOnScreen(it) }.let { Rect(it[0], it[1], it[0] + icon.width, it[1] + icon.height) }
     return N9Sheet.show(context, rows.map { r ->
@@ -149,10 +150,10 @@ internal fun showAppMenu(context: Context, app: AppInfo, from: View, edit: (() -
                 AppMenu.Row.Edit -> edit?.invoke()
                 AppMenu.Row.AddHome -> home?.invoke()
                 AppMenu.Row.Info -> runCatching { la.startAppDetailsActivity(app.component, app.user, bounds(), null) }
-                AppMenu.Row.EditHome -> editHome()
+                AppMenu.Row.EditHome -> editHome?.invoke()
             }
         }
-    }, title = app.label, label = "Application menu")
+    } + more, title = app.label, label = "Application menu")
 }
 
 /**

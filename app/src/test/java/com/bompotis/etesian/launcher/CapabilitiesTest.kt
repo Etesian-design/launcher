@@ -44,7 +44,7 @@ class CapabilitiesTest {
     }
 
     @Test fun theRomShowsEveryCategoryOfEveryPage() {
-        assertEquals(48, Offered.OWNER.size)
+        assertEquals(50, Offered.OWNER.size)
         Offered.OWNER.keys.forEach { assertTrue(it, Offered.category(rom, it)) }
         assertEquals(setOf("Notifications on the lock screen", "Standby screen", "Under the clock"), Offered.categories(rom, "lock"))
         assertEquals(setOf("Events view", "Notifications", "Today", "Over apps"), Offered.categories(rom, "events"))

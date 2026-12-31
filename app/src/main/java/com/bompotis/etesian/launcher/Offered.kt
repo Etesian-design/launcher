@@ -36,6 +36,7 @@ object Offered {
         "Feeds" to "feeds", "Feeds shown in Events" to "feeds", "Notifications shown as feeds" to "feeds",
         "Connections" to "feeds", "Desktop menu" to "desktop", "Backup and restore" to "backup",
         "Hidden applications" to "hidden",
+        "The applications search finds" to "finds", "The task list's search finds" to "finds_tasks",
         "Order and layout" to "sections", "Applications with their own layout" to "sections")
 
     /** What a category needs; one not listed needs nothing. */

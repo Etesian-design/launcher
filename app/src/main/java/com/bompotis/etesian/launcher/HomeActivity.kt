@@ -809,7 +809,7 @@ open class HomeActivity : ComponentActivity() {
         val mode = Backgrounds.homeMode(this)
         val key = "$wall:$mode:$layoutKey:" + EventsOptions.get(this, Backgrounds.SETTING_VERSION) +
             Backgrounds.PAGES.joinToString("") { if (Backgrounds.enabled(this, it.first)) "1" else "0" } +
-            Backgrounds.enabled(this, Backgrounds.HOME_SCROLL_KIND)
+            Backgrounds.enabled(this, Backgrounds.HOME_SCROLL_KIND) + Backgrounds.homeDim(this)
         if (key == backgroundKey) return
         backgroundKey = key
         fun load(kind: String) = if (Backgrounds.enabled(this, kind))
@@ -823,6 +823,17 @@ open class HomeActivity : ComponentActivity() {
                 PAGE_APPS, in PAGE_HOME_BASE..PAGE_HOME_BASE + 99 -> "page_apps"; else -> "page_switcher"
             }.let(::load)
         } else emptyList()
+        // The phone's own wallpaper, which may be a live one: Android draws it under this window.
+        val phones = mode == Backgrounds.HOME_PHONE
+        pager.phoneWallpaper = phones
+        val flag = android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER
+        if (phones) {
+            window.addFlags(flag)
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            pager.setBackgroundColor(android.graphics.Color.argb(Backgrounds.homeDim(this) * 255 / 100, 0, 0, 0))
+            return
+        }
+        window.clearFlags(flag)
         if (mode != Backgrounds.HOME_SAME) {
             pager.setBackgroundColor(N9.BACKGROUND)
             window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(N9.BACKGROUND))

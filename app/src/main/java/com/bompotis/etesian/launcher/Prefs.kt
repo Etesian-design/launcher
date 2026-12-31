@@ -15,13 +15,12 @@ object Prefs {
     /** The search bar is always on the Applications view (with [SEARCH_ENABLED]). */
     const val SEARCH_ALWAYS = "search_always"
     const val SEARCH_KEYBOARD = "search_keyboard"
-    /** The applications search also shows Glance's results (contacts, messages...), when Glance is installed. */
+    /** What the search found before each view had its own choice ([SearchFinds]), which starts from these two. */
     const val SEARCH_EVERYTHING = "search_everything"
-    /** The applications search also finds the hidden applications (Applications → Hidden applications). */
     const val SEARCH_HIDDEN = "search_hidden"
     /**
-     * The same search on the task list, off until asked for, with its own place and its own way to open it. What it
-     * finds is the applications search's to say ([SEARCH_EVERYTHING], [SEARCH_HIDDEN]).
+     * The same search on the task list, off until asked for, with its own place and its own way to open it. What
+     * each of them finds: [SearchFinds].
      */
     const val TASKS_SEARCH_ENABLED = "tasks_search_enabled"
     const val TASKS_SEARCH_POSITION = "tasks_search_position"
@@ -162,8 +161,6 @@ object Prefs {
         searchEnabled(ctx, tasks) && of(ctx).getBoolean(if (tasks) TASKS_SEARCH_ALWAYS else SEARCH_ALWAYS, false)
     fun searchAtTop(ctx: Context, tasks: Boolean = false) = of(ctx).getString(if (tasks) TASKS_SEARCH_POSITION else SEARCH_POSITION, "top") == "top"
     fun searchKeyboard(ctx: Context, tasks: Boolean = false) = of(ctx).getBoolean(if (tasks) TASKS_SEARCH_KEYBOARD else SEARCH_KEYBOARD, true)
-    fun searchEverything(ctx: Context) = of(ctx).getBoolean(SEARCH_EVERYTHING, true) && Glance.available(ctx)
-    fun searchHidden(ctx: Context) = of(ctx).getBoolean(SEARCH_HIDDEN, false)
     fun appNames(ctx: Context) = of(ctx).getBoolean(APP_NAMES, true)
     fun appNameSize(ctx: Context) = of(ctx).getString(APP_NAME_SIZE, AppTweaks.NAMES_MEDIUM) ?: AppTweaks.NAMES_MEDIUM
     /** Applications → Notification badges: [Badges.OFF] (a fresh phone), [Badges.DOT] or [Badges.NUMBER]. */

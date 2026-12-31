@@ -27,12 +27,13 @@ object AppMenu {
      * The menu's rows. [shortcuts]: null when Android does not let the launcher read them (it is not the default home
      * app); the menu is then the same without them. The application's own first, in its order, then those it made;
      * disabled and unnamed ones are left out. [own]: an application of this user, whose name and icon can be changed.
+     * [editHome]: not among a search's results, which are no place to move things about.
      */
-    fun rows(shortcuts: List<Found>?, own: Boolean, home: Boolean = false): List<Row> =
+    fun rows(shortcuts: List<Found>?, own: Boolean, home: Boolean = false, editHome: Boolean = true): List<Row> =
         shortcuts.orEmpty().filter { it.enabled && it.label.isNotBlank() }
             .sortedWith(compareBy<Found> { !it.manifest }.thenBy { it.rank })
             .take(MAX_SHORTCUTS).map { Row.Shortcut(it.id, it.label) } +
-            listOfNotNull(Row.Edit.takeIf { own }, Row.AddHome.takeIf { home }, Row.Info, Row.EditHome)
+            listOfNotNull(Row.Edit.takeIf { own }, Row.AddHome.takeIf { home }, Row.Info, Row.EditHome.takeIf { editHome })
 
     fun title(r: Row) = when (r) {
         is Row.Shortcut -> r.label

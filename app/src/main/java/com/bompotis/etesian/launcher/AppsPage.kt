@@ -13,7 +13,6 @@ import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
-import java.text.Normalizer
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -54,6 +53,10 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
         fun room(top: Int, bottom: Int)
         /** The results are over the view, or gone again. */
         fun covered(on: Boolean)
+        /** The view shows only what [query] finds in it, null for all of it: a search for open applications and nothing else. */
+        fun filtered(query: String?)
+        /** Opens the first of those. */
+        fun openFirst()
         /** How far the pull has moved the view down. */
         fun pulled(y: Float, back: Boolean)
         /** Whether a pull may start: at the top of the view, with nothing being edited. */
@@ -337,6 +340,28 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
     /** What the grid shows: everything, or the search results (folders' apps included). */
     private val shown: List<GridEntry> get() = if (searching && query.isNotEmpty()) filtered else if (over != null) emptyList() else items
 
+    /** What this search finds ([SearchFinds]). */
+    private var finds: Set<String> = emptySet()
+    /** Over the task list, and nothing but open applications to find: the list's own cards are the results. */
+    private val cardsAlone get() = over != null && finds == setOf(SearchFinds.OPEN)
+    /** The open applications found, and where they show: at the bottom, under the other results. */
+    private var openFound: List<RunningApps.Entry> = emptyList()
+    private val openRow = OpenMatches(context) { closeSearch() }
+    private val tasksChanged: () -> Unit = { if (searching && query.isNotEmpty()) { findOpen(); layoutSearch() } }
+    private fun findOpen() {
+        openFound = if (!searching || query.isEmpty() || cardsAlone || SearchFinds.OPEN !in finds) emptyList() else {
+            val own = RunningApps.panes.values
+            OpenMatches.matching(RunningApps.entries.filter { it.taskId !in own || it.taskId < 0 }, query) { it.title }
+        }
+        openRow.show(openFound)
+    }
+    /** A menu's choice changed what there is to find: search again once it is done and this view is back in front. */
+    private var again = false
+    override fun onWindowFocusChanged(has: Boolean) {
+        super.onWindowFocusChanged(has)
+        if (has && again) { again = false; if (searching) filter(query) }
+    }
+
     /** Glance's results for the query below the applications (headings and rows), when it is installed. */
     private var everything: List<Any> = emptyList()
     private var everythingSeq = 0
@@ -395,8 +420,11 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
         setOnFocusChangeListener { _, has -> if (has && searchAlways && !searching) openSearch() }
         setOnEditorActionListener { _, action, event ->
             val go = action == EditorInfo.IME_ACTION_GO || event?.keyCode == KeyEvent.KEYCODE_ENTER
-            if (go) (shown.firstOrNull() as? GridEntry.App)?.let { e ->
-                list.findViewHolderForAdapterPosition(0)?.itemView?.let { launch(e.app, it) }
+            if (go) {
+                val first = shown.firstOrNull() as? GridEntry.App
+                if (first != null) list.findViewHolderForAdapterPosition(0)?.itemView?.let { launch(first.app, it) }
+                else if (cardsAlone && query.isNotEmpty()) over?.openFirst()
+                else openFound.firstOrNull()?.takeIf { query.isNotEmpty() }?.let { openTask(context, it); closeSearch() }
             }
             go
         }
@@ -550,6 +578,7 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
         } else list.visibility = GONE
         addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(pullHint, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        addView(openRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         addView(searchBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP))
         addView(ghost, LayoutParams(0, 0))
         addView(editBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
@@ -559,14 +588,14 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow(); launcherApps.registerCallback(callback)
-        EventsStore.addListener(notesChanged); notesChanged()
+        EventsStore.addListener(notesChanged); notesChanged(); RunningApps.addListener(tasksChanged)
         context.registerReceiver(privateReceiver, android.content.IntentFilter().apply {
             addAction(PrivateCodeActivity.ACTION_OPEN)
             addAction(android.content.Intent.ACTION_PROFILE_AVAILABLE); addAction(android.content.Intent.ACTION_PROFILE_UNAVAILABLE)
         }, Context.RECEIVER_NOT_EXPORTED)
     }
     override fun onDetachedFromWindow() {
-        EventsStore.removeListener(notesChanged)
+        EventsStore.removeListener(notesChanged); RunningApps.removeListener(tasksChanged)
         menuHold = null; menuDialog?.dismiss(); menuDialog = null
         launcherApps.unregisterCallback(callback); runCatching { context.unregisterReceiver(privateReceiver) }; super.onDetachedFromWindow()
     }
@@ -659,6 +688,8 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
             searchAlways = always
             searchBar.visibility = if (always || searching) VISIBLE else GONE
         }
+        val now = if (searchEnabled) SearchFinds.chosen(context, over != null) else emptySet()
+        if (now != finds) { finds = now; searchBar.hint = SearchFinds.hint(now); if (searching) filter(query) }
         bindRow()
         layoutSearch()
     }
@@ -798,9 +829,18 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
                     insetSide.second + dp(8f), if (rowAt == AppsRow.BOTTOM) foot else 0)
             }
         }
+        // The open applications found stand right above what is at the bottom.
+        val found = if (openRow.visibility != VISIBLE || width == 0) 0 else {
+            openRow.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            openRow.measuredHeight
+        }
+        (openRow.layoutParams as LayoutParams).let {
+            val m = foot + rowBottom + if (searchAtTop) 0 else bar
+            if (it.bottomMargin != m) { it.bottomMargin = m; openRow.layoutParams = it }
+        }
         // What stays in place takes its room from the grid itself, so nothing scrolls behind it.
         val above = topBar + rowTop
-        val below = rowBottom + if (searchAtTop) 0 else bar
+        val below = rowBottom + found + if (searchAtTop) 0 else bar
         val ll = list.layoutParams as LayoutParams
         val marginTop = if (above > 0) insetTop + above else 0
         val marginBottom = if (below > 0) foot + below else 0
@@ -811,11 +851,12 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
         list.setPadding(list.paddingLeft, if (above > 0) dp(6f) else insetTop, list.paddingRight,
             if (below > 0) dp(16f) else insetBottom + dp(16f) + if (editMode) dp(68f) + dp(28f) else 0)
         if (over != null) {
-            val results = searching && query.isNotEmpty()
+            val results = searching && query.isNotEmpty() && !cardsAlone
             list.visibility = if (results) VISIBLE else GONE
             isClickable = results   // nothing under the results is touched through them
             over.covered(results)
-            over.room(marginTop, marginBottom)
+            // The view itself makes room for the bar alone: the results that lie over it are not its business.
+            over.room(marginTop, if (below > found) foot + below - found else 0)
         }
     }
 
@@ -825,6 +866,7 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
     private fun openSearch() {
         if (searching) return
         searching = true
+        if (SearchFinds.OPEN in finds) RunningApps.prune(context)
         searchBar.setText("")
         layoutSearch()
         if (!searchAlways) {
@@ -848,6 +890,8 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
         query = ""
         everything = emptyList()
         everythingSeq++
+        findOpen()
+        over?.filtered(null)
         context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(searchBar.windowToken, 0)
         searchBar.setText("")
         searchBar.clearFocus()
@@ -857,20 +901,21 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
         adapter.notifyDataSetChanged()
     }
 
-    private fun normalize(s: String) =
-        Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+    private fun normalize(s: String) = AppTweaks.plain(s)
 
     private fun filter(q: String) {
         query = q.trim()
         val n = normalize(query)
-        val hidden = if (Prefs.searchHidden(context)) hiddenApps.map { GridEntry.App(it) } else emptyList()
-        filtered = (items.flatMap { e -> if (e is GridEntry.Folder) e.apps.map { GridEntry.App(it) } else listOf(e) } + hidden)
+        val hidden = if (SearchFinds.HIDDEN in finds) hiddenApps.map { GridEntry.App(it) } else emptyList()
+        filtered = if (SearchFinds.APPS !in finds) emptyList() else (items.flatMap { e -> if (e is GridEntry.Folder) e.apps.map { GridEntry.App(it) } else listOf(e) } + hidden)
             .filter { normalize(it.label).contains(n) }
             .sortedBy { if (normalize(it.label).startsWith(n)) 0 else 1 }
         everything = emptyList()
         @SuppressLint("NotifyDataSetChanged")
         adapter.notifyDataSetChanged()
-        if (row != null || over != null) layoutSearch()
+        findOpen()
+        if (cardsAlone) over?.filtered(query.ifEmpty { null })
+        layoutSearch()
         searchEverything(query)
     }
 
@@ -880,7 +925,8 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
      */
     private fun searchEverything(q: String) {
         val seq = ++everythingSeq
-        if (q.isEmpty() || !Prefs.searchEverything(context)) return
+        val kinds = SearchFinds.kinds(finds)
+        if (q.isEmpty() || kinds.isEmpty()) return
         val ctx = context.applicationContext
         postDelayed({
             if (seq != everythingSeq) return@postDelayed
@@ -891,7 +937,7 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
             fun show() {
                 everything = buildList {
                     var section = ""
-                    Glance.KINDS.flatMap { got[it].orEmpty() }.forEach { r ->
+                    kinds.flatMap { got[it].orEmpty() }.forEach { r ->
                         if (r.section != section) { section = r.section; add(GlanceHeading(section)) }
                         add(r)
                     }
@@ -899,14 +945,14 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
                 @SuppressLint("NotifyDataSetChanged")
                 adapter.notifyDataSetChanged()
             }
-            Glance.KINDS.forEach { kind ->
+            kinds.forEach { kind ->
                 glanceIo.execute {
                     if (seq != everythingSeq) return@execute
                     val answer = Glance.search(ctx, q, kinds = listOf(kind))
                     post {
                         if (seq != everythingSeq || !searching) return@post
                         // An older Glance answers every source each time: that one answer is the whole list.
-                        if (answer.all) { if (got.isNotEmpty()) return@post; Glance.KINDS.forEach { got[it] = emptyList() }; got[kind] = answer.results }
+                        if (answer.all) { if (got.isNotEmpty()) return@post; kinds.forEach { got[it] = emptyList() }; got[kind] = answer.results.filter { it.kind in kinds || it.kind !in Glance.KINDS } }
                         else got[kind] = answer.results
                         show()
                         // Read by the device test glance_search_fast.
@@ -947,7 +993,55 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
                 if (Glance.open(context, r.open)) closeSearch()
             }
         }
+        root.setOnLongClickListener { v ->
+            val r = rows.getOrNull(h.bindingAdapterPosition) as? Glance.Result ?: return@setOnLongClickListener false
+            N9Sounds.longPress(v)
+            resultMenu(r)
+            true
+        }
         return h
+    }
+
+    /** A hold on one of Glance's results: what can be done with it, which Glance knows ([Glance.actions]). */
+    private fun resultMenu(r: Glance.Result) {
+        val seq = everythingSeq
+        glanceIo.execute {
+            val acts = Glance.actions(context.applicationContext, r)
+            post {
+                if (seq != everythingSeq || !searching || acts.isEmpty() || !isAttachedToWindow) return@post
+                menuDialog?.dismiss()
+                menuDialog = N9Sheet.show(context, acts.map { a ->
+                    N9Sheet.Item(a.title, a.subtitle.ifEmpty { null }) {
+                        if (a.copy.isNotEmpty()) context.getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText(a.title, a.copy))
+                        else if (Glance.open(context, a.open) && a.changes) again = true
+                    }
+                }, title = r.title, label = "Result menu")
+            }
+        }
+    }
+
+    /** A hold on an application a search found: its menu, and what edit mode has for it. */
+    private fun foundMenu(app: AppInfo, cell: View) {
+        N9Sounds.longPress(cell)
+        val own = app.user == me
+        val key = app.component.flattenToString()
+        val hidden = key in AppRepository.hidden(context)
+        val r = row?.takeIf { it.takes && own && !hidden }
+        menuDialog?.dismiss()
+        menuDialog = showAppMenu(context, app, cell, edit = if (own) ({ edit(app) }) else null,
+            home = if (own && HomeAdd.views(context).isNotEmpty()) ({ HomeAdd.app(context, key) }) else null,
+            more = listOfNotNull(
+                r?.let {
+                    if (key in AppsRow.pinned(context)) N9Sheet.Item("Unpin", "Out of the row that stays in view") {
+                        AppsRow.setPinned(context, AppsRow.pinned(context) - key); rowOwner.changed()
+                    } else N9Sheet.Item("Pin", "In the row that stays in view") { if (!it.pin(app)) rowFull() }
+                },
+                N9Sheet.Item(if (hidden) "Show in Applications" else "Hide", if (hidden) null else "Out of Applications; it stays installed") {
+                    AppRepository.setHidden(context, key, !hidden); reload()
+                }.takeIf { own },
+                N9Sheet.Item("Uninstall") { uninstall(app) }.takeIf { app.removable },
+            ), editHome = null)
     }
 
     private fun bindGlance(h: GlanceHolder, row: Any) {
@@ -960,13 +1054,14 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
                 h.title.textSize = 13f
                 h.root.setPadding(dp(18f), dp(18f), dp(18f), dp(4f))
                 h.root.isClickable = false
+                h.root.isLongClickable = false
                 h.root.background = null
                 h.root.contentDescription = "glance:section:${row.title}"
             }
             is Glance.Result -> {
                 h.icon.visibility = VISIBLE
                 h.icon.setImageDrawable(row.pkg.takeIf { it.isNotEmpty() }
-                    ?.let { runCatching { context.packageManager.getApplicationIcon(it) }.getOrNull() }
+                    ?.let { AppRepository.iconFor(context, it) }?.let { android.graphics.drawable.BitmapDrawable(resources, it) }
                     ?: context.getDrawable(android.R.drawable.ic_menu_search))
                 h.title.text = row.title
                 h.title.setTextColor(N9.TEXT)
@@ -975,6 +1070,7 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
                 h.subtitle.visibility = if (row.subtitle.isEmpty()) GONE else VISIBLE
                 h.root.setPadding(dp(18f), dp(8f), dp(18f), dp(8f))
                 h.root.isClickable = true
+                h.root.isLongClickable = true
                 h.root.contentDescription = "glance:${row.kind.lowercase()}:${row.title}"
             }
         }
@@ -1176,8 +1272,8 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
                 }
             }
             h.root.setOnLongClickListener {
-                if (searching) return@setOnLongClickListener false
                 val held = rows.getOrNull(h.bindingAdapterPosition)
+                if (searching) { (held as? GridEntry.App)?.let { foundMenu(it.app, h.root) }; return@setOnLongClickListener held is GridEntry.App }
                 if (appMenus && !editMode && held is GridEntry.App) { appMenu(held.app, h.root, h); return@setOnLongClickListener true }
                 if (!editMode) {
                     N9Sounds.longPress(h.root)

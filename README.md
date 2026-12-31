@@ -8,6 +8,9 @@ button and no back button, just swipes.
 - **Events.** Notifications, today's calendar and your feeds in one list, with the weather.
 - **Applications.** In your own order, or by name, last opened, most used or last installed. The search bar can stay in
   view, and so can one or two rows of the applications you pin, use most or opened last. The task list can have the same search.
+  Choose what each of the two finds: applications, what is open now, or everything on the phone with
+  [Glance](https://github.com/Etesian-design/glance). Hold a result for what you can do with it.
+- **Wallpapers.** Black as on the N9, your own pictures, or the phone's wallpaper, live ones too.
 - **More views.** Add Widgets (Belle-style clocks, notes, music and more), Home views that hold the applications,
   their shortcuts, folders and widgets where you place them, and the pages of Glance and Smartspacer when those apps are installed.
 - **AI workspace.** On a desktop, with [Etesian Messaging](https://github.com/Etesian-design/messaging): a workspace in the

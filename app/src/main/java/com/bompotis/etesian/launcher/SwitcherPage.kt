@@ -33,6 +33,9 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
 
     /** The open windows; of those only the ones with a task in [only], when the AI workspace is open. */
     private val entries: List<RunningApps.Entry> get() = only.let { o -> if (o == null) listed() else RunningApps.entries.filter { it.taskId in o || it.second?.taskId?.let(o::contains) == true } }
+        .let { all -> filter?.let { q -> OpenMatches.matching(all, q) { it.title } } ?: all }
+    /** What a search that finds open applications alone is for: the cards themselves are its results. */
+    private var filter: String? = null
     /** All but those with a home view of their own ([AppPanes]); a desktop has no such views. */
     private fun listed(): List<RunningApps.Entry> {
         val own = RunningApps.panes.values
@@ -181,6 +184,15 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
         override fun pulled(y: Float, back: Boolean) {
             for (v in listOf(list, empty)) if (back) v.animate().translationY(y).setDuration(180).start() else v.translationY = y
         }
+        override fun filtered(query: String?) {
+            if (query == filter) return
+            filter = query
+            empty.text = if (query == null) "No open applications" else "Nothing open by that name"
+            list.stopScroll()
+            refresh()
+            if (query != null) list.scrollToPosition(0)
+        }
+        override fun openFirst() { entries.firstOrNull()?.let { launch(it) } }
         override val pullable get() = !closeMode && !dragging && !merge.busy && (carousel || !list.canScrollVertically(-1))
         override val editing get() = closeMode
         override val foot get() = if (prompt.visibility == VISIBLE) insets[3] + dp(16f) + prompt.height else 0
@@ -200,7 +212,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
             s.exitModes()
             removeView(s)
             search = null
-            over.covered(false); over.room(0, 0)
+            over.filtered(null); over.covered(false); over.room(0, 0)
         } else s?.reloadSettings()
     }
 
@@ -236,7 +248,8 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
             }
             // N9: holding anywhere on the view (not only on a card) enters edit mode, when apps are open.
             override fun onLongPress(e: MotionEvent) {
-                if (closeMode || merge.busy || dragging || entries.isEmpty()) return
+                // A result's hold is its menu's (the card's own hold shows it).
+                if (closeMode || merge.busy || dragging || entries.isEmpty() || filter != null) return
                 N9Sounds.longPress(list)
                 search?.exitModes()
                 closeMode = true; adapter.notifyItemRangeChanged(0, adapter.itemCount, "mode"); updateClearAll()
@@ -536,16 +549,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
         if (zoom == null || e.taskId < 0 || !SystemTasks.start(e.taskId, zoom(r))) launch(e)
     }
 
-    private fun launch(e: RunningApps.Entry) {
-        val desk = DeskMotion.isDesk(context)
-        val opts = ActivityOptions.makeCustomAnimation(context, R.anim.n9_task_enter, R.anim.n9_hold).toBundle()
-        val restore = if (desk) DeskMotion.still(context) else Platform.restoreOptions?.invoke() ?: opts
-        if (e.taskId >= 0 && SystemTasks.start(e.taskId, restore)) return
-        val intent = context.packageManager.getLaunchIntentForPackage(e.pkg)
-            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED) ?: return
-        runCatching { context.startActivity(intent, if (desk) DeskMotion.open(context) else opts) }
-        RunningApps.touch(context, e.pkg)
-    }
+    private fun launch(e: RunningApps.Entry) = openTask(context, e)
 
     private fun buzz(ms: Long) = runCatching {
         context.getSystemService(android.os.Vibrator::class.java)
@@ -1079,22 +1083,6 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
     }
 
     /** Thumbnail scaled to fill the width and anchored to the top of the window, like N9 cards. */
-    private class TopCropImageView(ctx: Context) : ImageView(ctx) {
-        init { scaleType = ScaleType.MATRIX }
-        override fun setFrame(l: Int, t: Int, r: Int, b: Int): Boolean {
-            val changed = super.setFrame(l, t, r, b)
-            updateMatrix()
-            return changed
-        }
-        fun updateMatrix() {
-            val d = drawable ?: return
-            if (width == 0 || d.intrinsicWidth <= 0) return
-            val s = maxOf(width.toFloat() / d.intrinsicWidth, height.toFloat() / d.intrinsicHeight)
-            // From the top, centred across (a landscape snapshot in a portrait card shows its middle).
-            imageMatrix = Matrix().apply { setScale(s, s); postTranslate((width - d.intrinsicWidth * s) / 2f, 0f) }
-        }
-    }
-
     /** Every card has the screen's own proportions, so snapshots show whole, uncropped. */
     private class CardFrame(ctx: Context) : FrameLayout(ctx) {
         override fun onMeasure(w: Int, h: Int) {
@@ -1176,6 +1164,7 @@ class SwitcherPage(context: Context) : FrameLayout(context), HomePage {
                 }
             })
             card.setOnLongClickListener {
+                if (filter != null) { entries.getOrNull(h.bindingAdapterPosition)?.let { N9Sounds.longPress(card); openAppMenu(context, it) }; return@setOnLongClickListener true }
                 // N9: long-press always enters edit mode (pinning lives in the carousel action row).
                 if (!closeMode) { closeMode = true; notifyItemRangeChanged(0, itemCount, "mode"); updateClearAll() }
                 true

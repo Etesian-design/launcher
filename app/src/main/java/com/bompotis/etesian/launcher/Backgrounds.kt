@@ -37,11 +37,15 @@ object Backgrounds {
     /** Bumped whenever an image changes, so apps reload it. */
     const val SETTING_VERSION = "etesian_bg_version"
 
-    /** Home's wallpaper: 0 as the black screens, 1 one picture panning across the views, 2 one per view. */
+    /** Home's wallpaper: 0 as the black screens, 1 one picture panning across the views, 2 one per view, 3 the phone's own, live ones too. */
     const val SETTING_HOME_MODE = "etesian_home_wallpaper"
     const val HOME_SAME = 0
     const val HOME_SCROLL = 1
     const val HOME_PER_PAGE = 2
+    const val HOME_PHONE = 3
+    /** How much the phone's wallpaper is darkened behind the views, in percent: their words are white. */
+    const val SETTING_HOME_DIM = "etesian_home_phone_dim"
+    fun homeDim(ctx: Context) = choice(ctx, SETTING_HOME_DIM, 30).coerceIn(0, 90)
     const val HOME_SCROLL_KIND = "home_scroll"
     /** The per-view wallpapers, as (kind, label), keyed to the home view ids. */
     val PAGES = listOf("page_widgets" to "Widgets", "page_events" to "Events",

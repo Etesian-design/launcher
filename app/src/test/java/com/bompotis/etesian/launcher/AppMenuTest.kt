@@ -22,6 +22,9 @@ class AppMenuTest {
         assertEquals(fixed, AppMenu.rows(emptyList(), own = true))
     }
 
+    @Test fun amongSearchResultsThereIsNothingToMoveAbout() =
+        assertEquals(listOf(Row.Edit, Row.AddHome, Row.Info), AppMenu.rows(null, own = true, home = true, editHome = false))
+
     @Test fun anApplicationOfAnotherProfileHasNoEdit() {
         assertEquals(listOf(Row.Info, Row.EditHome), AppMenu.rows(null, own = false))
         assertEquals(listOf(Row.Shortcut("a", "A"), Row.Info, Row.EditHome), AppMenu.rows(listOf(Found("a", "A", true, 0)), own = false))

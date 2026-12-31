@@ -395,7 +395,7 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
         val barY = if (top) y0 + 8 * d else y0 + screen.height() - (if (keyboard) 62 else 28) * d
         if (search) {
             ends(c, x0 + 12 * d, barY, x0 + w - 12 * d, 18 * d, 0xFF262626.toInt())
-            text(c, if (Prefs.searchEverything(context)) "Search everything" else "Search applications",
+            text(c, SearchFinds.hint(SearchFinds.chosen(context, tasks = false)),
                 x0 + 22 * d, barY + 12.5f * d, 9f, 0xFF8C8C8C.toInt())
         }
         val gridTop = y0 + (if (search && top) 32 else 12) * d

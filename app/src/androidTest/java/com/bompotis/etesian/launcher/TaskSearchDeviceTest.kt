@@ -20,7 +20,8 @@ import org.junit.runner.RunWith
 class TaskSearchDeviceTest : DeviceKit() {
     private val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
     private val keys = listOf(Prefs.TASKS_SEARCH_ENABLED, Prefs.TASKS_SEARCH_POSITION, Prefs.TASKS_SEARCH_ALWAYS, Prefs.TASKS_SEARCH_KEYBOARD,
-        Prefs.SEARCH_ENABLED, Prefs.SEARCH_POSITION, Prefs.SEARCH_ALWAYS, Prefs.SEARCH_KEYBOARD)
+        Prefs.SEARCH_ENABLED, Prefs.SEARCH_POSITION, Prefs.SEARCH_ALWAYS, Prefs.SEARCH_KEYBOARD) +
+        SearchFinds.ALL.flatMap { f -> listOf(SearchFinds.key(f.id, true), SearchFinds.key(f.id, false)) }
     private lateinit var before: Map<String, Any?>
 
     @Before fun keep() {
@@ -36,7 +37,7 @@ class TaskSearchDeviceTest : DeviceKit() {
 
     private fun set(vararg kv: Pair<String, Any>) {
         prefs.edit().apply { for ((k, v) in kv) if (v is Boolean) putBoolean(k, v) else putString(k, v as String) }.commit()
-        home?.let { h -> main { h.field<SwitcherPage>("switcher").reloadSettings() }; settle() }
+        home?.let { h -> main { h.field<SwitcherPage>("switcher").reloadSettings(); h.field<AppsPage>("apps").reloadSettings() }; settle() }
     }
     private fun tasks() = home!!.field<SwitcherPage>("switcher")
     private fun search(): AppsPage? = tasks().field("search")
@@ -140,5 +141,55 @@ class TaskSearchDeviceTest : DeviceKit() {
         main { assertTrue(apps.exitModes()) }; settle()
         assertEquals(View.GONE, field.visibility)
         assertTrue("the grid is back", main { apps.field<RecyclerView>("list").childCount } > 4)
+    }
+
+    private fun only(tasks: Boolean, vararg ids: String) =
+        set(*SearchFinds.ALL.map { SearchFinds.key(it.id, tasks) to (it.id in ids) }.toTypedArray())
+
+    /** Only the open applications: the cards themselves are what is searched. */
+    @Test fun aSearchOfOpenApplicationsOnlyFiltersTheCards() {
+        set(Prefs.TASKS_SEARCH_ENABLED to true, Prefs.TASKS_SEARCH_ALWAYS to true, Prefs.TASKS_SEARCH_KEYBOARD to false)
+        only(true, SearchFinds.OPEN)
+        open()
+        assertEquals(2, main { cards().childCount })
+        type("chro"); shot("tasks_filter")
+        assertEquals(1, main { cards().childCount })
+        assertEquals(1f, main { cards().alpha }, 0f)
+        type("zzz"); shot("tasks_filter_none")
+        assertEquals(0, main { cards().childCount })
+        assertTrue(onScreen("Nothing open by that name"))
+        type("")
+        assertEquals(2, main { cards().childCount })
+        type("chro"); hold(middle(main { cards().getChildAt(0) })); shot("tasks_filter_menu")
+        assertTrue(onScreen("App info") && onScreen("Close"))
+    }
+
+    /** With the rest: open applications lie under the results, and a hold on one is its menu. */
+    @Test fun openApplicationsAreAtTheBottomOfTheApplicationsSearch() {
+        set(Prefs.SEARCH_ENABLED to true, Prefs.SEARCH_ALWAYS to true, Prefs.SEARCH_KEYBOARD to false)
+        open()
+        val apps = start(HomeActivity.PAGE_APPS).field<AppsPage>("apps")
+        val field: EditText = apps.field("searchBar")
+        tap(middle(field)); main { field.setText("chro") }; settle(); shot("apps_open_matches")
+        val strip: OpenMatches = apps.field("openRow")
+        assertEquals(View.VISIBLE, strip.visibility)
+        assertTrue("under the results", top(strip) >= bottom(apps.field<RecyclerView>("list")) - 1)
+        assertTrue(bottom(strip) <= apps.height)
+        hold(middle(main { views(strip).first { it.isLongClickable } })); shot("apps_open_menu")
+        assertTrue(onScreen("Close"))
+        inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); settle()
+        only(false, SearchFinds.APPS)
+        main { field.setText("") }; main { field.setText("chro") }; settle()
+        assertEquals(View.GONE, strip.visibility)
+    }
+
+    /** A hold on an application found opens what can be done with it. */
+    @Test fun aHoldOnAFoundApplicationIsItsMenu() {
+        set(Prefs.SEARCH_ENABLED to true, Prefs.SEARCH_ALWAYS to true, Prefs.SEARCH_KEYBOARD to false)
+        only(false, SearchFinds.APPS)
+        val apps = start(HomeActivity.PAGE_APPS).field<AppsPage>("apps")
+        tap(middle(apps.field<EditText>("searchBar"))); main { apps.field<EditText>("searchBar").setText("sett") }; settle()
+        hold(middle(main { apps.field<RecyclerView>("list").getChildAt(0) })); shot("apps_found_menu")
+        for (row in listOf("Edit", "App info", "Hide")) assertTrue(row, onScreen(row))
     }
 }

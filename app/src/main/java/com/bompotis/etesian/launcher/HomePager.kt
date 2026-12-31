@@ -48,6 +48,24 @@ class HomePager(context: Context) : FrameLayout(context) {
     /** ...or one per view, in view order (null: that view stays black). */
     var perPage: List<android.graphics.Bitmap?> = emptyList()
         set(v) { field = v; invalidate() }
+    /** The phone's wallpaper shows behind the views: it pans with them, and hears of taps on nothing (live ones answer them). */
+    var phoneWallpaper = false
+        set(v) { field = v; if (v) panWallpaper() }
+    private val wallpapers by lazy { android.app.WallpaperManager.getInstance(context) }
+    private fun panWallpaper() {
+        val token = windowToken ?: return
+        val n = count.toFloat()
+        runCatching {
+            wallpapers.setWallpaperOffsetSteps(if (n > 1f) 1f / (n - 1f) else 1f, 1f)
+            wallpapers.setWallpaperOffsets(token, pan(n), 0.5f)
+        }
+    }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); if (phoneWallpaper) panWallpaper() }
+    /** Left to right across the views, 0 to 1; from the last view round to the first it pans back. */
+    private fun pan(n: Float): Float {
+        val p = ((offset % n) + n) % n
+        return (if (n <= 1f) 0.5f else if (p <= n - 1f) p / (n - 1f) else n - p).coerceIn(0f, 1f)
+    }
     private val wallPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val src = android.graphics.Rect()
     private val dst = android.graphics.RectF()
@@ -96,6 +114,7 @@ class HomePager(context: Context) : FrameLayout(context) {
             c.visibility = if (abs(d) < 1f) VISIBLE else INVISIBLE
         }
         invalidate()
+        if (phoneWallpaper) panWallpaper()
         onMoved?.invoke(offset)
     }
 
@@ -106,6 +125,29 @@ class HomePager(context: Context) : FrameLayout(context) {
         offset = bound(if (settled) Math.floorMod(position.roundToInt(), count).toFloat() else position)
         applyOffsets()
         if (settled) onPageSettled?.invoke(currentPage)
+    }
+
+    private var tapX = 0f
+    private var tapY = 0f
+    /** A tap where a view has nothing to press is the wallpaper's: the lists would keep it to themselves. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (phoneWallpaper) when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { tapX = ev.x; tapY = ev.y }
+            MotionEvent.ACTION_UP -> if (abs(ev.x - tapX) < slop && abs(ev.y - tapY) < slop && !dragging && anim?.isRunning != true &&
+                ev.eventTime - ev.downTime < ViewConfiguration.getLongPressTimeout() && !pressable(this, ev.x, ev.y))
+                runCatching { wallpapers.sendWallpaperCommand(windowToken, android.app.WallpaperManager.COMMAND_TAP, ev.rawX.toInt(), ev.rawY.toInt(), 0, null) }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+    /** Something to press at a point of [v]; a view as tall as the page itself is no button, whatever it hears. */
+    private fun pressable(v: android.view.View, x: Float, y: Float): Boolean {
+        if (v !== this && v.isClickable && v.height < height * 0.6f) return true
+        if (v !is android.view.ViewGroup) return false
+        return (0 until v.childCount).any { i ->
+            val c = v.getChildAt(i)
+            val cx = x + v.scrollX - c.x; val cy = y + v.scrollY - c.y
+            c.visibility == VISIBLE && cx >= 0 && cy >= 0 && cx < c.width && cy < c.height && pressable(c, cx, cy)
+        }
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -216,10 +258,7 @@ class HomePager(context: Context) : FrameLayout(context) {
             // Cover the screen with room to pan: a third wider than it.
             val scale = max(h / b.height, w * PAN_WIDTH / b.width)
             val dw = b.width * scale; val dh = b.height * scale
-            val n = count.toFloat()
-            val p = ((offset % n) + n) % n
-            // Left to right across the views; from the last view round to the first it pans back.
-            val pan = if (n <= 1f) 0.5f else if (p <= n - 1f) p / (n - 1f) else n - p
+            val pan = pan(count.toFloat())
             dst.set(-(dw - w) * pan, (h - dh) / 2f, -(dw - w) * pan + dw, (h - dh) / 2f + dh)
             canvas.drawBitmap(b, null, dst, wallPaint)
             return

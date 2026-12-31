@@ -71,7 +71,23 @@ object Glance {
 
     /** A search result from Glance: [section] is its heading ("Contacts", "Messages"...). */
     class Result(val kind: String, val section: String, val title: String, val subtitle: String, val pkg: String,
-                 val time: Long, val open: String)
+                 val time: Long, val open: String,
+                 /** As Glance gave it: what it goes by when asked what can be done with the result ([actions]). */
+                 val all: Bundle = Bundle.EMPTY)
+
+    /** One thing to do with a result: words to copy, or something of Glance's to [open]. [changes]: the results after it are others. */
+    class Action(val title: String, val subtitle: String, val copy: String, val open: String, val changes: Boolean)
+
+    /** What a hold on [r] offers. An older Glance does not say: then to open it, and its words. Off the main thread. */
+    fun actions(ctx: Context, r: Result): List<Action> {
+        val out = if (!available(ctx) || r.all.isEmpty) null
+            else runCatching { ctx.contentResolver.call(ROOT, "actions", null, r.all) }.getOrNull()
+        @Suppress("DEPRECATION")
+        val said = out?.getParcelableArrayList<Bundle>("actions") ?: return listOfNotNull(
+            Action("Open", "", "", r.open, false), Action("Copy", "", r.subtitle.ifEmpty { r.title }, "", false))
+        return said.map { a -> Action(a.getString("title").orEmpty(), a.getString("subtitle").orEmpty(), a.getString("copy").orEmpty(),
+            a.getString("open").orEmpty(), a.getBoolean("changes")) }
+    }
 
     fun installed(ctx: Context) = runCatching { ctx.packageManager.getPackageInfo(PACKAGE, 0); true }.getOrDefault(false)
 
@@ -115,7 +131,7 @@ object Glance {
     class Answer(val results: List<Result>, val all: Boolean)
 
     /** The sources the launcher asks for one by one, in the order their sections show (applications are its own). */
-    val KINDS = listOf("CONTACT", "MESSAGE", "NOTIFICATION", "SHORTCUT", "SETTING", "FILE", "NEWS", "WEB")
+    val KINDS = listOf("CONTACT", "MESSAGE", "NOTIFICATION", "SHORTCUT", "SETTING", "FILE", "NEWS", "STORE", "WEB")
 
     private fun results(out: Bundle, apps: Boolean): List<Result> {
         @Suppress("DEPRECATION")
@@ -125,7 +141,7 @@ object Glance {
             s.getParcelableArrayList<Bundle>("results").orEmpty().map { r ->
                 Result(r.getString("kind").orEmpty(), s.getString("title").orEmpty(), r.getString("title").orEmpty(),
                     r.getString("subtitle").orEmpty(), r.getString("pkg").orEmpty(), r.getLong("time"),
-                    r.getString("open").orEmpty())
+                    r.getString("open").orEmpty(), r)
             }
         }
     }

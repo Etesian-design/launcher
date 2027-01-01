@@ -80,10 +80,10 @@ class WindowDrag(
     private var shadowAnimator: ValueAnimator? = null
     /** False when SystemUI isn't connected: then letting go just switches views, unanimated. */
     private var running = false
-    /** The display's corner radius in px (0 on square screens). */
-    private val cornerRadius: Float = ctx.getSystemService(android.hardware.display.DisplayManager::class.java)
+    /** The display's corner radius in px; never less than the 9 dp SystemUI's EtesianScreenFrame rounds applications by (square screens). */
+    private val cornerRadius: Float = maxOf(9f * ctx.resources.displayMetrics.density, ctx.getSystemService(android.hardware.display.DisplayManager::class.java)
         ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
-        ?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat() ?: 0f
+        ?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat() ?: 0f)
 
     /** Which way the row moves on: -1 to the view before, 1 to the one after, 0 not at all. */
     private var side = if (closing) 0 else when (edge) { Edge.LEFT -> -1; Edge.RIGHT -> 1; else -> 0 }

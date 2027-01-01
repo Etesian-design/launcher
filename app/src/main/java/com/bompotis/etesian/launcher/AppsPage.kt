@@ -420,14 +420,44 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
         setOnFocusChangeListener { _, has -> if (has && searchAlways && !searching) openSearch() }
         setOnEditorActionListener { _, action, event ->
             val go = action == EditorInfo.IME_ACTION_GO || event?.keyCode == KeyEvent.KEYCODE_ENTER
-            if (go) {
-                val first = shown.firstOrNull() as? GridEntry.App
-                if (first != null) list.findViewHolderForAdapterPosition(0)?.itemView?.let { launch(first.app, it) }
-                else if (cardsAlone && query.isNotEmpty()) over?.openFirst()
-                else openFound.firstOrNull()?.takeIf { query.isNotEmpty() }?.let { openTask(context, it); closeSearch() }
-            }
+            if (go && (event == null || event.action == KeyEvent.ACTION_DOWN) && query.isNotEmpty()) enter()
             go
         }
+    }
+
+    /** Enter was pressed and waits for the results of what was just typed. */
+    private var entered = false
+    private var typedAt = 0L
+    /** Glance's sources that have not answered this query yet. */
+    private var awaited = 0
+    private val openTop = Runnable { openTop() }
+
+    /**
+     * Enter opens the top result, whatever it is: an application, else the first of Glance's (a contact, a message, a shortcut,
+     * the web), else an open application. Typed faster than Glance answers, it waits a moment, so that what is on the phone
+     * comes before the web and a slow source holds nothing up.
+     */
+    private fun enter() {
+        entered = true
+        openTop()
+    }
+
+    private fun openTop() {
+        if (!entered || !searching) return
+        removeCallbacks(openTop)
+        (shown.firstOrNull() as? GridEntry.App)?.let { first ->
+            entered = false
+            return launch(first.app, list.findViewHolderForAdapterPosition(0)?.itemView ?: list)
+        }
+        if (cardsAlone) { entered = false; over?.openFirst(); return }
+        val wait = ENTER_WAIT_MS - (android.os.SystemClock.uptimeMillis() - typedAt)
+        if (awaited > 0 && wait > 0) { postDelayed(openTop, wait); return }
+        // not a row that asks the user to allow more
+        val top = everything.firstOrNull { it is Glance.Result && !it.all.getBoolean("asks") } as? Glance.Result
+        if (top != null) { entered = false; if (Glance.open(context, top.open)) closeSearch(); return }
+        if (awaited > 0) return   // the next answer comes back here
+        entered = false
+        openFound.firstOrNull()?.let { openTask(context, it); closeSearch() }
     }
 
     private val touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
@@ -905,6 +935,7 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
 
     private fun filter(q: String) {
         query = q.trim()
+        entered = false; typedAt = android.os.SystemClock.uptimeMillis(); removeCallbacks(openTop)
         val n = normalize(query)
         val hidden = if (SearchFinds.HIDDEN in finds) hiddenApps.map { GridEntry.App(it) } else emptyList()
         filtered = if (SearchFinds.APPS !in finds) emptyList() else (items.flatMap { e -> if (e is GridEntry.Folder) e.apps.map { GridEntry.App(it) } else listOf(e) } + hidden)
@@ -926,7 +957,9 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
     private fun searchEverything(q: String) {
         val seq = ++everythingSeq
         val kinds = SearchFinds.kinds(finds)
+        awaited = 0
         if (q.isEmpty() || kinds.isEmpty()) return
+        awaited = kinds.size
         val ctx = context.applicationContext
         postDelayed({
             if (seq != everythingSeq) return@postDelayed
@@ -937,7 +970,7 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
             fun show() {
                 everything = buildList {
                     var section = ""
-                    kinds.flatMap { got[it].orEmpty() }.forEach { r ->
+                    Glance.inOrder(kinds.map { got[it].orEmpty() }).forEach { r ->
                         if (r.section != section) { section = r.section; add(GlanceHeading(section)) }
                         add(r)
                     }
@@ -954,7 +987,9 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
                         // An older Glance answers every source each time: that one answer is the whole list.
                         if (answer.all) { if (got.isNotEmpty()) return@post; kinds.forEach { got[it] = emptyList() }; got[kind] = answer.results.filter { it.kind in kinds || it.kind !in Glance.KINDS } }
                         else got[kind] = answer.results
+                        awaited = if (answer.all) 0 else awaited - 1
                         show()
+                        openTop()
                         // Read by the device test glance_search_fast.
                         android.util.Log.d("EtesianSearch", "$kind ${answer.results.size} after ${android.os.SystemClock.uptimeMillis() - t0}ms")
                     }
@@ -1372,6 +1407,8 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
         const val FOLDER_MS = 260L
         /** How long an application is held over a folder before it goes in, as on the N9. */
         const val INTO_FOLDER_MS = 500L
+        /** How long after the last letter Enter waits for Glance's results from the phone, which come before the web's. */
+        const val ENTER_WAIT_MS = 400L
         const val DRAG_SCALE = 1.15f
     }
 }

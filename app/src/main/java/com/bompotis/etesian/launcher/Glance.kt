@@ -133,6 +133,13 @@ object Glance {
     /** The sources the launcher asks for one by one, in the order their sections show (applications are its own). */
     val KINDS = listOf("CONTACT", "MESSAGE", "NOTIFICATION", "SHORTCUT", "SETTING", "FILE", "NEWS", "STORE", "WEB")
 
+    /** The answers of several sources as one list. Only ways to search another store, and no app of one: after the web, as in Glance. */
+    fun inOrder(answers: List<List<Result>>): List<Result> {
+        fun elsewhere(r: Result) = r.kind == "STORE" && r.all.getBundle("about")?.containsKey("app") != true
+        val (last, first) = answers.filter { it.isNotEmpty() }.partition { it.all(::elsewhere) }
+        return (first + last).flatten()
+    }
+
     private fun results(out: Bundle, apps: Boolean): List<Result> {
         @Suppress("DEPRECATION")
         val sections = out.getParcelableArrayList<Bundle>("sections").orEmpty()

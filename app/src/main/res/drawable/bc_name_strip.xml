@@ -1,3 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"><solid android:color="#A6000000"/>
-    <corners android:bottomLeftRadius="6dp" android:bottomRightRadius="6dp"/></shape>
+<!-- The name on Belle's web and contact shortcuts (belle-ref6): see-through black with a lighter lip along its foot. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><solid android:color="#B2060607"/></shape></item>
+    <item android:height="9dp" android:gravity="bottom|fill_horizontal" android:drawable="@drawable/bc_strip_lip"/>
+</layer-list>

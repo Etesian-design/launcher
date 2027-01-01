@@ -6,13 +6,13 @@
     android:id="@+id/bc_root" android:layout_width="match_parent" android:layout_height="match_parent">
     <FrameLayout android:id="@+id/bc_face" android:layout_width="220dp" android:layout_height="220dp" android:layout_gravity="center">
         <AnalogClock android:id="@+id/bc_clock" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:dial="@drawable/bc_square_dial" android:hand_hour="@drawable/bc_hand_hour_l" android:hand_minute="@drawable/bc_hand_minute_l"
+            android:dial="@drawable/bc_big_dial" android:hand_hour="@drawable/bc_hand_hour_l" android:hand_minute="@drawable/bc_hand_minute_l"
             android:hand_second="@drawable/bc_hand_second"/>
         <TextClock android:id="@+id/bc_day" android:layout_width="44dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical|start"
             android:layout_marginStart="18dp" android:format12Hour="EEE" android:format24Hour="EEE" android:gravity="center"
-            android:textColor="#FFB4B5B9" android:textSize="15sp" android:fontFamily="etesian-text"/>
+            android:textColor="#FFC8C8C8" android:textSize="15sp" android:fontFamily="etesian-text"/>
         <TextClock android:id="@+id/bc_date" android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center_vertical|end"
             android:layout_marginEnd="30dp" android:background="@drawable/bc_date_box" android:format12Hour="d" android:format24Hour="d"
-            android:gravity="center" android:textColor="#FFD6D6D6" android:textSize="15sp" android:fontFamily="etesian-text"/>
+            android:gravity="center" android:textColor="#FFF4F4F4" android:textSize="15sp" android:fontFamily="etesian-text"/>
     </FrameLayout>
 </FrameLayout>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The end of the Belle agenda's list: "No events" on an empty day, then the light "Create new event" button. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical"
+    android:paddingTop="11dp" android:paddingBottom="12dp">
+    <TextView android:id="@+id/bc_none" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingTop="14dp" android:paddingBottom="22dp"
+        android:text="No events" android:textColor="#FF6E6E73" android:textSize="17sp" android:fontFamily="etesian-text"/>
+    <TextView android:id="@+id/bc_create" android:layout_width="wrap_content" android:layout_height="42dp" android:minWidth="216dp"
+        android:background="@drawable/bc_pill_btn" android:drawableStart="@drawable/bc_glyph_plus_light" android:drawablePadding="14dp" android:gravity="center"
+        android:paddingStart="14dp" android:paddingEnd="24dp" android:text="Create new event" android:textColor="#FF222222" android:textSize="18sp" android:fontFamily="etesian-text"/>
+</LinearLayout>

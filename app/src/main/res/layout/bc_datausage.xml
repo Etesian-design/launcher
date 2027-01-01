@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Belle data tracker (the 701's data meter): a squircle ringed by twelve blue segments round a dark squircle. -->
+<!-- Belle data tracker (belle-ref9): a solid blue squircle ring round a dark one, the amount thin, "MB USED" under it. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/bc_root" android:layout_width="match_parent" android:layout_height="match_parent">
     <ImageView android:id="@+id/bc_ring" android:layout_width="78dp" android:layout_height="78dp" android:layout_gravity="center"/>
@@ -7,8 +7,8 @@
         android:gravity="center_horizontal" android:orientation="vertical">
         <TextView android:id="@+id/bc_amount" android:layout_width="56dp" android:layout_height="30dp" android:gravity="center"
             android:autoSizeTextType="uniform" android:autoSizeMinTextSize="12sp" android:autoSizeMaxTextSize="29sp" android:includeFontPadding="false"
-            android:textColor="#FFF0EFF0" android:textStyle="bold" android:shadowColor="#FF000000" android:shadowDy="1" android:shadowRadius="1" android:fontFamily="etesian-text"/>
+            android:textColor="#FFF0EFF0" android:textFontWeight="300" android:fontFamily="etesian-text"/>
         <TextView android:id="@+id/bc_unit" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textColor="#FFF0EFF0" android:textSize="21sp" android:includeFontPadding="false" android:textStyle="bold" android:shadowColor="#FF000000" android:shadowDy="1" android:shadowRadius="1" android:fontFamily="etesian-text"/>
+            android:textColor="#FFE4E4E4" android:textSize="9.5dp" android:includeFontPadding="false" android:fontFamily="etesian-text"/>
     </LinearLayout>
 </FrameLayout>

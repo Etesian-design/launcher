@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient android:angle="270" android:startColor="#FF3A3B3F" android:endColor="#FF121214"/>
-    <corners android:bottomLeftRadius="12dp" android:bottomRightRadius="12dp"/></shape>
+<!-- The black bar under Belle's Notes, with a lit lip along its foot. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><gradient android:angle="270" android:startColor="#FF17140F" android:centerColor="#FF161817" android:endColor="#FF121413"/><corners android:bottomLeftRadius="14dp" android:bottomRightRadius="14dp"/></shape></item>
+    <item android:left="8dp" android:right="8dp" android:bottom="3dp" android:height="11dp" android:gravity="bottom"><shape><gradient android:angle="270" android:startColor="#FF232524" android:endColor="#FF2C2C2C"/><corners android:topLeftRadius="3dp" android:topRightRadius="3dp" android:bottomLeftRadius="11dp" android:bottomRightRadius="11dp"/></shape></item>
+</layer-list>

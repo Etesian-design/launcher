@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Belle RSS widget header (belle-ref8.jpg): orange gradient. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient android:angle="270" android:startColor="#FFF7A13A" android:endColor="#FFE5620F"/>
-    <corners android:topLeftRadius="10dp" android:topRightRadius="10dp"/></shape>
+<!-- Belle RSS header (belle-ref8): amber to red. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><gradient android:angle="270" android:startColor="#FFE9A02A" android:centerColor="#FFEC7422" android:endColor="#FFEB4923"/><corners android:topLeftRadius="8dp" android:topRightRadius="8dp"/></shape></item>
+    <item android:left="7dp" android:right="7dp" android:height="1dp" android:gravity="top"><shape><solid android:color="#40FFFFFF"/></shape></item>
+</layer-list>

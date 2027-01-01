@@ -15,10 +15,8 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.drawable.Icon
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -94,13 +92,14 @@ object BelleClassic2 {
      * Where the day name and date sit inside an analog face, as fractions of its side: the day's
      * centre (x, y; x < 0 for none), the date's centre x and size.
      */
-    class Face(val dayX: Float, val dayY: Float, val dateX: Float, val dateSize: Float, val text: Float)
+    class Face(val dayX: Float, val dayY: Float, val dateX: Float, val dateSize: Float, val text: Float, val dayText: Float = text)
 
-    /** The squircle clocks (belle-ref10.jpg, belle-ref4.jpg). */
-    /** The glyph colour on a Belle toggle cap that is off (BelleCap.vue). */
-    const val CAP_OFF = 0xFF2E343D.toInt()
-    /** A lit glyph on a cap that is on: Belle blue (belle-ref4). */
-    const val CAP_ON = 0xFF3C8FE6.toInt()
+    /** A cap's glyph: light grey, cut into the metal, when off (belle-ref9); blue when on. */
+    const val CAP_OFF = 0xFFBDC1C4.toInt()
+    const val CAP_ON = 0xFF3A76C4.toInt()
+    /** The same on the switches row's dark caps (belle-ref4). */
+    const val DARK_CAP_OFF = 0xFF646464.toInt()
+    const val DARK_CAP_ON = 0xFF4C88C2.toInt()
 
     /**
      * Moves a cap's glyph with the cap (bc_toggle_*, bc_sw_*, a 72 × 82 face): the cap sits up when on, so the glyph rises
@@ -115,10 +114,34 @@ object BelleClassic2 {
         }
     }
 
-    /** The squircle dial: the date window at 3 o'clock is 26 of 126, centred at 92 (the 701's clock art). */
-    val SQUIRCLE = Face(0.245f, 0.5f, 0.73f, 0.206f, 0.09f)
-    /** The gear clock (belle-ref11.jpg): the day low on the left, a round date at 3 o'clock. */
-    val GEARS = Face(0.30f, 0.71f, 0.86f, 0.11f, 0.058f)
+    /** The small dial (belle-ref2): the date in a dark well before 3 o'clock. */
+    val SMALL = Face(-1f, 0.5f, 0.73f, 0.198f, 0.099f)
+    /** The big dial (belle-ref10): the day at the left, the date in a small squircle before 3 o'clock. */
+    val BIG = Face(0.21f, 0.5f, 0.794f, 0.127f, 0.083f, 0.075f)
+    /** The gear clock (belle-ref11.jpg): the day in the dial's well low on the left, the date in its square at 3 o'clock. */
+    val GEARS = Face(0.305f, 0.72f, 0.883f, 0.14f, 0.068f)
+
+    /**
+     * A face that keeps the original's shape (the flip and digital clocks): [w] × [h] of the original's own units, as large as the
+     * widget allows; [place] puts a text on it in those units.
+     */
+    class Board(awm: AppWidgetManager, id: Int, private val v: RemoteViews, w: Float, h: Float) {
+        private val dip = android.util.TypedValue.COMPLEX_UNIT_DIP
+        private val k: Float
+        init {
+            val o = awm.getAppWidgetOptions(id)
+            val aw = (o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 320) - 4
+            val ah = (o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).takeIf { it > 0 } ?: 150) - 4
+            k = min(aw / w, ah / h).coerceAtLeast(0.3f)
+            v.setViewLayoutWidth(R.id.bc_face, w * k, dip); v.setViewLayoutHeight(R.id.bc_face, h * k, dip)
+        }
+
+        fun place(view: Int, x: Float, y: Float, w: Float, h: Float, text: Float) {
+            v.setViewLayoutWidth(view, w * k, dip); v.setViewLayoutHeight(view, h * k, dip)
+            v.setViewLayoutMargin(view, RemoteViews.MARGIN_START, x * k, dip); v.setViewLayoutMargin(view, RemoteViews.MARGIN_TOP, y * k, dip)
+            v.setTextViewTextSize(view, dip, text * k)
+        }
+    }
 
     /**
      * Sizes an analog face to its widget and places the day and date inside it. AnalogClock only
@@ -139,18 +162,18 @@ object BelleClassic2 {
         v.setViewLayoutMargin(R.id.bc_date, RemoteViews.MARGIN_END, side * (1 - face.dateX) - date / 2, dip)
         v.setTextViewTextSize(R.id.bc_date, dip, side * face.text)
         if (!day) return
-        val textSize = side * face.text
-        // The gear clock's day is top-anchored and sits in a round bubble as large as the date's (belle-ref11), centred on dayX, dayY;
+        val textSize = side * face.dayText
+        // The gear clock's day is top-anchored, centred on the dial's well at dayX, dayY;
         // a centred day (dayY 0.5) is plain text.
         val bubble = face.dayY != 0.5f
-        val dayW = if (bubble) date else side * 0.26f
+        val dayW = side * 0.26f
         v.setViewLayoutWidth(R.id.bc_day, dayW, dip)
         v.setViewLayoutMargin(R.id.bc_day, RemoteViews.MARGIN_START, side * face.dayX - dayW / 2, dip)
         if (bubble) {
             v.setViewLayoutHeight(R.id.bc_day, date, dip)
             v.setViewLayoutMargin(R.id.bc_day, RemoteViews.MARGIN_TOP, side * face.dayY - date / 2, dip)
         }
-        v.setTextViewTextSize(R.id.bc_day, dip, if (bubble) textSize * 0.78f else textSize)
+        v.setTextViewTextSize(R.id.bc_day, dip, textSize)
     }
 }
 
@@ -270,18 +293,18 @@ class BelleSwitch1Widget : AppWidgetProvider() {
             val on = runCatching { k.on(ctx) }.getOrDefault(false)
             v.setInt(R.id.bc_face, "setBackgroundResource", if (on) R.drawable.bc_sw_on else R.drawable.bc_sw_off)
             if (k.word != null) {
-                v.setViewVisibility(R.id.bc_word, View.VISIBLE); v.setViewVisibility(R.id.bc_glyph, View.GONE)
+                v.setViewVisibility(R.id.bc_word, View.VISIBLE); v.setViewVisibility(R.id.bc_glyph, View.GONE); v.setViewVisibility(R.id.bc_glyph_cut, View.GONE)
                 v.setTextViewText(R.id.bc_word, k.word)
-                v.setTextViewTextSize(R.id.bc_word, TypedValue.COMPLEX_UNIT_SP, if (k.word.length <= 3) 24f else 15f)
+                v.setTextViewTextSize(R.id.bc_word, TypedValue.COMPLEX_UNIT_DIP, if (k.word.length <= 3) 25f else 16f)
                 v.setTextColor(R.id.bc_word, if (on) BelleClassic2.CAP_ON else BelleClassic2.CAP_OFF)
             } else {
                 v.setViewVisibility(R.id.bc_word, View.GONE); v.setViewVisibility(R.id.bc_glyph, View.VISIBLE)
-                v.setImageViewResource(R.id.bc_glyph, k.glyph)
-                // Belle: lit blue when on, embossed grey when off.
+                v.setViewVisibility(R.id.bc_glyph_cut, View.VISIBLE)
+                v.setImageViewResource(R.id.bc_glyph, k.glyph); v.setImageViewResource(R.id.bc_glyph_cut, k.glyph)
                 v.setInt(R.id.bc_glyph, "setColorFilter", if (on) BelleClassic2.CAP_ON else BelleClassic2.CAP_OFF)
             }
             // the glyph rides on the cap: up when on, pressed down when off
-            BelleClassic2.capGlyph(v, intArrayOf(R.id.bc_glyph, R.id.bc_word), on, 82f)
+            BelleClassic2.capGlyph(v, intArrayOf(R.id.bc_glyph, R.id.bc_glyph_cut, R.id.bc_word), on, 82f)
             v.setContentDescription(R.id.bc_root, "${k.label} ${if (on) "on" else "off"}")
             v.setOnClickPendingIntent(R.id.bc_root, BelleClassic.broadcast(ctx, BelleSwitch1Widget::class.java, k.what, 7000 + id))
             awm.updateAppWidget(id, v)
@@ -337,9 +360,9 @@ class BelleDataUsageWidget : AppWidgetProvider() {
                 val used = monthBytes(ctx)
                 val mb = used / 1_000_000.0
                 val v = RemoteViews(ctx.packageName, R.layout.bc_datausage)
-                v.setImageViewBitmap(R.id.bc_ring, ring(ctx, min(1.0, mb / 1000.0).toFloat()))
+                v.setImageViewBitmap(R.id.bc_ring, ring(ctx))
                 v.setTextViewText(R.id.bc_amount, if (mb < 1000) String.format("%.1f", mb) else String.format("%.1f", mb / 1000))
-                v.setTextViewText(R.id.bc_unit, if (mb < 1000) "MB" else "GB")
+                v.setTextViewText(R.id.bc_unit, if (mb < 1000) "MB USED" else "GB USED")
                 v.setOnClickPendingIntent(R.id.bc_root, BelleWidgets.activity(ctx, 60,
                     Intent(Settings.ACTION_DATA_USAGE_SETTINGS)))
                 AppWidgetManager.getInstance(ctx).updateAppWidget(ids, v)
@@ -355,32 +378,17 @@ class BelleDataUsageWidget : AppWidgetProvider() {
             b.rxBytes + b.txBytes
         }.getOrDefault(0L)
 
-        /** The 701's data meter: a squircle ringed by twelve #27AAE1 segments from 12 o'clock (the used share brighter), round a
-         *  dark squircle that carries the amount. */
-        private fun ring(ctx: Context, f: Float): Bitmap {
-            // the 701's mobiletrackewidgeticon on its 80 unit face: ring band 8.5 deep, the inner squircle 62 across
-            val px = ctx.dp(78f); val s = px.toFloat(); val u = s / 80f
+        /** Belle's data meter (belle-ref9): a solid blue squircle ring, a tenth of it wide, round a dark squircle with the amount. */
+        private fun ring(ctx: Context): Bitmap {
+            val px = ctx.dp(78f); val s = px.toFloat(); val u = s / 78f
             val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp)
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            val outer = squircle(0f, 0f, s, 2.7)
-            p.shader = LinearGradient(0f, 0f, 0f, s, 0xFF58595B.toInt(), 0xFF000000.toInt(), Shader.TileMode.CLAMP)
-            c.drawPath(outer, p); p.shader = null
-            c.save(); c.clipPath(outer)
-            val sweep = RectF(-s, -s, 2 * s, 2 * s)
-            p.color = 0x4C27AAE1; c.drawArc(sweep, -90f, 360f, true, p)
-            p.color = 0xB227AAE1.toInt(); c.drawArc(sweep, -90f, 360f * f.coerceIn(0f, 1f), true, p)
-            p.style = Paint.Style.STROKE; p.strokeWidth = u * 0.5f
-            for (k in 0 until 12) {
-                val a = Math.toRadians(k * 30.0); val dx = kotlin.math.sin(a).toFloat(); val dy = -kotlin.math.cos(a).toFloat()
-                p.color = 0x26000000; c.drawLine(s / 2, s / 2, s / 2 + s * dx, s / 2 + s * dy, p)
-                p.color = 0x26FFFFFF; c.drawLine(s / 2 + u * 0.5f, s / 2 + u * 0.5f, s / 2 + u * 0.5f + s * dx, s / 2 + u * 0.5f + s * dy, p)
-            }
-            c.restore()
-            p.style = Paint.Style.FILL; p.color = 0xFF575756.toInt()
-            c.drawPath(squircle(8.5f * u, 8.5f * u, 63f * u, 2.7), p)
-            p.shader = LinearGradient(0f, 9f * u, 0f, 71f * u, 0xFF58595B.toInt(), 0xFF000000.toInt(), Shader.TileMode.CLAMP)
-            c.drawPath(squircle(9f * u, 9f * u, 62f * u, 2.7), p)
+            p.color = 0xFF275C98.toInt(); c.drawPath(squircle(2f * u, 2f * u, 74f * u, 3.2), p)
+            p.color = 0xFF27AAE0.toInt(); c.drawPath(squircle(4f * u, 4f * u, 70f * u, 3.2), p)
+            p.color = 0xFF0E3A50.toInt(); c.drawPath(squircle(9.5f * u, 9.5f * u, 59f * u, 3.2), p)
+            p.shader = LinearGradient(0f, 10f * u, 0f, 68f * u, intArrayOf(0xFF444645.toInt(), 0xFF282A29.toInt(), 0xFF171918.toInt()), null, Shader.TileMode.CLAMP)
+            c.drawPath(squircle(10f * u, 10f * u, 58f * u, 3.2), p)
             return bmp
         }
 
@@ -515,7 +523,7 @@ class BelleStackMailWidget : AppWidgetProvider() {
                 v.setTextViewText(R.id.bc_time, BelleMailWidget.time(ctx, m.time))
             }
             v.setTextViewText(R.id.bc_position, if (n > 0) "${i + 1} of $n" else "")
-            v.setInt(R.id.bc_up, "setColorFilter", if (i > 0) 0xFFFFFFFF.toInt() else 0xFF6A6B70.toInt())
+            v.setInt(R.id.bc_up, "setColorFilter", if (i > 0) 0xFFFFFFFF.toInt() else 0xFF8A8A8A.toInt())
             v.setInt(R.id.bc_down, "setColorFilter", if (i < n - 1) 0xFFFFFFFF.toInt() else 0xFF6A6B70.toInt())
             v.setOnClickPendingIntent(R.id.bc_up, pi(ctx, NEWER, 71))
             v.setOnClickPendingIntent(R.id.bc_down, pi(ctx, OLDER, 72))
@@ -580,7 +588,7 @@ class BelleNotesWidget : AppWidgetProvider() {
                     DateFormat.getTimeFormat(ctx).format(java.util.Date(t))
             } ?: "")
             v.setInt(R.id.bc_up, "setColorFilter", if (i > 0) 0xFFFFFFFF.toInt() else 0xFF6A6B70.toInt())
-            v.setInt(R.id.bc_down, "setColorFilter", if (i < a.length() - 1) 0xFFFFFFFF.toInt() else 0xFF6A6B70.toInt())
+            v.setInt(R.id.bc_down, "setColorFilter", if (i < a.length() - 1) 0xFFFFFFFF.toInt() else 0xFF8A8A8A.toInt())
             v.setOnClickPendingIntent(R.id.bc_up, pi(ctx, UP, 61))
             v.setOnClickPendingIntent(R.id.bc_down, pi(ctx, DOWN, 62))
             v.setOnClickPendingIntent(R.id.bc_delete, pi(ctx, DELETE, 63))
@@ -671,19 +679,23 @@ class BelleAgendaWidget : AppWidgetProvider() {
                 RemoteViews(ctx.packageName, R.layout.bc_agenda_item).apply {
                     setTextViewText(R.id.bc_title, e.title)
                     setTextViewText(R.id.bc_sub, e.organiser?.let { "@$it" } ?: DateFormat.getTimeFormat(ctx).format(java.util.Date(e.begin)))
-                    setOnClickFillInIntent(R.id.bc_item, Intent().setData(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, e.id))
+                    setOnClickFillInIntent(R.id.bc_item, Intent(Intent.ACTION_VIEW).setData(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, e.id))
                         .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.begin))
                 }
+            }
+            // the list ends with "Create new event" (belle-ref7), under "No events" on an empty day
+            val create = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, day + 9 * DateUtils.HOUR_IN_MILLIS)
+            val end = RemoteViews(ctx.packageName, R.layout.bc_agenda_create).apply {
+                setViewVisibility(R.id.bc_none, if (events.isEmpty()) View.VISIBLE else View.GONE)
+                setOnClickFillInIntent(R.id.bc_create, create)
             }
             // a mutable tap template must name its app (Android 14+): the one that views calendar events
             val calendarApp = ctx.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW,
                 ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, 1)), 0)?.activityInfo?.packageName
-            if (calendarApp != null) BelleWidgets.list(ctx, v, R.id.bc_items, R.id.bc_empty, rows, 70, Intent(Intent.ACTION_VIEW).setPackage(calendarApp))
+            if (calendarApp != null) BelleWidgets.list(ctx, v, R.id.bc_items, R.id.bc_empty, rows + end, 70, Intent().setPackage(calendarApp), types = 2)
             v.setOnClickPendingIntent(R.id.bc_prev, pi(ctx, PREV, 73))
             v.setOnClickPendingIntent(R.id.bc_next, pi(ctx, NEXT, 74))
-            v.setOnClickPendingIntent(R.id.bc_create, BelleWidgets.activity(ctx, 75,
-                Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
-                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, day + 9 * DateUtils.HOUR_IN_MILLIS)))
             AppWidgetManager.getInstance(ctx).updateAppWidget(ids, v)
         }
 
@@ -715,7 +727,7 @@ class BelleBigClockWidget : AppWidgetProvider() {
             val awm = AppWidgetManager.getInstance(ctx)
             for (id in BelleWidgets.ids(ctx, BelleBigClockWidget::class.java)) {
                 val v = RemoteViews(ctx.packageName, R.layout.bc_bigclock)
-                BelleClassic2.fitFace(awm, id, v, BelleClassic2.SQUIRCLE, day = true)
+                BelleClassic2.fitFace(awm, id, v, BelleClassic2.BIG, day = true)
                 v.setOnClickPendingIntent(R.id.bc_root, BelleWidgets.activity(ctx, 80, Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)))
                 awm.updateAppWidget(id, v)
             }
@@ -723,69 +735,22 @@ class BelleBigClockWidget : AppWidgetProvider() {
     }
 }
 
-/** The gear analog clock (belle-ref11.jpg): the same hands over a dial of dark gears. */
+/** The gear analog clock (belle-ref11.jpg): tapered hands over a movement of dark gears. */
 class BelleGearClockWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, awm: AppWidgetManager, ids: IntArray) = updateAll(ctx)
     override fun onAppWidgetOptionsChanged(ctx: Context, awm: AppWidgetManager, id: Int, o: Bundle) = updateAll(ctx)
 
     companion object {
-        private var dial: Bitmap? = null
-
         fun updateAll(ctx: Context) {
             val ids = BelleWidgets.ids(ctx, BelleGearClockWidget::class.java)
             if (ids.isEmpty()) return
             val awm = AppWidgetManager.getInstance(ctx)
-            // As large as the hands (400dp), so the face fills the widget.
-            val d = dial ?: gears(ctx.dp(400f)).also { dial = it }
             for (id in ids) {
                 val v = RemoteViews(ctx.packageName, R.layout.bc_gearclock)
-                v.setIcon(R.id.bc_clock, "setDial", Icon.createWithBitmap(d))
                 BelleClassic2.fitFace(awm, id, v, BelleClassic2.GEARS, day = true)
                 v.setOnClickPendingIntent(R.id.bc_root, BelleWidgets.activity(ctx, 81, Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)))
                 awm.updateAppWidget(id, v)
             }
-        }
-
-        /** A round dark dial with three gears behind and the 12 marks round its edge. */
-        private fun gears(px: Int): Bitmap {
-            val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp); val s = px.toFloat(); val m = s / 2
-            val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            // the lighter metal rim carrying the twelve ticks, then the dark face (belle-ref11)
-            p.shader = LinearGradient(0f, 0f, 0f, s, intArrayOf(0xFF6A6B70.toInt(), 0xFF3A3B3F.toInt(), 0xFF202124.toInt()), null, Shader.TileMode.CLAMP)
-            c.drawCircle(m, m, m, p)
-            val face = m * 53f / 63f
-            p.shader = RadialGradient(m, m * 0.8f, face, 0xFF3A3B3F.toInt(), 0xFF121214.toInt(), Shader.TileMode.CLAMP)
-            c.drawCircle(m, m, face, p)
-            p.shader = null
-            c.save(); c.clipPath(Path().apply { addCircle(m, m, face, Path.Direction.CW) })
-            fun gear(cx: Float, cy: Float, r: Float, teeth: Int, color: Int) {
-                val path = Path()
-                for (i in 0 until teeth * 2) {
-                    val a = Math.PI * i / teeth
-                    val rr = if (i % 2 == 0) r else r * 0.86f
-                    val x = cx + rr * cos(a).toFloat(); val y = cy + rr * sin(a).toFloat()
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                path.close()
-                p.color = color; c.drawPath(path, p)
-                p.color = 0xFF1A1B1E.toInt(); c.drawCircle(cx, cy, r * 0.55f, p)
-                p.color = color; c.drawCircle(cx, cy, r * 0.18f, p)
-            }
-            gear(m * 1.32f, m * 0.62f, m * 0.42f, 14, 0xFF2E2F33.toInt())
-            gear(m * 0.62f, m * 1.32f, m * 0.38f, 12, 0xFF2A2B2F.toInt())
-            gear(m, m, m * 0.36f, 12, 0xFF37383C.toInt())
-            gear(m * 1.38f, m * 1.3f, m * 0.22f, 9, 0xFF323337.toInt())
-            c.restore()
-            p.color = 0xFFC8C9CD.toInt(); p.strokeWidth = s * 0.011f; p.strokeCap = Paint.Cap.ROUND
-            for (i in 0 until 12) {
-                val a = Math.PI * i / 6
-                val r1 = m * 0.945f; val r2 = m * (if (i % 3 == 0) 0.86f else 0.88f)
-                c.drawLine(m + r1 * cos(a).toFloat(), m + r1 * sin(a).toFloat(), m + r2 * cos(a).toFloat(), m + r2 * sin(a).toFloat(), p)
-            }
-            p.style = Paint.Style.STROKE; p.strokeWidth = s * 0.008f; p.color = 0xFF050506.toInt()
-            c.drawCircle(m, m, m - p.strokeWidth, p)
-            return bmp
         }
     }
 }
@@ -793,10 +758,19 @@ class BelleGearClockWidget : AppWidgetProvider() {
 /** The LCD digital clock (belle-ref10.jpg); TextClocks, no updates needed. */
 class BelleLcdClockWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, awm: AppWidgetManager, ids: IntArray) {
-        val v = RemoteViews(ctx.packageName, R.layout.bc_lcdclock)
-        v.setOnClickPendingIntent(R.id.bc_root, BelleWidgets.activity(ctx, 82, Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)))
-        awm.updateAppWidget(ids, v)
+        for (id in ids) {
+            val v = RemoteViews(ctx.packageName, R.layout.bc_lcdclock)
+            BelleClassic2.Board(awm, id, v, 308f, 122f).run {
+                place(R.id.bc_hour, 26f, 27f, 72f, 74f, 61f)
+                place(R.id.bc_minute, 111f, 27f, 72f, 74f, 61f)
+                place(R.id.bc_date, 191.5f, 76f, 89f, 23f, 15.5f)
+            }
+            v.setOnClickPendingIntent(R.id.bc_root, BelleWidgets.activity(ctx, 82, Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)))
+            awm.updateAppWidget(id, v)
+        }
     }
+
+    override fun onAppWidgetOptionsChanged(ctx: Context, awm: AppWidgetManager, id: Int, o: Bundle) = onUpdate(ctx, awm, intArrayOf(id))
 }
 
 /** The word clock (belle-ref11.jpg): "Ten" / "Forty Seven" / the date. */
@@ -946,7 +920,7 @@ class BelleWeatherClassicWidget : AppWidgetProvider() {
     }
 
     companion object {
-        private fun icon(ctx: Context, code: Int, day: Boolean, dp: Float): Bitmap {
+        internal fun icon(ctx: Context, code: Int, day: Boolean, dp: Float): Bitmap {
             val px = ctx.dp(dp)
             val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
             WeatherIcon(code, day).apply { setBounds(0, 0, px, px) }.draw(Canvas(bmp))
@@ -964,14 +938,14 @@ class BelleWeatherClassicWidget : AppWidgetProvider() {
                 Weather.place(ctx) == null -> Weather.NO_DATA
                 else -> "Updating…"
             })
-            v.setImageViewBitmap(R.id.bc_icon, icon(ctx, now?.code ?: 3, now?.day ?: true, 84f))
+            v.setImageViewBitmap(R.id.bc_icon, icon(ctx, now?.code ?: 3, now?.day ?: true, 90f))
             val days = now?.days.orEmpty()
             v.setTextViewText(R.id.bc_hilo, days.firstOrNull()?.let { "${it.high}°/${it.low}°" } ?: "")
             listOf(Triple(R.id.bc_d1_icon, R.id.bc_d1_hilo, R.id.bc_d1_day), Triple(R.id.bc_d2_icon, R.id.bc_d2_hilo, R.id.bc_d2_day))
                 .forEachIndexed { i, (ic, hl, dy) ->
                     val d = days.getOrNull(i + 1)
                     if (d == null) { v.setTextViewText(hl, ""); v.setTextViewText(dy, ""); return@forEachIndexed }
-                    v.setImageViewBitmap(ic, icon(ctx, d.code, true, 40f))
+                    v.setImageViewBitmap(ic, icon(ctx, d.code, true, 44f))
                     v.setTextViewText(hl, "${d.high}°/${d.low}°")
                     v.setTextViewText(dy, DateFormat.format("EEE", d.time))
                 }

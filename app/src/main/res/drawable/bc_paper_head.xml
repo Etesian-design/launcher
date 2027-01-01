@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The paper's heading: a little darker towards its foot. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"><gradient android:angle="270" android:startColor="#00000000" android:centerColor="#05000000" android:endColor="#16000000"/><corners android:topLeftRadius="10dp" android:topRightRadius="10dp"/></shape>

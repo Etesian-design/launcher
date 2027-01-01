@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Belle Wi-Fi switch (belle-ref2.jpg): a dark pill with the power squircle; the wide one adds the
-     Wi-Fi glyph and the count of networks in range. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/bc_root" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:layout_gravity="center" android:background="@drawable/bc_pill" android:gravity="center_vertical"
-    android:orientation="horizontal" android:padding="5dp">
-    <!-- Belle's on/off switch (bc_power_*, tools/belle_art.py): squircle track and knob with the power glyph -->
-    <FrameLayout android:id="@+id/bc_power" android:layout_width="66dp" android:layout_height="44dp" android:background="@drawable/bc_power_off"/>
-    <FrameLayout android:id="@+id/bc_side" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
-        <ImageView android:id="@+id/bc_side_glyph" android:layout_width="34dp" android:layout_height="34dp" android:layout_gravity="center"
-            android:src="@drawable/bc_glyph_wifi"/>
-        <TextView android:id="@+id/bc_count" android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="top|end"
-            android:layout_marginTop="2dp" android:layout_marginEnd="6dp" android:background="@drawable/bc_badge" android:gravity="center"
-            android:textColor="#FFFFFFFF" android:textSize="11sp" android:textStyle="bold" android:fontFamily="etesian-text" android:visibility="gone"/>
+<!-- Belle Wi-Fi switch (belle-ref2.jpg): the metal power button (bc_power_*, green when on) standing out of a dark body with a dim
+     Wi-Fi glyph and the count of networks in range on its corner. One cell: the button alone. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/bc_root" android:layout_width="match_parent" android:layout_height="match_parent">
+    <FrameLayout android:layout_width="match_parent" android:layout_height="78dp" android:layout_gravity="center">
+    <FrameLayout android:id="@+id/bc_side" android:layout_width="match_parent" android:layout_height="match_parent">
+        <ImageView android:layout_width="match_parent" android:layout_height="68dp" android:layout_gravity="center_vertical" android:layout_marginStart="30dp" android:background="@drawable/bc_pill"/>
+        <ImageView android:id="@+id/bc_side_glyph" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginStart="70dp" android:padding="18dp"
+            android:scaleType="fitCenter" android:src="@drawable/bc_glyph_wifi"/>
+        <TextView android:id="@+id/bc_count" android:layout_width="28dp" android:layout_height="28dp" android:layout_gravity="top|end"
+            android:background="@drawable/bc_badge" android:gravity="center" android:includeFontPadding="false"
+            android:textColor="#FFFFFFFF" android:textSize="16dp" android:fontFamily="etesian-text" android:visibility="gone"/>
     </FrameLayout>
-</LinearLayout>
+    <FrameLayout android:id="@+id/bc_power" android:layout_width="70dp" android:layout_height="78dp" android:layout_gravity="center_vertical" android:background="@drawable/bc_power_off"/>
+    </FrameLayout>
+</FrameLayout>

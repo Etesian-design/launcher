@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The place on Belle's weather widget: a tab rising from the bottom edge, outlined in black. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><solid android:color="#FF000000"/><corners android:topLeftRadius="7dp" android:topRightRadius="7dp"/></shape></item>
+    <item android:left="1.5dp" android:right="1.5dp" android:top="1.5dp"><shape><gradient android:angle="270" android:startColor="#FF62635E" android:centerColor="#FF4C4D48" android:endColor="#FF40413C"/><corners android:topLeftRadius="6dp" android:topRightRadius="6dp"/></shape></item>
+</layer-list>

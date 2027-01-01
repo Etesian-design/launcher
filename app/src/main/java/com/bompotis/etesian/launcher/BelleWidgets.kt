@@ -62,8 +62,8 @@ object BelleWidgets {
      * Fills [listId] with [rows] as a scrolling list (Android 12+ collection items, no service needed) and shows [emptyId]
      * when there are none. A tap on a row sends [template], filled in with that row's own fill-in intent.
      */
-    fun list(ctx: Context, v: RemoteViews, listId: Int, emptyId: Int, rows: List<RemoteViews>, code: Int, template: Intent) {
-        val items = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1)
+    fun list(ctx: Context, v: RemoteViews, listId: Int, emptyId: Int, rows: List<RemoteViews>, code: Int, template: Intent, types: Int = 1) {
+        val items = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(types)
         rows.forEachIndexed { i, row -> items.addItem(i.toLong(), row) }
         v.setRemoteAdapter(listId, items.build())
         v.setEmptyView(listId, emptyId)
@@ -388,7 +388,7 @@ class BelleMusicWidget : AppWidgetProvider() {
             val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             val art = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
                 ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-            views.setTextViewText(R.id.belle_title, if (classic && title != null && !artist.isNullOrEmpty()) "$title - $artist" else title ?: "Music")
+            views.setTextViewText(R.id.belle_title, if (classic && title != null && !artist.isNullOrEmpty()) "$title - $artist" else title ?: if (classic) "Go to Music library" else "Music")
             views.setTextViewText(R.id.belle_artist, artist ?: when {
                 !EventsStore.isEnabled(ctx) -> "Allow Etesian events notification access"
                 c == null -> "Nothing playing"
@@ -398,10 +398,12 @@ class BelleMusicWidget : AppWidgetProvider() {
                 // album art is content: shown whole and square, never squircled
                 views.setImageViewBitmap(R.id.belle_art, if (classic) art
                     else android.graphics.Bitmap.createScaledBitmap(art, ctx.dp(64f), ctx.dp(64f), true))
-                views.setViewPadding(R.id.belle_art, 0, 0, 0, 0)
+                if (!classic) views.setViewPadding(R.id.belle_art, 0, 0, 0, 0)
+            } else if (classic) {
+                views.setImageViewResource(R.id.belle_art, R.drawable.bc_art_empty)
             } else {
                 views.setImageViewResource(R.id.belle_art, R.drawable.belle_music)
-                val p = ctx.dp(if (classic) 26f else 14f)
+                val p = ctx.dp(14f)
                 views.setViewPadding(R.id.belle_art, p, p, p, p)
             }
             views.setImageViewResource(R.id.belle_play, when {
@@ -414,13 +416,27 @@ class BelleMusicWidget : AppWidgetProvider() {
             val open = c?.sessionActivity ?: BelleWidgets.activity(ctx, 33,
                 Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC))
             views.setOnClickPendingIntent(R.id.belle_root, open)
-            AppWidgetManager.getInstance(ctx).updateAppWidget(ids, views)
+            val awm = AppWidgetManager.getInstance(ctx)
+            if (!classic) { awm.updateAppWidget(ids, views); return }
+            // the art stands from above the panel's top edge down to its lip, as large as the widget lets it
+            for (id in ids) {
+                val o = awm.getAppWidgetOptions(id)
+                val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 320
+                val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).takeIf { it > 0 } ?: 150
+                val side = minOf(h - 16f, w * 0.4f, w - 185f).coerceAtLeast(56f)
+                views.setViewLayoutWidth(R.id.belle_art, side, android.util.TypedValue.COMPLEX_UNIT_DIP)
+                views.setViewLayoutHeight(R.id.belle_art, side, android.util.TypedValue.COMPLEX_UNIT_DIP)
+                awm.updateAppWidget(id, views)
+            }
         }
     }
 }
 
 /** The Belle music player (belle-ref7.jpg); [BelleMusicWidget] drives it. */
 class BelleMusicClassicWidget : AppWidgetProvider() {
+    override fun onAppWidgetOptionsChanged(ctx: Context, awm: AppWidgetManager, id: Int, o: android.os.Bundle) =
+        BelleMusicWidget.updateAll(ctx.applicationContext)
+
     override fun onUpdate(ctx: Context, awm: AppWidgetManager, ids: IntArray) {
         BelleMusicWidget.watch(ctx.applicationContext)
         BelleMusicWidget.updateAll(ctx.applicationContext)

@@ -113,10 +113,20 @@ object BelleClassic {
 /** Flip clock: TextClocks, so it keeps time with no updates. Tap: the alarms. */
 class BelleFlipClockWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, awm: AppWidgetManager, ids: IntArray) {
-        val v = RemoteViews(ctx.packageName, R.layout.bc_flipclock)
-        v.setOnClickPendingIntent(R.id.bc_root, BelleWidgets.activity(ctx, 40, Intent(AlarmClock.ACTION_SHOW_ALARMS)))
-        awm.updateAppWidget(ids, v)
+        for (id in ids) {
+            val v = RemoteViews(ctx.packageName, R.layout.bc_flipclock)
+            BelleClassic2.Board(awm, id, v, 303f, 126f).run {
+                place(R.id.bc_hour, 14f, 16f, 132f, 86f, 78f)
+                place(R.id.bc_minute, 160f, 16f, 132f, 86f, 78f)
+                place(R.id.bc_ampm, 262f, 6f, 30f, 16f, 13f)
+                place(R.id.bc_date, 160f, 95f, 132f, 22f, 18f)
+            }
+            v.setOnClickPendingIntent(R.id.bc_root, BelleWidgets.activity(ctx, 40, Intent(AlarmClock.ACTION_SHOW_ALARMS)))
+            awm.updateAppWidget(id, v)
+        }
     }
+
+    override fun onAppWidgetOptionsChanged(ctx: Context, awm: AppWidgetManager, id: Int, o: Bundle) = onUpdate(ctx, awm, intArrayOf(id))
 }
 
 /** Square analog clock. Tap: the alarms. */
@@ -124,7 +134,7 @@ class BelleSquareClockWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, awm: AppWidgetManager, ids: IntArray) {
         for (id in ids) {
             val v = RemoteViews(ctx.packageName, R.layout.bc_analog)
-            BelleClassic2.fitFace(awm, id, v, BelleClassic2.SQUIRCLE, day = false)
+            BelleClassic2.fitFace(awm, id, v, BelleClassic2.SMALL, day = false)
             v.setOnClickPendingIntent(R.id.bc_root, BelleWidgets.activity(ctx, 41, Intent(AlarmClock.ACTION_SHOW_ALARMS)))
             awm.updateAppWidget(id, v)
         }
@@ -228,7 +238,7 @@ class BelleWifiSwitchWidget : AppWidgetProvider() {
                 val v = RemoteViews(ctx.packageName, R.layout.bc_switch)
                 v.setInt(R.id.bc_power, "setBackgroundResource", if (on) R.drawable.bc_power_on else R.drawable.bc_power_off)
                 v.setViewVisibility(R.id.bc_side, if (wide) View.VISIBLE else View.GONE)
-                v.setInt(R.id.bc_side_glyph, "setColorFilter", if (on) 0xFFFFFFFF.toInt() else 0xFF6E6F73.toInt())
+                v.setInt(R.id.bc_side_glyph, "setColorFilter", 0xFF7C8086.toInt())
                 v.setViewVisibility(R.id.bc_count, if (wide && count > 0) View.VISIBLE else View.GONE)
                 v.setTextViewText(R.id.bc_count, count.toString())
                 v.setContentDescription(R.id.bc_power, if (on) "Wi-Fi on" else "Wi-Fi off")
@@ -271,9 +281,9 @@ class BelleTogglesWidget : AppWidgetProvider() {
                 val on = s.on(ctx)
                 v.setInt(BGS[i], "setBackgroundResource", if (on) R.drawable.bc_toggle_on else R.drawable.bc_toggle_off)
                 v.setImageViewResource(ICONS[i], s.icon)
-                // Belle: the glyph is lit blue when on, dark grey when off (belle-ref4).
-                v.setInt(ICONS[i], "setColorFilter", if (on) BelleClassic2.CAP_ON else BelleClassic2.CAP_OFF)
-                BelleClassic2.capGlyph(v, intArrayOf(ICONS[i]), on, 62f)
+                // Belle: the glyph is blue when on, grey when off (belle-ref4).
+                v.setInt(ICONS[i], "setColorFilter", if (on) BelleClassic2.DARK_CAP_ON else BelleClassic2.DARK_CAP_OFF)
+                BelleClassic2.capGlyph(v, intArrayOf(ICONS[i]), on, 51f)
                 v.setTextViewText(LABELS[i], s.label)
                 v.setContentDescription(CELLS[i], "${s.label} ${if (on) "on" else "off"}")
                 v.setOnClickPendingIntent(CELLS[i], BelleClassic.broadcast(ctx, BelleTogglesWidget::class.java, s.what, 50 + i))

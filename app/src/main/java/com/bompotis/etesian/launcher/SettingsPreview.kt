@@ -142,6 +142,22 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
         return y + h
     }
 
+    /** A small picture (hills under a sky), straight edged as on the N9, [pw] by [ph]. */
+    private fun picture(c: Canvas, x: Float, y: Float, pw: Float, ph: Float) {
+        bar(c, x, y, pw, ph, 0xFF8FC1E8.toInt(), 0f)
+        p.color = 0xFFF0C419.toInt(); c.drawCircle(x + pw * .76f, y + ph * .3f, ph * .15f, p)
+        p.color = 0xFF3E8E41.toInt()
+        c.drawPath(Path().apply { moveTo(x, y + ph); lineTo(x, y + ph * .75f); lineTo(x + pw * .35f, y + ph * .4f); lineTo(x + pw * .62f, y + ph * .78f); lineTo(x + pw * .8f, y + ph * .6f); lineTo(x + pw, y + ph * .8f); lineTo(x + pw, y + ph); close() }, p)
+    }
+
+    /** The search bar of the applications, or ([tasks]) of the task list: one that stays is solid, one pulled down says so. */
+    private fun searchBar(c: Canvas, y: Float, tasks: Boolean) {
+        val always = Prefs.searchAlways(context, tasks)
+        ends(c, x0 + 12 * d, y, x0 + w - 12 * d, 18 * d, if (always) 0xFF333333.toInt() else 0xFF1E1E1E.toInt())
+        text(c, SearchFinds.hint(SearchFinds.chosen(context, tasks)), x0 + 22 * d, y + 12.5f * d, 9f, if (always) 0xFFBDBDBD.toInt() else 0xFF8C8C8C.toInt())
+        if (!always) text(c, "↓ Pull down", x0 + w - 22 * d, y + 12.5f * d, 9f, 0xFF8C8C8C.toInt(), align = Paint.Align.RIGHT)
+    }
+
     private fun header(c: Canvas, s: String, y: Float) {
         text(c, s, x0 + 12 * d, y, 10f, 0xFF8C8C8C.toInt(), bold = true)
         bar(c, x0 + 12 * d + p.measureText(s) + 6 * d, y - 4 * d, w - p.measureText(s) - 30 * d, d, 0xFF3A3A3A.toInt(), 0f)
@@ -249,12 +265,17 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
             text(c, "★ Anna", x0 + 12 * d, y + 13 * d, 10f, 0xFFF0C419.toInt(), bold = true); y += 16 * d
         }
         y = card(c, y, 0xFF35B34A.toInt(), "Anna", "Are we still on for lunch?")
+        if (Prefs.eventsNotePictures(context)) { picture(c, x0 + 48 * d, y, 46 * d, 24 * d); y += 28 * d }
         if (on(Extras.INLINE_REPLY)) {
             bar(c, x0 + 48 * d, y, w - 100 * d, 16 * d, 0xFF262626.toInt(), 4f)
             text(c, "Reply", x0 + 54 * d, y + 11.5f * d, 9f, 0xFF8C8C8C.toInt()); y += 20 * d
         }
         if (on(Extras.ACTIONS)) {
             text(c, "Long-press: Mark as read · Snooze · Dismiss", x0 + 48 * d, y + 9 * d, 9f, 0xFF8C8C8C.toInt()); y += 14 * d
+        }
+        if (Prefs.eventsFeedPictures(context) && Offered.row(Capabilities.of(context), "feeds_app")) {
+            y = card(c, y, 0xFFF07D00.toInt(), "Daily News", "The old bridge opens again", small = true)
+            picture(c, x0 + 34 * d, y, 46 * d, 24 * d); y += 28 * d
         }
         if (EventsOptions.ongoing(context) != EventsOptions.ONGOING_OFF) {
             y = card(c, y, 0xFF2A86D8.toInt(), "Downloading map", "62%")
@@ -356,12 +377,15 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
     }
 
     private fun openApps(c: Canvas) {
-        val gap = 10 * d; val cw = (w - 3 * gap) / 2; val ch = 62 * d
+        // Search in the task list: its bar where the user put it, the cards a little lower for it.
+        val search = Prefs.searchEnabled(context, tasks = true); val atTop = Prefs.searchAtTop(context, tasks = true)
+        val gap = 10 * d; val cw = (w - 3 * gap) / 2; val ch = (if (search) 50 else 62) * d
+        val cardsTop = y0 + (if (search && atTop) 36 else 12) * d
         val cols = listOf(0xFFF2F2F2, 0xFF262626, 0xFFF2F2F2, 0xFF1C2A3A)
         val labels = listOf("Messages", "Music", "Mail", "Maps")
         val split = on(Extras.SPLIT_MERGE); val named = Prefs.taskNames(context)
         for (i in 0 until 4) {
-            val x = x0 + gap + (i % 2) * (cw + gap); val y = y0 + 12 * d + (i / 2) * (ch + 24 * d)
+            val x = x0 + gap + (i % 2) * (cw + gap); val y = cardsTop + (i / 2) * (ch + 24 * d)
             if (split && i == 0) {
                 bar(c, x, y, cw, ch / 2 - d, cols[0].toInt(), 4f); bar(c, x, y + ch / 2 + d, cw, ch / 2 - d, cols[1].toInt(), 4f)
                 bar(c, x + cw / 2 - 8 * d, y + ch / 2 - 1.5f * d, 16 * d, 3 * d, 0xFF8C8C8C.toInt(), 1.5f)
@@ -373,7 +397,14 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
             if (named) text(c, labels[i], x, y + ch + 13 * d, 10f, bold = true)
         }
         text(c, if (RunningApps.autoArrange(context)) "↑ The last opened moves to the top" else "Cards stay where you put them",
-            x0 + w / 2, y0 + 12 * d + 2 * (ch + 24 * d) + 2 * d, 9f, 0xFF8C8C8C.toInt(), align = Paint.Align.CENTER)
+            x0 + w / 2, cardsTop + 2 * (ch + 24 * d) + 2 * d, 9f, 0xFF8C8C8C.toInt(), align = Paint.Align.CENTER)
+        if (search) {
+            val by = if (atTop) y0 + 10 * d else cardsTop + 2 * (ch + 24 * d) + 8 * d
+            searchBar(c, by, tasks = true)
+            // The keyboard opens with it: its keys at the bar's end (drawn whole it would hide the carousel's line).
+            if (Prefs.searchKeyboard(context, tasks = true)) for (r in 0 until 2) for (k in 0 until 4)
+                bar(c, x0 + w - (if (Prefs.searchAlways(context, tasks = true)) 48 else 110) * d + k * 6 * d, by + (5 + 5 * r) * d, 4.5f * d, 3.5f * d, 0xFF8C8C8C.toInt(), 1f)
+        }
         if (!Offered.category(Capabilities.of(context), "Carousel")) return
         val acts = buildList {
             if (on(Extras.CARD_ACTIONS)) addAll(listOf("Split", "Pop-up", "Screenshot", "Info"))
@@ -393,20 +424,20 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
         val keyboard = search && Prefs.searchKeyboard(context)
         // Pull down to search: the bar where the user put it, its hint naming what it finds.
         val barY = if (top) y0 + 8 * d else y0 + screen.height() - (if (keyboard) 62 else 28) * d
-        if (search) {
-            ends(c, x0 + 12 * d, barY, x0 + w - 12 * d, 18 * d, 0xFF262626.toInt())
-            text(c, SearchFinds.hint(SearchFinds.chosen(context, tasks = false)),
-                x0 + 22 * d, barY + 12.5f * d, 9f, 0xFF8C8C8C.toInt())
-        }
+        if (search) searchBar(c, barY, tasks = false)
         val gridTop = y0 + (if (search && top) 32 else 12) * d
         val colors = listOf(0xFF2A86D8, 0xFF35B34A, 0xFFE6007E, 0xFFF07D00, 0xFF8E44AD, 0xFF16A085, 0xFFE0352B, 0xFF2A86D8)
         val names = listOf("Phone", "Messages", "Music", "Maps", "Store", "Clock", "Calendar", "Mail")
         // Application names and Name size: the names as the grid shows them (Medium is 12.5sp there, 9 here).
-        val named = Prefs.appNames(context)
+        val named = Prefs.appNames(context); val themed = Prefs.themedIcons(context)
         val nameSp = 9f * AppTweaks.nameSizeSp(n, Prefs.appNameSize(context)) / AppTweaks.nameSizeSp(n, AppTweaks.NAMES_MEDIUM)
         colors.forEachIndexed { i, col ->
             val x = left + (i % n) * (s + gap); val y = gridTop + (i / n) * (s + 22 * d)
-            if (lit) tile(c, x, y, s, col.toInt()) else squircle(c, x, y, s, col.toInt())
+            // Themed icons: the system's colours, for the applications that have one (the last keeps its own).
+            val own = !themed || i == colors.lastIndex
+            val back = if (own) col.toInt() else context.getColor(android.R.color.system_accent2_800)
+            if (lit) tile(c, x, y, s, back) else squircle(c, x, y, s, back)
+            if (!own) squircle(c, x + s * .3f, y + s * .3f, s * .4f, context.getColor(android.R.color.system_accent1_100))
             if (named) text(c, names[i], x + s / 2, y + s + 12 * d, nameSp, align = Paint.Align.CENTER)
         }
         if (on(Extras.PRIVATE)) {
@@ -414,6 +445,12 @@ class SettingsPreview(ctx: Context, private val kind: String) : View(ctx) {
             if (lit) tile(c, left, y, s, 0xFF3A3A3A.toInt()) else squircle(c, left, y, s, 0xFF3A3A3A.toInt())
             text(c, "🔒", left + s / 2, y + s * .64f, 16f, align = Paint.Align.CENTER)
             if (named) text(c, "Private", left + s / 2, y + s + 12 * d, nameSp, align = Paint.Align.CENTER)
+        }
+        // Shortcuts on long press: the menu a hold on Messages opens.
+        if (Prefs.appMenus(context)) {
+            val mx = left + 2 * s + gap + 4 * d; val my = gridTop + 2 * d
+            bar(c, mx, my, 92 * d, 48 * d, 0xFF2B2B2B.toInt(), 6f)
+            listOf("New message", "Edit", "App info").forEachIndexed { i, it -> text(c, it, mx + 9 * d, my + (14 + 14.5f * i) * d, 9f) }
         }
         // The keyboard comes up with the bar when it opens by itself: drawn over the grid, as on the phone.
         if (keyboard) {

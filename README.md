@@ -10,6 +10,7 @@ button and no back button, just swipes.
   view, and so can one or two rows of the applications you pin, use most or opened last. The task list can have the same search.
   Choose what each of the two finds: applications, what is open now, or everything on the phone with
   [Glance](https://github.com/Etesian-design/glance). Hold a result for what you can do with it.
+  The order, the direction (up from the keyboard too) and the icons' size are yours, with a live preview in the settings.
 - **Wallpapers.** Black as on the N9, your own pictures, or the phone's wallpaper, live ones too.
 - **More views.** Add Widgets (Belle-style clocks, notes, music and more), Home views that hold the applications,
   their shortcuts, folders and widgets where you place them, and the pages of Glance and Smartspacer when those apps are installed.

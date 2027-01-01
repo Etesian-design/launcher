@@ -23,7 +23,8 @@ import androidx.recyclerview.widget.RecyclerView
  */
 @SuppressLint("ViewConstructor")
 class DragRows(ctx: Context, private val tap: (key: String) -> Unit, private val moved: (keys: List<String>) -> Unit) : LinearLayout(ctx) {
-    class Item(val key: String, val title: String, val summary: String?)
+    /** [on]: the row has a switch too, which its tap turns; null for none. */
+    class Item(val key: String, val title: String, val summary: String?, val on: Boolean? = null)
 
     private var items = mutableListOf<Item>()
     private var dragged: View? = null
@@ -55,7 +56,15 @@ class DragRows(ctx: Context, private val tap: (key: String) -> Unit, private val
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             setOnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_DOWN) start(v); true }
         }
-        v.findViewById<ViewGroup>(android.R.id.widget_frame).apply { visibility = VISIBLE; removeAllViews(); addView(handle, LayoutParams(dp(48f), dp(48f))) }
+        v.findViewById<ViewGroup>(android.R.id.widget_frame).apply {
+            visibility = VISIBLE; removeAllViews()
+            item.on?.let { on ->
+                (this as? LinearLayout)?.let { it.orientation = HORIZONTAL; it.gravity = android.view.Gravity.CENTER_VERTICAL }
+                LayoutInflater.from(context).inflate(R.layout.pref_n9_switch_widget, this, true)
+                findViewById<androidx.appcompat.widget.SwitchCompat>(androidx.preference.R.id.switchWidget).isChecked = on
+            }
+            addView(handle, LayoutParams(dp(48f), dp(48f)))
+        }
         v.isClickable = true
         v.setOnClickListener { tap(item.key) }
         v.setOnLongClickListener { start(v); true }

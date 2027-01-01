@@ -46,4 +46,28 @@ class SearchFindsTest {
         assertEquals(listOf("Καιρός"), OpenMatches.matching(open, "καιρος", { it }))
         assertTrue(OpenMatches.matching(open, "zzz", { it }).isEmpty())
     }
+
+    @Test fun everySectionHasAPlaceAndANewOneItsOwn() {
+        assertEquals(SearchFinds.SECTIONS, SearchFinds.order(null))
+        assertEquals(all - HIDDEN, SearchFinds.SECTIONS.toSet())
+        assertEquals("what is open stays in view at the end", OPEN, SearchFinds.SECTIONS.last())
+        val mine = SearchFinds.order("web,gone,hidden,web,contacts,apps")
+        assertEquals(SearchFinds.SECTIONS.toSet(), mine.toSet()); assertEquals(SearchFinds.SECTIONS.size, mine.size)
+        assertEquals(listOf("web", "inapps"), mine.take(2))
+        assertTrue(mine.indexOf("contacts") < mine.indexOf(APPS))
+    }
+
+    @Test fun enterOpensTheFirstOfTheUsersOrder() {
+        val order = listOf("contacts", APPS, "web")
+        fun top(vararg has: String, pending: Set<String> = emptySet(), time: Boolean = true) = SearchFinds.top(order, { it in has }, { it in pending }, time)
+        assertEquals("contacts", top("contacts", APPS, "web"))
+        assertEquals("one that is on its way is waited for", SearchFinds.WAIT, top(APPS, "web", pending = setOf("contacts")))
+        assertEquals("but not for ever", APPS, top(APPS, "web", pending = setOf("contacts"), time = false))
+        assertEquals("what is under it holds nothing up", APPS, top(APPS, pending = setOf("web")))
+        assertEquals(null, top(pending = setOf("web"), time = false))
+    }
+
+    @Test fun whateverGlanceFindsHasASection() {
+        assertEquals(listOf("news", "web", "web", "inapps", "contacts"), listOf("FEED", "ASK", "CHAT", "SEARCH_IN", "CONTACT").map { SearchFinds.section(it) })
+    }
 }

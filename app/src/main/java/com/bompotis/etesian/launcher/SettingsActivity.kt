@@ -121,6 +121,9 @@ class SettingsActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                         .apply { topMargin = dp(8f) })
             }
+            intent.getStringExtra(EXTRA_SECTION)?.takeIf { it == "finds" || it == "finds_tasks" }?.let { sec ->
+                addView(SearchPreview(context, sec == "finds_tasks"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8f) })
+            }
             addView(container, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         setContentView(root)
@@ -369,6 +372,49 @@ class SettingsActivity : AppCompatActivity() {
             if (i < n - 1) items += N9Sheet.Item("Move down") { done(i + 1) }
             items += N9Sheet.Item("Remove") { done(null) }
             N9Sheet.show(ctx, items, title = title, label = "Breeze item")
+        }
+
+        /** What a search finds: its direction and size, then the sections, each with a switch, dragged into order. */
+        private fun fillFinds(cat: PreferenceCategory, tasks: Boolean) {
+            val ctx = cat.context
+            cat.removeAll()
+            fun switch(key: String, title: String, summary: String, default: Boolean) = InfoSwitch(ctx).apply {
+                this.key = key; this.title = title; this.summary = summary; setDefaultValue(default); cat.addPreference(this)
+            }
+            fun row(title: String, summary: String) = cat.addPreference(Preference(ctx).apply {
+                this.title = title; this.summary = summary; isIconSpaceReserved = false; isPersistent = false; isSelectable = false
+            })
+            switch(SearchFinds.upKey(tasks), "Bottom to top", "The first result is the lowest, by the keyboard or the search bar", false)
+            switch(SearchFinds.smallKey(tasks), "Shortcuts as icons", "Side by side, as many on a line as fit, instead of a row each", false)
+            cat.addPreference(androidx.preference.SeekBarPreference(ctx).apply {
+                key = SearchFinds.iconKey(tasks); title = "Icon size"; isIconSpaceReserved = false
+                summary = "Of the applications, shortcuts and Search in apps"
+                min = FoundTilesView.MIN; max = FoundTilesView.MAX
+                showSeekBarValue = false; updatesContinuously = true
+                // kept only once it is moved: until then the applications found are as in the grid
+                isPersistent = false; value = SearchFinds.iconSize(ctx, tasks) ?: Prefs.iconSizeDp(ctx)
+                setOnPreferenceChangeListener { _, v -> Prefs.of(ctx).edit().putInt(SearchFinds.iconKey(tasks), v as Int).apply(); true }
+            })
+            val chosen = SearchFinds.chosen(ctx, tasks)
+            if (SearchFinds.APPS in chosen) SearchFinds.ALL.first { it.id == SearchFinds.HIDDEN }.let {
+                switch(SearchFinds.key(it.id, tasks), it.title, it.summary, SearchFinds.default(ctx, it.id))
+            }
+            row("Order", "Drag to put the results in order; tap to switch one on or off. Enter opens the first result")
+            val offered = SearchFinds.ALL.filter { it.kinds.isEmpty() || Glance.available(ctx) }.associateBy { it.id }
+            val order = SearchFinds.order(ctx, tasks)
+            fun turn(id: String) {
+                val on = id !in chosen
+                if (!on && (chosen - SearchFinds.HIDDEN) == setOf(id))
+                    return android.widget.Toast.makeText(ctx, "A search has to find something", android.widget.Toast.LENGTH_SHORT).show()
+                Prefs.of(ctx).edit().putBoolean(SearchFinds.key(id, tasks), on).apply()
+                fillFinds(cat, tasks)
+            }
+            cat.addPreference(DragRows.Row(ctx, DragRows(ctx, tap = ::turn) { now ->
+                // those not offered here keep their places among the rest
+                Prefs.of(ctx).edit().putString(SearchFinds.orderKey(tasks), AppTweaks.keepPlaces(order, now, order.toSet() - offered.keys).joinToString(",")).apply()
+            }.apply {
+                show(order.mapNotNull { offered[it] }.map { DragRows.Item(it.id, it.title, it.summary, it.id in chosen) })
+            }).apply { key = "finds_order" })
         }
 
         /** Order and layout: the sections in order, each with its layout; the user's groups; applications apart from them. */
@@ -1288,20 +1334,11 @@ class SettingsActivity : AppCompatActivity() {
             needsIt(switch(tasksSearch, Prefs.TASKS_SEARCH_ALWAYS, "Always show the search bar", "The bar stays on the task list: no pulling down", false))
             needsIt(switch(tasksSearch, Prefs.TASKS_SEARCH_KEYBOARD, "Open keyboard automatically", "Otherwise tap the search bar to start typing", true))
             needsIt(findsRow(tasksSearch, tasks = true))
-            // What each of the two searches finds, a switch each; the last one stays on.
+            // What each of the two searches finds and how it shows it; the last one stays on.
             for ((page, tasks) in listOf("finds" to false, "finds_tasks" to true)) {
                 val cat = category(if (tasks) "The task list's search finds" else "The applications search finds").apply { title = null }
                 if (section != page) continue
-                SearchFinds.ALL.filter { it.kinds.isEmpty() || Glance.available(ctx) }.forEach { f ->
-                    switch(cat, SearchFinds.key(f.id, tasks), f.title, f.summary, SearchFinds.default(ctx, f.id)).apply {
-                        if (f.id == SearchFinds.HIDDEN) dependency = SearchFinds.key(SearchFinds.APPS, tasks)
-                        setOnPreferenceChangeListener { _, on ->
-                            (on == true || (SearchFinds.chosen(ctx, tasks) - SearchFinds.HIDDEN) != setOf(f.id)).also {
-                                if (!it) android.widget.Toast.makeText(ctx, "A search has to find something", android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                }
+                fillFinds(cat, tasks)
             }
             val arranging = category("Arranging")
             switch(arranging, RunningApps.AUTO_ARRANGE, "Auto-arrange", "The last opened app moves to the top", true)

@@ -130,15 +130,11 @@ object Glance {
     /** One search's answer; [all]: every source, not only the kinds asked for. */
     class Answer(val results: List<Result>, val all: Boolean)
 
-    /** The sources the launcher asks for one by one, in the order their sections show (applications are its own). */
-    val KINDS = listOf("CONTACT", "MESSAGE", "NOTIFICATION", "SHORTCUT", "SETTING", "FILE", "NEWS", "STORE", "WEB")
+    /** The sources the launcher asks for one by one, in the order their sections show until the user has their own (applications are its own). */
+    val KINDS = listOf("CONTACT", "MESSAGE", "NOTIFICATION", "SHORTCUT", "SETTING", "FILE", "NEWS", "STORE", "WEB", "SEARCH_IN")
 
-    /** The answers of several sources as one list. Only ways to search another store, and no app of one: after the web, as in Glance. */
-    fun inOrder(answers: List<List<Result>>): List<Result> {
-        fun elsewhere(r: Result) = r.kind == "STORE" && r.all.getBundle("about")?.containsKey("app") != true
-        val (last, first) = answers.filter { it.isNotEmpty() }.partition { it.all(::elsewhere) }
-        return (first + last).flatten()
-    }
+    /** The source a result of [kind] came from: posts come with the news, and what an agent is asked with the web. */
+    fun source(kind: String) = when (kind) { in KINDS -> kind; "FEED" -> "NEWS"; else -> "WEB" }
 
     private fun results(out: Bundle, apps: Boolean): List<Result> {
         @Suppress("DEPRECATION")

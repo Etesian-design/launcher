@@ -21,7 +21,8 @@ class TaskSearchDeviceTest : DeviceKit() {
     private val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
     private val keys = listOf(Prefs.TASKS_SEARCH_ENABLED, Prefs.TASKS_SEARCH_POSITION, Prefs.TASKS_SEARCH_ALWAYS, Prefs.TASKS_SEARCH_KEYBOARD,
         Prefs.SEARCH_ENABLED, Prefs.SEARCH_POSITION, Prefs.SEARCH_ALWAYS, Prefs.SEARCH_KEYBOARD) +
-        SearchFinds.ALL.flatMap { f -> listOf(SearchFinds.key(f.id, true), SearchFinds.key(f.id, false)) }
+        SearchFinds.ALL.flatMap { f -> listOf(SearchFinds.key(f.id, true), SearchFinds.key(f.id, false)) } +
+        listOf(true, false).flatMap { listOf(SearchFinds.orderKey(it), SearchFinds.upKey(it), SearchFinds.smallKey(it), SearchFinds.iconKey(it)) }
     private lateinit var before: Map<String, Any?>
 
     @Before fun keep() {
@@ -32,11 +33,11 @@ class TaskSearchDeviceTest : DeviceKit() {
     @After fun putBack() {
         letGo()
         home?.let { h -> inst.runOnMainSync { h.finish() } }
-        prefs.edit().apply { for ((k, v) in before) when (v) { null -> remove(k); is String -> putString(k, v); is Boolean -> putBoolean(k, v) } }.commit()
+        prefs.edit().apply { for ((k, v) in before) when (v) { null -> remove(k); is String -> putString(k, v); is Boolean -> putBoolean(k, v); is Int -> putInt(k, v) } }.commit()
     }
 
     private fun set(vararg kv: Pair<String, Any>) {
-        prefs.edit().apply { for ((k, v) in kv) if (v is Boolean) putBoolean(k, v) else putString(k, v as String) }.commit()
+        prefs.edit().apply { for ((k, v) in kv) when (v) { is Boolean -> putBoolean(k, v); is Int -> putInt(k, v); else -> putString(k, v as String) } }.commit()
         home?.let { h -> main { h.field<SwitcherPage>("switcher").reloadSettings(); h.field<AppsPage>("apps").reloadSettings() }; settle() }
     }
     private fun tasks() = home!!.field<SwitcherPage>("switcher")
@@ -191,5 +192,78 @@ class TaskSearchDeviceTest : DeviceKit() {
         tap(middle(apps.field<EditText>("searchBar"))); main { apps.field<EditText>("searchBar").setText("sett") }; settle()
         hold(middle(main { apps.field<RecyclerView>("list").getChildAt(0) })); shot("apps_found_menu")
         for (row in listOf("Edit", "App info", "Hide")) assertTrue(row, onScreen(row))
+    }
+
+    private fun apps(typed: String): AppsPage {
+        val apps = start(HomeActivity.PAGE_APPS).field<AppsPage>("apps")
+        tap(middle(apps.field<EditText>("searchBar"))); main { apps.field<EditText>("searchBar").setText(typed) }; settle()
+        return apps
+    }
+
+    /** From the bottom up: the first application is the lowest, right above the bar at the bottom; what is open is at the far end. */
+    @Test fun fromTheBottomUp() {
+        set(Prefs.SEARCH_ENABLED to true, Prefs.SEARCH_ALWAYS to true, Prefs.SEARCH_KEYBOARD to false, Prefs.SEARCH_POSITION to "bottom", SearchFinds.upKey(false) to true)
+        only(false, SearchFinds.APPS, SearchFinds.OPEN)
+        open()
+        val apps = apps("chro"); shot("apps_up")
+        val results: RecyclerView = apps.field("list"); val strip: OpenMatches = apps.field("openRow")
+        val first = main { results.findViewHolderForAdapterPosition(0)!!.itemView }
+        assertTrue("by the bar", top(apps.field<EditText>("searchBar")) - bottom(first) < apps.height * 0.06f)
+        assertEquals(View.VISIBLE, strip.visibility)
+        assertTrue("over the results", bottom(strip) <= top(results) + 1)
+        // all of it back to the grid as it was
+        main { assertTrue(apps.exitModes()) }; settle()
+        assertTrue("the grid starts at the top", top(main { results.findViewHolderForAdapterPosition(0)!!.itemView }) < apps.height / 4f)
+    }
+
+    /** With the bar at the top the results still start at the bottom, above the keyboard. */
+    @Test fun fromTheBottomUpAboveTheKeyboard() {
+        set(Prefs.SEARCH_ENABLED to true, Prefs.SEARCH_ALWAYS to true, SearchFinds.upKey(false) to true)
+        only(false, SearchFinds.APPS)
+        val apps = start(HomeActivity.PAGE_APPS).field<AppsPage>("apps")
+        tap(middle(apps.field<EditText>("searchBar")))
+        until("the keyboard is up") { apps.field<Int>("imeInset") > 200 }
+        main { apps.field<EditText>("searchBar").setText("sett") }; settle(); shot("apps_up_keyboard")
+        assertTrue(bottom(main { apps.field<RecyclerView>("list").findViewHolderForAdapterPosition(0)!!.itemView }) <= apps.height - apps.field<Int>("imeInset") + 1)
+    }
+
+    /** A small size: more applications on a line, and they open and have their menu as before. What is open can come first. */
+    @Test fun smallIconsInTheUsersOrder() {
+        set(Prefs.SEARCH_ENABLED to true, Prefs.SEARCH_ALWAYS to true, Prefs.SEARCH_KEYBOARD to false, SearchFinds.iconKey(false) to 24, SearchFinds.orderKey(false) to "open,apps")
+        only(false, SearchFinds.APPS, SearchFinds.OPEN)
+        open()
+        val apps = apps("c"); shot("apps_small")
+        val list: RecyclerView = apps.field("list")
+        assertEquals("what is open is among the results, first", View.GONE, apps.field<OpenMatches>("openRow").visibility)
+        assertTrue(main { list.getChildAt(0) } is OpenMatches)
+        val line = main { (0 until list.childCount).map { list.getChildAt(it) }.filterIsInstance<FoundTilesView>().first() }
+        assertTrue("twice the grid's four", main { line.childCount } >= 8)
+        hold(middle(main { line.getChildAt(0) })); shot("apps_small_menu")
+        assertTrue(onScreen("App info"))
+    }
+
+    /** What search finds: a tap switches a section, a drag moves it, and both hold. */
+    @Test fun theSectionsAreSwitchedAndDragged() {
+        val page = inst.startActivitySync(android.content.Intent(ctx, SettingsActivity::class.java).putExtra("section", "finds").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            settle(); shot("finds_page")
+            // the picture of it follows the slider
+            val preview = main { views(page.window.decorView).filterIsInstance<SearchPreview>().first() }
+            val perLine = { main { views(preview).filterIsInstance<FoundTilesView>().maxOf { it.childCount } } }
+            set(SearchFinds.iconKey(false) to 64); settle(); val large = perLine()
+            set(SearchFinds.iconKey(false) to 20, SearchFinds.upKey(false) to true); settle(); shot("finds_small")
+            assertTrue(perLine() > large)
+            fun rows() = main { views(page.window.decorView).filterIsInstance<DragRows>().first() }
+            main { views(page.window.decorView).filterIsInstance<RecyclerView>().first().let { it.scrollBy(0, rows().let { r -> val a = IntArray(2); val b = IntArray(2); r.getLocationOnScreen(a); it.getLocationOnScreen(b); a[1] - b[1] } - 200) } }; settle()
+            val h = main { rows().getChildAt(0).height }
+            val grip = main { rows().getChildAt(1).findViewById<android.view.ViewGroup>(android.R.id.widget_frame).let { it.getChildAt(it.childCount - 1) } }
+            val (x, y) = middle(grip)
+            press(x to y); move(x to y - h * 1.2f); lift(); settle()
+            val now = SearchFinds.order(ctx, false)
+            assertEquals(SearchFinds.APPS, now[1]); assertEquals(SearchFinds.SECTIONS.toSet(), now.toSet())
+            val was = SearchFinds.chosen(ctx, false)
+            val m = middle(main { rows().getChildAt(0) }); tap(m.first / 2 to m.second); settle(); shot("finds_switched")
+            assertEquals(was - now[0], SearchFinds.chosen(ctx, false))
+        } finally { inst.runOnMainSync { page.finish() } }
     }
 }

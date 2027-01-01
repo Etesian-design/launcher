@@ -347,13 +347,22 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
     /** The open applications found, and where they show: at the bottom, under the other results. */
     private var openFound: List<RunningApps.Entry> = emptyList()
     private val openRow = OpenMatches(context) { closeSearch() }
-    private val tasksChanged: () -> Unit = { if (searching && query.isNotEmpty()) { findOpen(); layoutSearch() } }
+    private val tasksChanged: () -> Unit = { if (searching && query.isNotEmpty()) { findOpen(); showFound(); layoutSearch() } }
+
+    /** The results' sections in the user's order, those this search finds; from the bottom up ([up]); shortcuts as icons ([small]), and the icons' size. */
+    private var sections: List<String> = emptyList()
+    private var up = false
+    private var small = false
+    private var iconSize: Int? = null
+    private val tileSize get() = iconSize ?: FoundTilesView.DEFAULT
+    /** Last in the order, the open applications stay in view at the results' far end; elsewhere they are a row among them. */
+    private val openPinned get() = sections.lastOrNull() == SearchFinds.OPEN
     private fun findOpen() {
         openFound = if (!searching || query.isEmpty() || cardsAlone || SearchFinds.OPEN !in finds) emptyList() else {
             val own = RunningApps.panes.values
             OpenMatches.matching(RunningApps.entries.filter { it.taskId !in own || it.taskId < 0 }, query) { it.title }
         }
-        openRow.show(openFound)
+        openRow.show(if (openPinned) openFound else emptyList())
     }
     /** A menu's choice changed what there is to find: search again once it is done and this view is back in front. */
     private var again = false
@@ -362,8 +371,12 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
         if (has && again) { again = false; if (searching) filter(query) }
     }
 
-    /** Glance's results for the query below the applications (headings and rows), when it is installed. */
-    private var everything: List<Any> = emptyList()
+    /** Glance's results for the query, by the source that found them, when it is installed. */
+    private val got = HashMap<String, List<Glance.Result>>()
+    /** Glance's sources that have not answered this query yet. */
+    private val awaited = HashSet<String>()
+    /** Everything found, as the list shows it: applications, headings, rows, lines of icons. */
+    private var found: List<Any> = emptyList()
     private var everythingSeq = 0
     // Several at once: a search still waiting on the web never queues the next letter's.
     private val glanceIo = java.util.concurrent.Executors.newCachedThreadPool()
@@ -372,7 +385,7 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
     /** The adapter's rows: [shown], with the open folder's panel after the folder's row. */
     private val rows: List<Any> get() {
         val s = shown
-        if (searching && query.isNotEmpty()) return s + everything
+        if (searching && query.isNotEmpty()) return found
         val f = openFolder ?: return s
         val i = s.indexOf(f)
         if (i < 0) return s
@@ -428,14 +441,11 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
     /** Enter was pressed and waits for the results of what was just typed. */
     private var entered = false
     private var typedAt = 0L
-    /** Glance's sources that have not answered this query yet. */
-    private var awaited = 0
     private val openTop = Runnable { openTop() }
 
     /**
-     * Enter opens the top result, whatever it is: an application, else the first of Glance's (a contact, a message, a shortcut,
-     * the web), else an open application. Typed faster than Glance answers, it waits a moment, so that what is on the phone
-     * comes before the web and a slow source holds nothing up.
+     * Enter opens the top result, whatever it is, in the order the user has the sections in. Typed faster than Glance answers, it waits a moment, so that what is on the phone
+     * comes before the web, and a slow source holds nothing up.
      */
     private fun enter() {
         entered = true
@@ -445,19 +455,63 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
     private fun openTop() {
         if (!entered || !searching) return
         removeCallbacks(openTop)
-        (shown.firstOrNull() as? GridEntry.App)?.let { first ->
-            entered = false
-            return launch(first.app, list.findViewHolderForAdapterPosition(0)?.itemView ?: list)
-        }
         if (cardsAlone) { entered = false; over?.openFirst(); return }
         val wait = ENTER_WAIT_MS - (android.os.SystemClock.uptimeMillis() - typedAt)
-        if (awaited > 0 && wait > 0) { postDelayed(openTop, wait); return }
+        val app = (shown.firstOrNull() as? GridEntry.App)?.app
         // not a row that asks the user to allow more
-        val top = everything.firstOrNull { it is Glance.Result && !it.all.getBoolean("asks") } as? Glance.Result
-        if (top != null) { entered = false; if (Glance.open(context, top.open)) closeSearch(); return }
-        if (awaited > 0) return   // the next answer comes back here
+        fun result(id: String) = kindOf(id)?.let { got[it] }?.firstOrNull { !it.all.getBoolean("asks") }
+        val top = SearchFinds.top(sections, { id -> when (id) {
+            SearchFinds.APPS -> app != null
+            SearchFinds.OPEN -> openFound.isNotEmpty()
+            else -> result(id) != null
+        } }, { kindOf(it) in awaited }, wait > 0)
+        when (top) {
+            SearchFinds.WAIT -> { postDelayed(openTop, wait); return }
+            null -> if (awaited.isNotEmpty()) return   // the next answer comes back here
+            SearchFinds.APPS -> { entered = false; launch(app!!, list.findViewHolderForAdapterPosition(found.indexOf(shown.first()))?.itemView ?: list); return }
+            SearchFinds.OPEN -> { openTask(context, openFound.first()); closeSearch() }
+            else -> if (Glance.open(context, result(top)!!.open)) closeSearch()
+        }
         entered = false
-        openFound.firstOrNull()?.let { openTask(context, it); closeSearch() }
+    }
+
+    private fun kindOf(id: String) = SearchFinds.ALL.first { it.id == id }.kinds.firstOrNull()
+
+    /** Puts what was found in the order the user has the sections in. From the bottom up a heading comes after what stands under it. */
+    private fun findings(): List<Any> {
+        if (!searching || query.isEmpty() || cardsAlone) return emptyList()
+        val columns = tileColumns
+        fun lines(tiles: List<FoundTile>) = tiles.chunked(columns).map { FoundLine(it) }
+        val out = mutableListOf<Any>()
+        fun part(title: String, rows: List<Any>) {
+            if (rows.isEmpty()) return
+            if (up) { out.addAll(rows); out.add(GlanceHeading(title)) } else { out.add(GlanceHeading(title)); out.addAll(rows) }
+        }
+        for (id in sections) when (id) {
+            SearchFinds.APPS -> {
+                // on a desktop an application is dragged out of the grid: it keeps its cells
+                val rows = if (iconSize == null || dragOut != null) shown else lines(shown.filterIsInstance<GridEntry.App>().map { e ->
+                    FoundTile(e.label, e.label, { e.app.icon }, { v -> launch(e.app, v) }, { v -> foundMenu(e.app, v) }) })
+                if (out.isEmpty()) out.addAll(rows) else part("Applications", rows)
+            }
+            SearchFinds.OPEN -> if (!openPinned && openFound.isNotEmpty()) out.add(OPEN_ROW)
+            else -> got[kindOf(id)].orEmpty().groupBy { it.section }.forEach { (title, rs) ->
+                val icons = id == "inapps" || (small && id == "shortcuts")
+                part(title, if (!icons) rs else lines(rs.map { r ->
+                    FoundTile(r.title, "glance:${r.kind.lowercase()}:${r.title}", { AppRepository.iconFor(context, r.pkg) },
+                        { if (Glance.open(context, r.open)) closeSearch() }, { v -> N9Sounds.longPress(v); resultMenu(r) }) }))
+            }
+        }
+        return out
+    }
+
+    private val tileColumns get() = FoundTilesView.columns(context, (list.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - list.paddingLeft - list.paddingRight, tileSize)
+
+    @SuppressLint("NotifyDataSetChanged")
+    private fun showFound() {
+        found = findings()
+        grid.reverseLayout = up && searching && query.isNotEmpty()
+        adapter.notifyDataSetChanged()
     }
 
     private val touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
@@ -565,7 +619,7 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
     init {
         grid.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
             override fun getSpanSize(position: Int) = rows.getOrNull(position).let {
-                if (it === PANEL || it is GlanceHeading || it is Glance.Result) grid.spanCount else 1
+                if (it === PANEL || it === OPEN_ROW || it is GlanceHeading || it is Glance.Result || it is FoundLine) grid.spanCount else 1
             }
         }
         list.layoutManager = grid
@@ -719,6 +773,12 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
             searchBar.visibility = if (always || searching) VISIBLE else GONE
         }
         val now = if (searchEnabled) SearchFinds.chosen(context, over != null) else emptySet()
+        val ordered = SearchFinds.order(context, over != null).filter { it in now }
+        val upNow = SearchFinds.up(context, over != null); val smallNow = SearchFinds.small(context, over != null); val sizeNow = SearchFinds.iconSize(context, over != null)
+        if (ordered != sections || upNow != up || smallNow != small || sizeNow != iconSize) {
+            sections = ordered; up = upNow; small = smallNow; iconSize = sizeNow
+            if (now == finds && searching) filter(query)
+        }
         if (now != finds) { finds = now; searchBar.hint = SearchFinds.hint(now); if (searching) filter(query) }
         bindRow()
         layoutSearch()
@@ -859,34 +919,41 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
                     insetSide.second + dp(8f), if (rowAt == AppsRow.BOTTOM) foot else 0)
             }
         }
-        // The open applications found stand right above what is at the bottom.
+        // The open applications found, when they are last, stand right above what is at the bottom.
         val found = if (openRow.visibility != VISIBLE || width == 0) 0 else {
             openRow.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
             openRow.measuredHeight
         }
+        // From the bottom up, last is at the top.
+        val atTop = if (up) found else 0
+        val atBottom = if (up) 0 else found
         (openRow.layoutParams as LayoutParams).let {
-            val m = foot + rowBottom + if (searchAtTop) 0 else bar
-            if (it.bottomMargin != m) { it.bottomMargin = m; openRow.layoutParams = it }
+            val m = if (up) 0 else foot + rowBottom + if (searchAtTop) 0 else bar
+            val t = if (up) insetTop + topBar + rowTop else 0
+            val g = if (up) Gravity.TOP else Gravity.BOTTOM
+            if (it.bottomMargin != m || it.topMargin != t || it.gravity != g) { it.bottomMargin = m; it.topMargin = t; it.gravity = g; openRow.layoutParams = it }
         }
         // What stays in place takes its room from the grid itself, so nothing scrolls behind it.
-        val above = topBar + rowTop
-        val below = rowBottom + found + if (searchAtTop) 0 else bar
+        val above = topBar + rowTop + atTop
+        val below = rowBottom + atBottom + if (searchAtTop) 0 else bar
         val ll = list.layoutParams as LayoutParams
         val marginTop = if (above > 0) insetTop + above else 0
-        val marginBottom = if (below > 0) foot + below else 0
+        // Results that start at the bottom start above the keyboard.
+        val risen = up && searching && query.isNotEmpty()
+        val marginBottom = if (below > 0 || risen) foot + below else 0
         if (ll.topMargin != marginTop || ll.bottomMargin != marginBottom) {
             ll.topMargin = marginTop; ll.bottomMargin = marginBottom
             list.layoutParams = ll
         }
         list.setPadding(list.paddingLeft, if (above > 0) dp(6f) else insetTop, list.paddingRight,
-            if (below > 0) dp(16f) else insetBottom + dp(16f) + if (editMode) dp(68f) + dp(28f) else 0)
+            if (risen) dp(6f) else if (below > 0) dp(16f) else insetBottom + dp(16f) + if (editMode) dp(68f) + dp(28f) else 0)
         if (over != null) {
             val results = searching && query.isNotEmpty() && !cardsAlone
             list.visibility = if (results) VISIBLE else GONE
             isClickable = results   // nothing under the results is touched through them
             over.covered(results)
             // The view itself makes room for the bar alone: the results that lie over it are not its business.
-            over.room(marginTop, if (below > found) foot + below - found else 0)
+            over.room(if (above > atTop) marginTop - atTop else 0, if (below > atBottom) foot + below - atBottom else 0)
         }
     }
 
@@ -918,7 +985,8 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
         if (!searching) return
         searching = false
         query = ""
-        everything = emptyList()
+        got.clear(); awaited.clear(); found = emptyList()
+        grid.reverseLayout = false
         everythingSeq++
         findOpen()
         over?.filtered(null)
@@ -934,6 +1002,7 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
     private fun normalize(s: String) = AppTweaks.plain(s)
 
     private fun filter(q: String) {
+        val typed = q.trim() != query
         query = q.trim()
         entered = false; typedAt = android.os.SystemClock.uptimeMillis(); removeCallbacks(openTop)
         val n = normalize(query)
@@ -941,10 +1010,10 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
         filtered = if (SearchFinds.APPS !in finds) emptyList() else (items.flatMap { e -> if (e is GridEntry.Folder) e.apps.map { GridEntry.App(it) } else listOf(e) } + hidden)
             .filter { normalize(it.label).contains(n) }
             .sortedBy { if (normalize(it.label).startsWith(n)) 0 else 1 }
-        everything = emptyList()
-        @SuppressLint("NotifyDataSetChanged")
-        adapter.notifyDataSetChanged()
+        got.clear()
         findOpen()
+        showFound()
+        if (typed) list.scrollToPosition(0)
         if (cardsAlone) over?.filtered(query.ifEmpty { null })
         layoutSearch()
         searchEverything(query)
@@ -952,43 +1021,32 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
 
     /**
      * Like Sesame: contacts, messages, notifications, shortcuts, files, Settings pages, the news and the web, from
-     * Glance, under the applications. They arrive when Glance answers; the applications never wait for them.
+     * Glance, each in its place among the sections. They arrive when Glance answers; the applications never wait for them.
      */
     private fun searchEverything(q: String) {
         val seq = ++everythingSeq
         val kinds = SearchFinds.kinds(finds)
-        awaited = 0
+        awaited.clear()
         if (q.isEmpty() || kinds.isEmpty()) return
-        awaited = kinds.size
+        awaited += kinds
         val ctx = context.applicationContext
+        val shortcuts = if (small) tileColumns * 2 else 3
         postDelayed({
             if (seq != everythingSeq) return@postDelayed
             // Each of Glance's sources on its own, all at once, each section showing as it answers: a busy phone's
             // messages or a slow connection never hold up the rest. Sections keep a fixed order, so nothing jumps.
-            val got = HashMap<String, List<Glance.Result>>()
             val t0 = android.os.SystemClock.uptimeMillis()
-            fun show() {
-                everything = buildList {
-                    var section = ""
-                    Glance.inOrder(kinds.map { got[it].orEmpty() }).forEach { r ->
-                        if (r.section != section) { section = r.section; add(GlanceHeading(section)) }
-                        add(r)
-                    }
-                }
-                @SuppressLint("NotifyDataSetChanged")
-                adapter.notifyDataSetChanged()
-            }
             kinds.forEach { kind ->
                 glanceIo.execute {
                     if (seq != everythingSeq) return@execute
-                    val answer = Glance.search(ctx, q, kinds = listOf(kind))
+                    val answer = Glance.search(ctx, q, if (kind == "SHORTCUT") shortcuts else 3, listOf(kind))
                     post {
                         if (seq != everythingSeq || !searching) return@post
                         // An older Glance answers every source each time: that one answer is the whole list.
-                        if (answer.all) { if (got.isNotEmpty()) return@post; kinds.forEach { got[it] = emptyList() }; got[kind] = answer.results.filter { it.kind in kinds || it.kind !in Glance.KINDS } }
+                        if (answer.all) { if (got.isNotEmpty()) return@post; got += answer.results.groupBy { Glance.source(it.kind) }.filterKeys { it in kinds }; got.putIfAbsent(kind, emptyList()) }
                         else got[kind] = answer.results
-                        awaited = if (answer.all) 0 else awaited - 1
-                        show()
+                        if (answer.all) awaited.clear() else awaited -= kind
+                        showFound()
                         openTop()
                         // Read by the device test glance_search_fast.
                         android.util.Log.d("EtesianSearch", "$kind ${answer.results.size} after ${android.os.SystemClock.uptimeMillis() - t0}ms")
@@ -1278,6 +1336,8 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
         val label get() = cell.label
     }
 
+    private class LineHolder(v: View) : RecyclerView.ViewHolder(v)
+
     private inner class PanelHolder(val panel: FolderPanel) : RecyclerView.ViewHolder(panel.root) {
         val root get() = panel.root
     }
@@ -1293,12 +1353,17 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
         override fun getItemViewType(position: Int) = when (rows.getOrNull(position)) {
             PANEL -> 1
             is GlanceHeading, is Glance.Result -> 2
+            is FoundLine -> 3
+            OPEN_ROW -> 4
             else -> 0
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             if (viewType == 1) return panel(parent.context)
             if (viewType == 2) return glanceRow(parent.context)
+            if (viewType == 3 || viewType == 4) return LineHolder((if (viewType == 3) FoundTilesView(parent.context) else OpenMatches(parent.context) { closeSearch() }).apply {
+                layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            })
             val h = cell(parent.context)
             h.root.setOnClickListener {
                 when (val e = rows.getOrNull(h.bindingAdapterPosition)) {
@@ -1335,6 +1400,10 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
         }
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, position: Int) {
+            if (h is LineHolder) {
+                when (val v = h.itemView) { is FoundTilesView -> v.show(rows[position] as FoundLine, tileColumns, tileSize); is OpenMatches -> v.show(openFound) }
+                return
+            }
             if (h is GlanceHolder) { bindGlance(h, rows[position]); return }
             if (h is PanelHolder) {
                 bindPanel(h)
@@ -1403,6 +1472,8 @@ class AppsPage(context: Context, private val over: Over? = null) : FrameLayout(c
     private companion object {
         /** Marks the open folder's panel among the adapter's rows. */
         val PANEL = Any()
+        /** The open applications found, as a row among the other results. */
+        val OPEN_ROW = Any()
         /** Folder expand / collapse time. */
         const val FOLDER_MS = 260L
         /** How long an application is held over a folder before it goes in, as on the N9. */

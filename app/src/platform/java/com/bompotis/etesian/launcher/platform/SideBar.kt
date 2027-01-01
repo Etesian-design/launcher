@@ -40,7 +40,8 @@ import kotlin.math.hypot
  *
  * Touches reach it through the input monitor ([EdgeGestures]), its windows never take any. This phone's touch
  * controller drops a finger held still on its curved sides (a palm, it thinks: 60 px each side, ver_grip_x in the
- * s6sy761 driver), so the handle is drawn clear of that strip and the touch area reaches well past it.
+ * s6sy761 driver), so the handle is drawn clear of that strip and the touch area reaches well past it;
+ * not on a phone with a flat screen ([flat]).
  */
 class SideBar(private val ctx: Context, private val perform: (String) -> Unit) {
     private val wm = ctx.getSystemService(WindowManager::class.java)
@@ -80,7 +81,9 @@ class SideBar(private val ctx: Context, private val perform: (String) -> Unit) {
     private val barH get() = dp(Prefs.breezeHeightDp(ctx).toFloat())
     private val button get() = dp(Prefs.breezeButtonDp(ctx).toFloat())
     /** Touch area of the handle, from the screen edge in. */
-    private val reach get() = maxOf(dp(64f), dp(20f) + handleW + dp(24f))
+    private val reach get() = if (flat) barWindow else maxOf(dp(64f), dp(20f) + handleW + dp(24f))
+    /** A flat screen drops no finger at its edge, and the wide area would cover the switches beside the handle (2027-01-01). */
+    private val flat = android.os.Build.DEVICE in setOf("griffin")
     /** This close to the left or right edge it is the handle there; further in, the button. */
     private val edgeSnap get() = dp(48f).toFloat()
 

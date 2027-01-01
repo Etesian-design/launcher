@@ -83,7 +83,8 @@ class SideBar(private val ctx: Context, private val perform: (String) -> Unit) {
     /** Touch area of the handle, from the screen edge in. */
     private val reach get() = if (flat) barWindow else maxOf(dp(64f), dp(20f) + handleW + dp(24f))
     /** A flat screen drops no finger at its edge, and the wide area would cover the switches beside the handle (2027-01-01). */
-    private val flat = android.os.Build.DEVICE in setOf("griffin")
+    // LineageOS's name for the phone: Build.DEVICE is the maker's model there ("J9110").
+    private val flat = android.os.SystemProperties.get("ro.lineage.device") in setOf("griffin")
     /** This close to the left or right edge it is the handle there; further in, the button. */
     private val edgeSnap get() = dp(48f).toFloat()
 

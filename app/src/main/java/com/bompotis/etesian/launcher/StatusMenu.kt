@@ -270,7 +270,8 @@ class StatusMenu(base: Context, private val host: Host) : android.content.Contex
         "wifi" -> Toggle("icon-m-common-wlan", "wifi", "Internet connection", {
             val wifi = getSystemService(WifiManager::class.java)
             if (!wifi.isWifiEnabled) "Wi-Fi off"
-            else wifi.connectionInfo?.ssid?.trim('"')?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" } ?: "Not connected"
+            // With location off Android hides the network's name: connected all the same (2027-01-01).
+            else WifiQr.name(this) ?: if (wifiOn()) "Connected" else "Not connected"
         }, { getSystemService(WifiManager::class.java).isWifiEnabled }, {
             runCatching { @Suppress("DEPRECATION") getSystemService(WifiManager::class.java).let { it.isWifiEnabled = !it.isWifiEnabled } }
         }, Intent(Settings.ACTION_WIFI_SETTINGS))

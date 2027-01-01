@@ -65,13 +65,20 @@ class WifiShareActivity : Activity() {
 }
 
 /** Connected to Wi-Fi (the transport is known without location). */
-private fun Activity.wifiOn(): Boolean = runCatching {
+internal fun Context.wifiOn(): Boolean = runCatching {
     val cm = getSystemService(android.net.ConnectivityManager::class.java)
     cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
 }.getOrDefault(false)
 
 object WifiQr {
     class Net(val ssid: String, val password: String, val payload: String)
+
+    /** The connected network's name; null when not connected, or when Android gives no name (location off, not the ROM). */
+    fun name(ctx: Context): String? {
+        val wm = ctx.getSystemService(WifiManager::class.java) ?: return null
+        @Suppress("DEPRECATION") val shown = runCatching { wm.connectionInfo?.ssid }.getOrNull()
+        return shown?.trim('"')?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" } ?: current(ctx)?.ssid
+    }
 
     /** The connected network, its saved password and the standard WIFI: QR payload; null when not connected. */
     fun current(ctx: Context): Net? {
